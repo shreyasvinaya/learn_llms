@@ -2,7 +2,7 @@
 
 A self-study course for one goal: understand everything needed to build a 30-40B parameter LLM with the methods frontier labs use in 2025-2026, and prove it with quizzes and labs.
 
-- **37 lessons** in two streams plus a start and a capstone, each with videos, papers, a worked example and a "how frontier labs do it" section.
+- **38 lessons**: 35 in two streams plus three core lessons (a start, a frontier-report survey and a capstone), each with videos, papers, a worked example and a "how frontier labs do it" section.
 - **A quiz per lesson** that teaches when you are wrong: every wrong choice has its own explanation, numeric answers detect your exact slip, and open answers are graded and corrected by Claude.
 - **16 hands-on labs**: you write autograd, a BPE tokenizer, attention + RoPE + GQA, a tiny modern GPT, KV cache, speculative decoding, MoE, LoRA, SFT masking, DPO, GRPO, a sizing calculator, data cleaning, MinHash dedup, decontamination and a looped transformer.
 
@@ -22,7 +22,8 @@ Open answers are graded with the Claude Code CLI you are already logged in to (n
 3. For each lesson: watch the videos in **Watch first**, read the lesson, take the quiz, do the lab.
 4. Every miss goes into the **Review** deck (spaced repetition: 1, 2, 4, 8, 16 days). Do your due reviews first each session.
 5. Use **Exam** mode to mix questions across a whole stream.
-6. Finish with [O02 · Capstone](content/core/O02-capstone-blueprint.md): a full plan for your own 30-40B model.
+6. Read [O03 · Frontier tech reports](content/core/O03-frontier-tech-reports.md): what the 2025-2026 reports changed.
+7. Finish with [O02 · Capstone](content/core/O02-capstone-blueprint.md): a full plan for your own 30-40B model.
 
 Progress is kept in your browser's localStorage. Use Export/Import in the app to back it up.
 
@@ -30,7 +31,7 @@ Progress is kept in your browser's localStorage. Use Export/Import in the app to
 
 | Stream | Lessons |
 |---|---|
-| Start & Finish | O01 Big picture · O02 Capstone blueprint |
+| Start & Finish | O01 Big picture · O03 Frontier tech reports 2025-2026 · O02 Capstone blueprint |
 | Modeling | M01 Math toolkit · M02 Gradient descent & optimizers · M03 Backprop & autograd · M04 NN building blocks · M05 Language modeling & tokenization · M06 Attention · M07 Transformer & decoder-only · M08 Positional encoding & long context · M09 Efficient attention & sequence mixers · M10 Modern architecture recipe · M11 Mixture of Experts · M12 Pretraining · M13 Distributed training · M14 Mid-training & CPT · M15 SFT & PEFT · M16 RLHF & DPO · M17 RL for reasoning & agents · M18 Inference & KV cache · M19 Speculative decoding · M20 Frontier architectures (looped transformers, diffusion LMs, ...) · M21 Evaluation & safety |
 | Data | D01 Data lifecycle · D02 Sources & licensing · D03 Extraction & heuristic cleaning · D04 Deduplication · D05 Model-based filtering · D06 Code, math & multilingual · D07 Mixing & curriculum · D08 Synthetic data · D09 Long-context & mid-training data · D10 SFT data · D11 Preference data · D12 RL data & environments · D13 Eval data & decontamination · D14 Data infrastructure |
 

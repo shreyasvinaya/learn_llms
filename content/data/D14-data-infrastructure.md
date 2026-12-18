@@ -1,6 +1,6 @@
 # D14 · Data Infrastructure at Scale
 
-> A 30-40B model needs 15-20T tokens, which means reading petabytes of raw web data, running dozens of filters, deduplicating across billions of documents, and feeding 4M-token batches to thousands of GPUs without a stall or a repeated sample. The pipeline, formats and loaders in this lesson decide whether that is a two-week job or a two-month one, and whether you can reproduce or explain any of it later.
+> A 30-40B model needs 10-20T tokens (O02 plans 15T), which means reading petabytes of raw web data, running dozens of filters, deduplicating across billions of documents, and feeding 4M-token batches to thousands of GPUs without a stall or a repeated sample. The pipeline, formats and loaders in this lesson decide whether that is a two-week job or a two-month one, and whether you can reproduce or explain any of it later.
 
 ## Learning goals
 
@@ -13,7 +13,7 @@
 
 ## Watch first
 
-- [Creating a large dataset for pretraining LLMs by Guilherme Penedo](https://www.youtube.com/watch?v=dRT5Vf9_OYw) — Guilherme Penedo (Hugging Face), Data Makers Fest, ~24 min. How FineWeb was built: the processing pipeline from Common Crawl to a filtered, deduplicated dataset, and the design choices behind it.
+- [Creating a large dataset for pretraining LLMs by Guilherme Penedo](https://www.youtube.com/watch?v=dRT5Vf9_OYw) — Guilherme Penedo (Hugging Face), Data Makers Fest, ~24 min. The steps from raw crawl to a pretraining dataset, lessons from RefinedWeb, Dolma and Yi, and how open tools such as datatrove scale the processing.
 - [How Ray Data Powers Scalable AI Workloads | Ray Summit 2025](https://www.youtube.com/watch?v=xUM8ZSyDdwE) — Balaji Veeramani, Anyscale, ~30 min. Streaming execution over mixed CPU and GPU stages, which is the pattern for model-based filtering and batch inference.
 - [Stanford CS336 Language Modeling from Scratch | Spring 2025 | Lecture 13: Data 1](https://www.youtube.com/watch?v=WePxmeXU1xg) — Percy Liang, Stanford Online, ~79 min. Common Crawl, WARC/WET and the history of web datasets; the raw input this lesson's pipeline consumes.
 
@@ -85,7 +85,7 @@ LocalPipelineExecutor(pipeline=pipeline, tasks=64, workers=16,
                       logging_dir="logs/cc-2025-51").run()
 ```
 
-Note the `exclusion_writer`: it keeps removed documents with the filter's name (rule 5). Global stages such as MinHash dedup are split into several map-like stages (signatures, buckets, clusters, filter) that exchange files on storage, so datatrove needs no shuffle service. Strength: simple, file-based, resumable, made for LLM text. Weakness: global operations are hand-built from file stages, and GPU stages are not its focus.
+Note the `exclusion_writer`: it keeps removed documents with the filter's name (rule 5). Global stages such as MinHash dedup are split into several map-like stages (signatures, buckets, clusters, filter) that exchange files on storage, so datatrove needs no shuffle service. Strength: simple, file-based, resumable, made for LLM text. Weakness: global operations are hand-built from file stages, and GPU stages are a newer, secondary feature (an inference block, which FinePDFs used to drive its GPU OCR).
 
 ### NeMo Curator
 
@@ -261,7 +261,7 @@ The index arrays are small (a few bytes per sequence: 22M sequences need well un
 You will train on several sources (web, code, math, multilingual, synthetic, long documents) with weights that change between stages (D07). There are two ways to mix:
 
 - **Mix offline**: write one big pre-mixed dataset. Simple, but every new mixture means rewriting terabytes.
-- **Mix at load time**: keep one tokenized dataset per source, and let the loader interleave them by weight. A new mixture is a config change. This is the standard in 2025-2026 stacks (OLMo-core's mix manifests, Megatron's blended datasets, MosaicML streams).
+- **Mix at load time**: keep one tokenized dataset per source, and let the loader interleave them by weight. A new mixture is a config change. This is the standard in 2025-2026 stacks (OLMo-core's mix files, Megatron's blended datasets, MosaicML streams).
 
 Load-time mixing must hit the weights exactly *and* be deterministic. Random sampling of a source per sample hits the weights only on average, and its state is history-dependent. Megatron's **blended dataset** uses a deterministic greedy rule instead: for sample $i$, pick the source whose count is furthest below its target.
 
@@ -269,7 +269,7 @@ $$
 k_i = \arg\max_k \big( w_k\,(i+1) - c_k(i) \big),
 $$
 
-where $w_k$ is source $k$'s weight (weights sum to 1) and $c_k(i)$ is the number of samples already taken from source $k$ before sample $i$. After any prefix of $n$ samples, every source is within about one sample of $w_k n$.
+where $w_k$ is source $k$'s weight (weights sum to 1) and $c_k(i)$ is the number of samples already taken from source $k$ before sample $i$. After any prefix of $n$ samples, every source is within about one sample of $w_k n$. (Megatron's C++ helper uses $\max(i, 1)$ where we write $i+1$; the order of the first few samples differs slightly, the guarantee is the same.)
 
 ```python
 def blend(weights: list[float], n: int) -> list[tuple[int, int]]:
@@ -332,7 +332,7 @@ A **dataset version** is a manifest: the list of files with their checksums (for
 }
 ```
 
-**Lineage** is the graph of these manifests: which inputs, code and config produced which outputs. With it you can answer "which training runs used data from this domain?" and "which filter version produced the shard behind this loss spike?". Tools that help: object versioning or table formats (Apache Iceberg, Delta Lake), lakeFS or DVC for git-like dataset versions, Hugging Face Hub dataset revisions; a manifest file in object storage plus a git repo of configs is enough for one person. OLMo 3 publishes its mixes as manifests in OLMo-core, which is the model to copy.
+**Lineage** is the graph of these manifests: which inputs, code and config produced which outputs. With it you can answer "which training runs used data from this domain?" and "which filter version produced the shard behind this loss spike?". Tools that help: object versioning or table formats (Apache Iceberg, Delta Lake), lakeFS or DVC for git-like dataset versions, Hugging Face Hub dataset revisions; a manifest file in object storage plus a git repo of configs is enough for one person. OLMo 3 publishes its mixes in OLMo-core as plain mix files (source label plus token-file path per line), a minimal version of this idea; add checksums and counts to make them true manifests.
 
 ### Data cards and the EU training-data summary
 
@@ -369,7 +369,7 @@ Assume "100 TB of raw web data" means 100 TB (decimal) of compressed WARC files 
 | Read WARC | 100 TB in-region; ~115,000 objects of ~0.87 GB | about $0.05 in GET requests; no transfer cost in-region |
 | Extract HTML to text | 2.48B pages × 100 ms | ~69,000 vCPU-hours |
 | Language ID + heuristic filters | +20% of extraction (assumption) | ~14,000 vCPU-hours |
-| MinHash signatures + bucketing | +10% (assumption); ~500M docs survive filters, 112 hashes × 4 B = 224 GB of signatures to shuffle | ~8,000 vCPU-hours |
+| MinHash signatures + bucketing | +10% (assumption); ~500M docs survive filters, 112 hashes × 4 B = 224 GB of signatures to shuffle | ~7,000 vCPU-hours |
 | GPU quality classifier | ~500M docs; a ~100M-parameter encoder at 512 tokens is about $10^{11}$ FLOPs per doc, ~3,000 docs/s per H100 (assumption) | ~46 H100-hours |
 | Decontamination scan | 180B tokens through a hash-set index (D13) | a few vCPU-hours |
 | Tokenize + bucket shuffle | 180B tokens at $10^6$ tokens/s/vCPU | ~50 vCPU-hours |
@@ -410,9 +410,9 @@ So one pass over 100 TB of WARC costs on the order of **90,000 vCPU-hours and $2
 
 ## How frontier labs do it
 
-- **Hugging Face** built FineWeb (2024), FineWeb2 and FinePDFs (2025) with datatrove on CPU clusters; FinePDFs adds an XGBoost router that sends born-digital PDFs to CPU Docling and scanned PDFs to GPU OCR.
+- **Hugging Face** built FineWeb (2024), FineWeb2 and FinePDFs (2025) with datatrove, mostly as CPU map stages; FinePDFs adds an XGBoost router that sends born-digital PDFs to CPU Docling and scanned PDFs to GPU OCR.
 - **NVIDIA** built Nemotron-CC with NeMo Curator and rebuilt Curator on Ray with GPU dedup and classifiers (2025); Nemotron 3 is among the most complete open data-plus-recipe releases at 30B-550B scale.
-- **Ai2** processed Dolma 3 for OLMo 3 (Nov-Dec 2025) with Rust tools: 38.7B to 9.7B documents through exact dedup, MinHash and suffix-array substring dedup (Duplodocus), decontamination with `decon`, PDFs with olmOCR, and published the training mixes as manifests in OLMo-core.
+- **Ai2** processed Dolma 3 for OLMo 3 (Nov-Dec 2025) with open tools: 38.7B to 9.7B documents through exact and MinHash dedup (Duplodocus, Rust) and suffix-array substring dedup (bsade, C++), decontamination with `decon` (Rust), PDFs with olmOCR, and published the training mixes as mix files in OLMo-core (one source label and token-file path per line).
 - **DeepSeek** open-sourced the 3FS parallel file system (2025) that feeds its training and inference, and for V4 (2026) runs the DSec sandbox platform with hundreds of thousands of concurrent sandboxes for agentic RL. V4 trained on 32-33T tokens with a sequence-length schedule from 4K to 1M and sample-level attention masking across packed documents: loader features, not just data.
 - **Meta** used PySpark on about 1,500 cores to run token-level contamination analysis for Llama 2 (2023), the clearest published example of a global stage on Spark.
 - **Mixing at load time from per-source tokenized datasets** is the norm in open stacks: Megatron-LM blended datasets, OLMo-core mixes, MosaicML Streaming streams. Labs report exact token counts per source and stage (for example SmolLM3, OLMo 3), which is only possible with per-source manifests.

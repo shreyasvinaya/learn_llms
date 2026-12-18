@@ -341,7 +341,7 @@
      "why": "This forgets the multiplier: the threshold is $\\tau \\cdot b_0(x) = 9{,}000$, not 6,000. The 4,000-token answer is under budget either way, and its reward is the task reward (0 for wrong)."
     }
    ],
-   "explanation": "Threshold $= \\tau \\cdot b_0(x) = 1.5 \\times 6{,}000 = 9{,}000$ tokens. The 9,500-token answer exceeds it, so its reward is overridden to $-1$ even though it is correct; the 4,000-token wrong answer keeps its task reward 0. K3 trains the max-effort expert first with a large $\\tau$, then anneals $\\tau$ down to get high- and low-effort experts, and merges them with multi-teacher OPD. DeepSeek-V4 instead trains each mode with its own length penalty and context window (8K / 128K / 384K)."
+   "explanation": "Threshold $= \\tau \\cdot b_0(x) = 1.5 \\times 6{,}000 = 9{,}000$ tokens. The 9,500-token answer exceeds it, so its reward is overridden to $-1$ even though it is correct; the 4,000-token wrong answer keeps its task reward 0. K3 trains the max-effort expert first with a large $\\tau$, then anneals $\\tau$ down to get high- and low-effort experts, and merges them with multi-teacher OPD. DeepSeek-V4 instead trains each mode with its own length penalty and context window (it evaluates the modes at 8K / 128K / 384K)."
   },
   {
    "id": "M17-q13",

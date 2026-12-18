@@ -483,7 +483,7 @@
         {
           "text": "Let every rank compute the full Muon update for all matrices, since Newton-Schulz is only 0.2% of the step's FLOPs",
           "correct": false,
-          "why": "0.2% of the whole cluster's step FLOPs becomes about 9 s per GPU if every rank repeats all of it, four times the 2 s step in the lesson's 32B example. The work must be divided across ranks; only beyond a cap on the ZeRO degree does DeepSeek-V4 accept redundant computation."
+          "why": "0.2% of the whole cluster's step FLOPs becomes about 9 s per GPU if every rank repeats all of it, about 4.5 times the 2 s step in the lesson's 32B example. The work must be divided across ranks; only beyond a cap on the ZeRO degree does DeepSeek-V4 accept redundant computation."
         }
       ],
       "explanation": "ZeRO was designed for element-wise optimizers and cuts flat buffers anywhere. Muon's update is a function of the whole matrix (Newton-Schulz orthogonalization, about $4m^2n + 2m^3$ FLOPs per iteration), so sharding must respect matrix boundaries and spread the orthogonalization work: whole-matrix assignment (DeepSeek-V4), gather-then-orthogonalize (Distributed Muon), or owner-only fetches (GLM-5, Kimi K3)."

@@ -143,6 +143,10 @@ class Value:
         Seeds ``self.grad = 1`` and calls each node's local ``_backward`` in
         reverse topological order, so a node runs only after every node that
         uses it has pushed its gradient contribution.
+
+        Unlike PyTorch's ``Tensor.backward``, which adds into ``.grad`` across
+        calls until you zero it, this resets every ``.grad`` in the graph to 0
+        first, so calling ``backward`` twice gives the same gradients.
         """
         order = topological_order(self)
         for v in order:

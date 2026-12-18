@@ -322,7 +322,7 @@
           "why": "The base is set by `rope_theta`; the partial factor does not change frequencies of the rotated dimensions."
         }
       ],
-      "explanation": "Partial RoPE: rotate the first fraction of each head's $q$/$k$ dimensions, leave the rest. Examples: GPT-NeoX-20B 25%, Phi-2 40%, GLM-4.5 50%, MiniMax-M2 64 of 128. MLA's decoupled RoPE is a related split with a separate RoPE-carrying part."
+      "explanation": "Partial RoPE: rotate a fixed fraction of each head's $q$/$k$ dimensions (the first ones in most configs; DeepSeek-V4 uses the last 64), leave the rest. Examples: GPT-NeoX-20B 25%, Phi-2 40%, GLM-4.5 50%, MiniMax-M2 64 of 128. MLA's decoupled RoPE is a related split with a separate RoPE-carrying part."
     },
     {
       "id": "M08-q12",

@@ -16,7 +16,7 @@
 
 - [Stanford CS336 Language Modeling from Scratch | Spring 2025 | Lecture 7: Parallelism 1](https://www.youtube.com/watch?v=l1RJcDjzK8M) — Percy Liang and Tatsunori Hashimoto, Stanford Online, ~84 min. The cleanest lecture-length introduction: collectives, data parallelism, ZeRO/FSDP, tensor and pipeline parallelism, and why the network hierarchy shapes everything.
 - [Stanford CS336 Language Modeling from Scratch | Spring 2025 | Lecture 8: Parallelism 2](https://www.youtube.com/watch?v=LHpr5ytssLo) — Percy Liang and Tatsunori Hashimoto, Stanford Online, ~75 min. Implements the collectives and the parallel strategies in code with `torch.distributed`; watch it right after Lecture 7.
-- [Lecture 48: The Ultra Scale Playbook](https://www.youtube.com/watch?v=1E8GDR8QXKw) — Nouamane Tazi (Hugging Face), GPU MODE, ~3 h. A chaptered walk through data, tensor, context, pipeline and expert parallelism and "5D" combinations, based on thousands of real scaling runs. Use the chapters; the DP (0:51) and PP (2:11) parts are the most useful.
+- [Lecture 48: The Ultra Scale Playbook](https://www.youtube.com/watch?v=1E8GDR8QXKw) — Nouamane Tazi (Hugging Face), GPU MODE, ~3 h. A chaptered walk through data, tensor, context, pipeline and expert parallelism and "5D" combinations, based on thousands of real scaling runs. Use the chapters; the DP (0:51:50) and PP (2:11:20) parts are the most useful.
 - [How Thousands of GPUs Train One AI: 5 Ways They Work Together](https://www.youtube.com/watch?v=SlNxNpaNPdA) — Jia-Bin Huang, ~40 min. Short animated overview of the five axes, including zig-zag ring attention, Zero Bubble and DualPipe. Good as a recap after reading this lesson.
 
 ## Why one GPU is not enough
@@ -174,7 +174,7 @@ Bandwidth is not uniform. GPUs in one server (a "node", usually 8 GPUs) talk ove
 | GB200 NVL72 (per GPU) | ~186 GB (372 GB per 2-GPU superchip) | ~8 TB/s (16 TB/s per superchip) | ~2.5 PFLOP/s (10 PF sparse per superchip) | 1.8 TB/s; 72 GPUs in one NVLink domain, 130 TB/s total |
 | GB300 NVL72 (Blackwell Ultra, per GPU, 2025) | 288 GB HBM3e | ~8 TB/s | ~2.5 PFLOP/s (same BF16 as GB200; the gain is FP4) | 1.8 TB/s, 72-GPU NVLink domain |
 
-Sources: NVIDIA product pages for H100, H200, HGX B200, GB200 NVL72 and GB300 NVL72; NVIDIA marketing numbers are "with sparsity", so halve them for dense training math. NVLink figures are bidirectional totals (900 GB/s on H100 = 450 GB/s each way). Next: NVIDIA's Vera Rubin (288 GB HBM4 per GPU, NVLink 6 at 3.6 TB/s per GPU) was announced for production shipments in the second half of 2026; plan with Hopper/Blackwell numbers until you have real allocations. The key ratio: NVLink (450-900 GB/s on Hopper) is roughly 10-20× faster than IB (50 GB/s per GPU). DeepSeek-V3 quotes NVLink 160 GB/s vs IB 50 GB/s, "about 3.2 times", on its H800 cluster, which is why its design avoids tensor parallelism. GB200 NVL72 changes the picture by making the fast domain 72 GPUs instead of 8.
+Sources: NVIDIA product pages for H100, H200, HGX B200, GB200 NVL72 and GB300 NVL72; NVIDIA marketing numbers are "with sparsity", so halve them for dense training math. NVLink figures are bidirectional totals (900 GB/s on H100 = 450 GB/s each way). Next: NVIDIA's Vera Rubin (288 GB HBM4 per GPU, NVLink 6 at 3.6 TB/s per GPU) was announced for production shipments in the second half of 2026; plan with Hopper/Blackwell numbers until you have real allocations. The key ratio: NVLink (450-900 GB/s on Hopper) is roughly 10-20× faster than IB (50 GB/s per GPU). DeepSeek-V3 quotes NVLink 160 GB/s vs IB 50 GB/s, "roughly 3.2 times", on its H800 cluster, which is why its design avoids tensor parallelism. GB200 NVL72 changes the picture by making the fast domain 72 GPUs instead of 8.
 
 ## Data parallelism
 
@@ -214,7 +214,7 @@ The insight of **ZeRO** (Zero Redundancy Optimizer; Rajbhandari et al., 2019): w
 
 ZeRO assumes an **element-wise** optimizer: Adam updates each number from its own gradient and moments, so ZeRO can flatten all parameters into one buffer and cut it anywhere, even through the middle of a matrix. **Muon** (M02), now used for the matrix weights of DeepSeek-V4, Kimi K2/K3, GLM-5 and Qwen's 2026 models, orthogonalizes each whole momentum matrix with Newton-Schulz iterations, so it needs full matrices.
 
-That work is not small. One iteration on an $m \times n$ matrix ($m \le n$) costs about $4m^2n + 2m^3$ FLOPs. For all matrices of the Qwen3-32B shape, 5 iterations cost about $3.6 \times 10^{15}$ FLOPs per optimizer step: only 0.2% of an 8M-token step's $1.6 \times 10^{18}$ FLOPs, but about 9 s per GPU (at $3.96 \times 10^{14}$ FLOP/s) if every data-parallel rank did all of it, four times the 2 s step. So split the work across ranks, with whole matrices as the unit:
+That work is not small. One iteration on an $m \times n$ matrix ($m \le n$) costs about $4m^2n + 2m^3$ FLOPs. For all matrices of the Qwen3-32B shape, 5 iterations cost about $3.6 \times 10^{15}$ FLOPs per optimizer step: only 0.2% of an 8M-token step's $1.6 \times 10^{18}$ FLOPs, but about 9 s per GPU (at $3.96 \times 10^{14}$ FLOP/s) if every data-parallel rank did all of it, about 4.5 times the 2 s step. So split the work across ranks, with whole matrices as the unit:
 
 - **Distributed Muon** (Moonshot, Feb 2025): ZeRO-1, plus an all-gather of each gradient matrix inside the DP group before Newton-Schulz; each rank keeps only its slice of the result.
 - **Whole-matrix assignment** (DeepSeek-V4, 2026): each rank owns complete matrices, balanced by a knapsack algorithm and padded to equal bucket size so reduce-scatter still works (under 10% memory overhead). Beyond a cap on the ZeRO degree, extra DP groups compute updates redundantly. The many small expert matrices are split evenly without cutting any matrix.
@@ -279,7 +279,7 @@ GPipe's problem is memory: it holds activations for all $m$ micro-batches at onc
 
 ### 1F1B and interleaved schedules
 
-**1F1B** (one-forward-one-backward; from PipeDream, Narayanan et al., 2018, made synchronous in Megatron, Narayanan et al., 2021): after a warm-up of $p$ forwards, each stage alternates one forward and one backward. The bubble is the same $(p-1)/m$, but each stage holds at most $p$ micro-batches of activations instead of $m$. This is the default schedule.
+**1F1B** (one-forward-one-backward; from PipeDream, Narayanan et al., 2018, made synchronous in Megatron, Narayanan et al., 2021): after a warm-up of up to $p-1$ forwards (fewer on later stages), each stage alternates one forward and one backward. The bubble is the same $(p-1)/m$, but each stage holds at most $p$ micro-batches of activations instead of $m$. This is the default schedule.
 
 **Interleaved 1F1B** (Narayanan et al., 2021): give each GPU $v$ non-contiguous chunks of layers ("virtual stages"; e.g. with 4 GPUs and 16 layers, GPU 0 holds layers 0-1 and 8-9). Each virtual stage is $v$ times shorter, so the bubble shrinks to
 
@@ -430,7 +430,7 @@ Goal: pretrain a Qwen3-32B-shaped dense model ($N = 32.76$B) on $D = 15$T tokens
 
 $$C = 6ND = 6 \times 32.76 \times 10^9 \times 15 \times 10^{12} = 2.95 \times 10^{24} \text{ FLOPs}.$$
 
-At 40% MFU an H100 delivers $0.40 \times 989 \times 10^{12} = 3.96 \times 10^{14}$ FLOP/s. GPU-hours $= 2.95 \times 10^{24} / 3.96 \times 10^{14} / 3600 \approx 2.07$M. On 2,048 GPUs: ~1,011 hours ≈ **42 days** of pure training (add ~10% for failures and restarts). At $2 per GPU-hour, about $4.1M.
+At 40% MFU an H100 delivers $0.40 \times 989 \times 10^{12} = 3.96 \times 10^{14}$ FLOP/s. GPU-hours $= 2.95 \times 10^{24} / 3.96 \times 10^{14} / 3600 \approx 2.07$M. On 2,048 GPUs: ~1,011 hours ≈ **42 days** of pure training (add ~10% for failures and restarts). At \$2 per GPU-hour, about \$4.1M.
 
 **2. Model states.** 524 GB in total. Options:
 
@@ -456,12 +456,12 @@ Both layouts work for a 32B dense model. An FSDP-only layout with recomputation 
 ## How frontier labs do it
 
 - **Llama 3 405B (Meta, 2024)**: up to 16,384 H100s on 400 Gb/s RoCE; 4D parallelism ordered [TP, CP, PP, DP] (TP=8, PP=16, DP=64-128 at 8K context, 41-43% MFU; CP=16 at 131K, 38%); FSDP without re-sharding after forward; all-gather CP with zig-zag chunks; 466 interruptions in 54 days and still >90% effective training time.
-- **DeepSeek-V3 (DeepSeek, Dec 2024)**: 2,048 H800s; PP=16 with DualPipe, EP=64 across 8 nodes, ZeRO-1 DP, no TP; FP8 matmuls. 2.664M H800 GPU-hours for 14.8T pretraining tokens (2.788M with context extension and post-training, $5.576M at $2/GPU-hour), with no irrecoverable loss spikes or rollbacks.
+- **DeepSeek-V3 (DeepSeek, Dec 2024)**: 2,048 H800s; PP=16 with DualPipe, EP=64 across 8 nodes, ZeRO-1 DP, no TP; FP8 matmuls. 2.664M H800 GPU-hours for 14.8T pretraining tokens (2.788M with context extension and post-training, \$5.576M at \$2/GPU-hour), with no irrecoverable loss spikes or rollbacks.
 - **Llama 4 (Meta, Apr 2025)**: Behemoth pretrained in FP8 on 32K GPUs at 390 TFLOPs/GPU. FP8 matmuls are now the default for large runs (M12).
-- **Olmo 3 32B (Ai2, Nov 2025)**: OLMo-core on 1,024 H100s, ~41% MFU, `torch.compile`, async checkpointing; about 56 days from start of pretraining to the Think 32B checkpoint, about $2.75M at $2/H100-hour. The most transparent public reference at this lesson's size.
+- **Olmo 3 32B (Ai2, Nov 2025)**: OLMo-core on 1,024 H100s, ~41% MFU, `torch.compile`, async checkpointing; about 56 days from start of pretraining to the Think 32B checkpoint, about \$2.75M at \$2/H100-hour. The most transparent public reference at this lesson's size.
 - **GLM-5 (Zhipu, Feb 2026)** and **DeepSeek-V4 (DeepSeek, Apr 2026)**: both train with Muon and both had to rewrite the ZeRO optimizer for it (whole-matrix bucket assignment in V4, owner-only all-gathers in GLM-5; see "Sharding a matrix optimizer"). V4 also keeps a modified DualPipe, adds two-stage CP for compressed attention, and trains up to 1M-token sequences. [arXiv 2606.19348](https://arxiv.org/abs/2606.19348)
 - **Kimi K3 (Moonshot, Jul 2026)**, 2.8T total / 104B active: PP with virtual stages + EP + ZeRO-1 DP + "pipeline ZeRO-2" gradient sharding with gradients offloaded to CPU + KDA context parallelism, and peer-to-peer Muon. [arXiv 2607.24653](https://arxiv.org/abs/2607.24653)
-- **Mistral Large 4 (Mistral, autumn 2026)**, 1T total / 52B active: 3,840 GB200 GPUs, 45 days, about 4.15M GPU-hours, 36% MFU, 94.1% goodput. Wide EP over the 72-GPU NVLink domain, activation offload to the Grace CPU, ZeRO-2, fine-grained recomputation. [Technical report](https://huggingface.co/mistralai/Mistral-Large-4-1T-A52B/blob/main/assets/technical_report.pdf)
+- **Mistral Large 4 (Mistral, autumn 2026)**, 1T total / 52B active: 3,840 GB200 GPUs, 45 days, about 4.15M GPU-hours, 36% MFU, 94.1% goodput. Wide EP over the larger GB200 NVLink domain, activation offload to the Grace CPU, ZeRO-2, fine-grained recomputation. [Technical report](https://huggingface.co/mistralai/Mistral-Large-4-1T-A52B/blob/main/assets/technical_report.pdf)
 - **What changed with GB200/GB300 NVL72**: the NVLink domain is 72 GPUs instead of 8, so EP and TP/CP groups no longer have to fit in one 8-GPU server. The "TP ≤ 8" rule becomes "TP and EP inside the NVLink domain".
 - **RL infrastructure is now its own distributed system.** Agentic RL needs thousands of sandboxes next to the GPUs. DeepSeek's DSec (Sep 2026) runs about 3M sandboxes per day, more than 380,000 at once, and keeps stateful rollouts separate from preemptible GPU training ([arXiv 2609.22978](https://arxiv.org/abs/2609.22978)). Budget CPU and sandbox capacity, not only GPUs (M17).
 
@@ -474,11 +474,11 @@ Both layouts work for a 32B dense model. An FSDP-only layout with recomputation 
 - "Pipeline parallelism is free if the model is split evenly" → The bubble is $(p-1)/m$ of ideal time; with too few micro-batches (small global batch), a deep pipeline wastes most of the step.
 - "High GPU utilization in `nvidia-smi` means good MFU" → `nvidia-smi` utilization only says a kernel was running. MFU counts useful model FLOPs; recomputation, memory-bound kernels and waiting on communication all hide behind 100% "utilization".
 - "ZeRO works with any optimizer" → ZeRO cuts flat buffers through the middle of matrices, which is fine for element-wise Adam but breaks Muon, whose update needs whole matrices. Assign whole matrices to ranks (DeepSeek-V4) or gather them before Newton-Schulz (Distributed Muon).
-- "Failures are rare at this scale" → At Llama 3's measured rate, a 2,048-GPU job loses about one GPU-related interruption per day. Plan checkpoints and restarts as part of the design.
+- "Failures are rare at this scale" → At Llama 3's measured rate, a 2,048-GPU job has about one unexpected interruption per day. Plan checkpoints and restarts as part of the design.
 
 ## Lab
 
-**L12 · LLM Sizing Calculator** (`labs/l12_sizing/`). You write the functions behind this lesson's worked example: parameter count for a dense or MoE config, training FLOPs ($6ND$), Chinchilla-optimal tokens, GPU-hours and cost from peak FLOP/s and MFU, model-state memory per GPU for DDP and ZeRO-1/2/3 (16 bytes/param split as 2 + 2 + 12), and KV-cache bytes. Then `plan()` applies them to a Qwen3-32B-shaped run. Stretch goals add activation memory (the Korthikanti formula), TP/PP degrees and attention FLOPs.
+**L12 · LLM Sizing Calculator** (`labs/l12_sizing/`). You write the functions behind this lesson's worked example: parameter count for a dense or MoE config, training FLOPs ($6ND$), Chinchilla-optimal tokens, GPU-hours and cost from peak FLOP/s and MFU, model-state memory per GPU for DDP and ZeRO-1/2/3 (16 bytes/param split as 2 + 2 + 12), and KV-cache bytes. Then `plan()` applies them to a Qwen3-32B-shaped run. Its demo uses 36T tokens (Qwen3's reported pretraining size) and \$2.50 per GPU-hour, so its totals (about 5.0M GPU-hours, ~100 days on 2,048 GPUs) are larger than the 15T-token example above. Stretch goals add activation memory (the Korthikanti formula), TP/PP degrees and attention FLOPs.
 
 ```bash
 uv run pytest tests/labs/test_l12_sizing.py                       # reference solution

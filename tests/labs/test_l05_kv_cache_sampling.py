@@ -17,7 +17,7 @@ def make_model(seed: int = 0, **kw: int) -> "impl.TinyDecoder":
     return model
 
 
-def reference_forward(model, idx: torch.Tensor) -> torch.Tensor:
+def reference_forward(model: "impl.TinyDecoder", idx: torch.Tensor) -> torch.Tensor:
     """Independent full-sequence forward using torch's fused causal attention."""
     t = idx.shape[1]
     x = model.tok_emb(idx) + model.pos_emb(torch.arange(t))
@@ -36,13 +36,13 @@ def reference_forward(model, idx: torch.Tensor) -> torch.Tensor:
 # ---------------------------------------------------------------- mask and cache
 
 
-def test_causal_mask_square_is_lower_triangular():
+def test_causal_mask_square_is_lower_triangular() -> None:
     m = impl.causal_mask(4, 4)
     assert m.dtype == torch.bool and m.shape == (4, 4)
     assert torch.equal(m, torch.ones(4, 4, dtype=torch.bool).tril())
 
 
-def test_causal_mask_with_offset():
+def test_causal_mask_with_offset() -> None:
     m = impl.causal_mask(2, 5)
     expected = torch.tensor([[1, 1, 1, 1, 0], [1, 1, 1, 1, 1]], dtype=torch.bool)
     assert torch.equal(m, expected)
@@ -50,7 +50,7 @@ def test_causal_mask_with_offset():
     assert impl.causal_mask(1, 7).all()
 
 
-def test_kv_cache_update_writes_at_pos_and_returns_prefix():
+def test_kv_cache_update_writes_at_pos_and_returns_prefix() -> None:
     cache = impl.KVCache(n_layers=2, batch_size=1, n_heads=2, max_seq_len=8, head_dim=3)
     k1, v1 = torch.randn(1, 2, 3, 3), torch.randn(1, 2, 3, 3)
     k, v = cache.update(1, k1, v1)
@@ -65,7 +65,7 @@ def test_kv_cache_update_writes_at_pos_and_returns_prefix():
     assert torch.count_nonzero(cache.k[0]) == 0, "layer 0 must be untouched"
 
 
-def test_kv_cache_overflow_raises():
+def test_kv_cache_overflow_raises() -> None:
     cache = impl.KVCache(1, 1, 1, max_seq_len=4, head_dim=2)
     cache.advance(3)
     with pytest.raises(ValueError):
@@ -76,14 +76,14 @@ def test_kv_cache_overflow_raises():
 
 
 @torch.no_grad()
-def test_uncached_forward_matches_reference():
+def test_uncached_forward_matches_reference() -> None:
     model = make_model()
     idx = torch.randint(0, 64, (2, 11))
     assert torch.allclose(model(idx), reference_forward(model, idx), atol=1e-5)
 
 
 @torch.no_grad()
-def test_cached_token_by_token_matches_uncached():
+def test_cached_token_by_token_matches_uncached() -> None:
     model = make_model(1)
     idx = torch.randint(0, 64, (3, 13))
     full = model(idx)
@@ -94,7 +94,7 @@ def test_cached_token_by_token_matches_uncached():
 
 
 @torch.no_grad()
-def test_prefill_then_chunks_matches_uncached():
+def test_prefill_then_chunks_matches_uncached() -> None:
     model = make_model(2)
     idx = torch.randint(0, 64, (2, 20))
     full = model(idx)
@@ -104,7 +104,7 @@ def test_prefill_then_chunks_matches_uncached():
 
 
 @torch.no_grad()
-def test_cached_forward_uses_absolute_positions():
+def test_cached_forward_uses_absolute_positions() -> None:
     """The 2nd token's logits must depend on its position: compare with position-0 logits."""
     model = make_model(3)
     tok = torch.tensor([[5]])
@@ -115,7 +115,7 @@ def test_cached_forward_uses_absolute_positions():
     assert not torch.allclose(second, model(tok), atol=1e-3)
 
 
-def test_generate_greedy_cached_equals_uncached():
+def test_generate_greedy_cached_equals_uncached() -> None:
     model = make_model(4)
     prompt = torch.randint(0, 64, (2, 5))
     a = impl.generate(model, prompt, 20, use_cache=True)
@@ -126,7 +126,7 @@ def test_generate_greedy_cached_equals_uncached():
 
 
 @torch.no_grad()
-def test_generate_greedy_matches_manual_argmax_loop():
+def test_generate_greedy_matches_manual_argmax_loop() -> None:
     model = make_model(5)
     idx = torch.randint(0, 64, (1, 4))
     out = impl.generate(model, idx, 6)
@@ -136,7 +136,7 @@ def test_generate_greedy_matches_manual_argmax_loop():
     assert torch.equal(out, idx)
 
 
-def test_generate_sampled_cached_equals_uncached_with_same_seed():
+def test_generate_sampled_cached_equals_uncached_with_same_seed() -> None:
     model = make_model(6)
     prompt = torch.randint(0, 64, (2, 3))
     outs = []
@@ -157,12 +157,12 @@ def kept(filtered: torch.Tensor) -> list[int]:
     return torch.nonzero(filtered > NEG_INF).flatten().tolist()
 
 
-def test_greedy():
+def test_greedy() -> None:
     logits = torch.tensor([[0.1, 3.0, -1.0], [5.0, 0.0, 4.9]])
     assert impl.greedy(logits).tolist() == [1, 0]
 
 
-def test_temperature():
+def test_temperature() -> None:
     logits = torch.randn(3, 10)
     for t in (0.5, 1.0, 2.0):
         got = impl.apply_temperature(logits, t).softmax(-1)
@@ -175,7 +175,7 @@ def test_temperature():
         impl.apply_temperature(logits, 0.0)
 
 
-def test_top_k_matches_torch_topk():
+def test_top_k_matches_torch_topk() -> None:
     torch.manual_seed(0)
     logits = torch.randn(4, 50)
     out = impl.top_k_filter(logits, 7)
@@ -186,7 +186,7 @@ def test_top_k_matches_torch_topk():
     assert torch.equal(out[keep], logits[keep]), "kept logits must be unchanged"
 
 
-def test_top_p_hand_computed():
+def test_top_p_hand_computed() -> None:
     assert kept(impl.top_p_filter(LOGITS, 0.4)) == [1]
     assert kept(impl.top_p_filter(LOGITS, 0.6)) == [1, 3]
     assert kept(impl.top_p_filter(LOGITS, 0.9)) == [1, 2, 3]
@@ -194,7 +194,7 @@ def test_top_p_hand_computed():
     assert kept(impl.top_p_filter(LOGITS, 1e-6)) == [1], "top token is always kept"
 
 
-def test_top_p_rowwise_and_values_unchanged():
+def test_top_p_rowwise_and_values_unchanged() -> None:
     torch.manual_seed(1)
     logits = torch.randn(6, 30) * 2
     p = 0.7
@@ -207,18 +207,18 @@ def test_top_p_rowwise_and_values_unchanged():
     assert torch.equal(out[keep], logits[keep])
 
 
-def test_top_p_boundary_mass_exactly_p():
+def test_top_p_boundary_mass_exactly_p() -> None:
     # four equal logits: probs are exactly 0.25, so the top 2 reach mass 0.5 = p exactly
     out = impl.top_p_filter(torch.zeros(3, 4), 0.5)
     assert (out > NEG_INF).sum(-1).tolist() == [2, 2, 2], "smallest set with mass >= p"
 
 
-def test_min_p_boundary_keeps_tokens_at_threshold():
+def test_min_p_boundary_keeps_tokens_at_threshold() -> None:
     # equal logits: every prob equals p * max_prob when p = 1, so all are kept (strict <)
     assert kept(impl.min_p_filter(torch.zeros(4), 1.0)) == [0, 1, 2, 3]
 
 
-def test_min_p_hand_computed():
+def test_min_p_hand_computed() -> None:
     assert kept(impl.min_p_filter(LOGITS, 0.25)) == [1, 2, 3]  # threshold 0.125
     assert kept(impl.min_p_filter(LOGITS, 0.7)) == [1]  # threshold 0.35
     assert kept(impl.min_p_filter(LOGITS, 0.0)) == [0, 1, 2, 3]
@@ -228,12 +228,12 @@ def test_min_p_hand_computed():
     assert kept(out[0]) == [1, 3] and kept(out[1]) == [0, 1]
 
 
-def test_sample_temperature_zero_is_greedy():
+def test_sample_temperature_zero_is_greedy() -> None:
     logits = torch.randn(5, 20)
     assert torch.equal(impl.sample(logits, temperature=0.0), logits.argmax(-1))
 
 
-def test_sample_shape_and_support():
+def test_sample_shape_and_support() -> None:
     g = torch.Generator().manual_seed(0)
     logits = torch.randn(2, 3, 40)
     ids = impl.sample(logits, top_k=3, generator=g)
@@ -242,7 +242,7 @@ def test_sample_shape_and_support():
     assert (top == ids[..., None]).any(-1).all()
 
 
-def test_sample_empirical_distribution():
+def test_sample_empirical_distribution() -> None:
     g = torch.Generator().manual_seed(0)
     n = 40_000
     logits = LOGITS.expand(n, 4)
@@ -256,7 +256,7 @@ def test_sample_empirical_distribution():
     assert torch.allclose(freq, target, atol=0.01), (freq, target)
 
 
-def test_sample_min_p_empirical_distribution():
+def test_sample_min_p_empirical_distribution() -> None:
     g = torch.Generator().manual_seed(1)
     n = 40_000
     ids = impl.sample(LOGITS.expand(n, 4), min_p=0.5, generator=g)

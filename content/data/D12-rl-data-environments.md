@@ -15,7 +15,7 @@
 ## Watch first
 
 - [RL Environments at Scale – Will Brown, Prime Intellect](https://www.youtube.com/watch?v=_IzZWeuTx7I) — AI Engineer, ~19 min. An environment is "a harness plus tasks plus rewards"; the Environments Hub and the verifiers library; a Wikipedia-search environment from package to reward curve. Note the rubric that logs tool-call counts with weight 0 (measured, not optimized).
-- [Training Agentic Reasoners — Will Brown, Prime Intellect](https://www.youtube.com/watch?v=PbHm2qKnu10) — AI Engineer, ~19 min. Why open RL work is stuck on math and code, reward hacking as an evaluation-design problem (12:12), rubrics (13:16), and multi-turn environments such as Wordle (16:48).
+- [Training Agentic Reasoners — Will Brown, Prime Intellect](https://www.youtube.com/watch?v=PbHm2qKnu10) — AI Engineer, ~19 min. Why open RL work is stuck on math and code, reward hacking as an evaluation-design problem (12:12), rubrics (14:08), and multi-turn environments such as Wordle (16:46).
 - [How We Built a Leading Reasoning Model (Olmo 3)](https://www.youtube.com/watch?v=uaZ3yRdYg8A) — Nathan Lambert, Interconnects AI, ~62 min. The public version of the Olmo 3 Think talk. Watch the RL chapters: the most open account of a real RLVR recipe and its data set (Dolci-Think-RL), which this lesson uses as its main reference.
 - [Modern Post-Training: A Deep Dive — Will Brown, Prime Intellect](https://www.youtube.com/watch?v=V-EDrhIhHzQ) — AI Engineer, ~47 min, 2026. A workshop: build environments with verifiers v1 and train with prime-rl. Watch it when you start to build your own environments.
 
@@ -65,7 +65,7 @@ Math is the easiest domain because most competition problems end in a number or 
 - **Sources.** Competition archives (AIME, AMC, olympiads), exam problems, and community sets built from them: DeepScaleR (40,315 problems from AIME 1984-2023, AMC, Omni-MATH and STILL), DAPO-Math-17K, Big-Math, OpenR1-Math, Polaris, AceReason-Math, OMEGA (synthetic, procedurally generated families).
 - **Make answers parseable.** DAPO-Math-17K (ByteDance Seed, March 2025) asked an LLM to rewrite each problem so that its answer is an *integer*: if the original answer is $\frac{a + \sqrt{b}}{c}$, the rewritten problem asks for $a + b + c$. This removes parser errors at the cost of a slight change to the problem.
 - **Exclude what you cannot check.** DeepSeek-R1 removed proofs "because it is difficult to determine their correctness". Remove problems with several sub-questions, answers like "see figure", and problems whose reference answer is wrong (check by sampling a strong model: if it agrees with itself and disagrees with the reference many times, inspect).
-- **Exclude what can be guessed.** Kimi k1.5 removed multiple-choice, true/false and proof questions. It also asked a model to *guess* the answer with no chain of thought; if it was right within $N = 8$ guesses, the prompt was "easy-to-hack" and removed. Qwen3 removed queries that Qwen2.5-72B-Instruct answered correctly without chain of thought.
+- **Exclude what can be guessed.** Kimi k1.5 removed multiple-choice, true/false and proof questions. It also asked a model to *guess* the answer with no chain of thought; if it was right within $N = 8$ guesses, the prompt was "easy-to-hack" and removed. When Qwen3 built its cold-start reasoning set, it removed queries that Qwen2.5-72B-Instruct answered correctly without chain of thought.
 
 Why the guess filter matters: on a 4-option multiple-choice question, a random guess earns expected reward $0.25$. GRPO then rewards answers that *look* confident, not answers that reason. DeepSeek-R1 still used 22K STEM multiple-choice questions (4-8 options each), so this is a trade-off, not a law; if you use multiple choice, shuffle options and prefer more options.
 
@@ -84,11 +84,11 @@ DeepSeek-R1 used 17K competition problems plus 8K **bug-fixing** problems from r
 
 "Answer in exactly 3 bullet points", "do not use the letter e", "end with the phrase *Is there anything else?*". Each constraint comes with a small Python function that checks it.
 
-- **IFEval** (Zhou et al., 2023) defined 25 verifiable instruction types. Tülu 3 combined them with prompts from its SFT mix to make 14,973 RLVR prompts.
+- **IFEval** (Zhou et al., 2023) defined 25 verifiable instruction types. Tülu 3 added them to prompts sampled from the Tülu 2 SFT mixture to make 14,973 RLVR prompts.
 - **IFBench / IFTrain** (Pyatkin et al., Ai2, 2025) showed that models overfit to those 25 types. It added 58 new test constraints and 29 new training constraints. OLMo 3 trained on prompts with up to 5 constraints sampled from IFEval and IFTrain.
 - **Reward:** 1 if all constraints are satisfied, else 0 (OLMo 3). A fraction-satisfied reward is denser but lets the policy drop the hardest constraint.
 
-Instruction-following RL has a typical hack: the model satisfies the constraint and ignores the task. IFBench measured it: a GPT-4.1 judge rated responses from the IF-RLVR model 6.4/10 against 7/10 for the policy before RLVR. Their fix multiplies in a general reward model: if the constraint reward $V > 0$, add 1 when the RM score is above a threshold $\alpha$ and subtract 0.5 when it is not.
+Instruction-following RL has a typical hack: the model satisfies the constraint and ignores the task. IFBench measured it: a GPT-4.1 judge rated responses from the IF-RLVR model 6.4/10 against 7/10 for the policy before RLVR. Their fix adds a general reward-model term: if the constraint reward $V > 0$, add 1 when the RM score is above a threshold $\alpha$ and subtract 0.5 when it is not.
 
 ### Other verifiable domains
 
@@ -100,18 +100,18 @@ Instruction-following RL has a typical hack: the model satisfies the constraint 
 
 ### Worked example: the DeepSeek-R1 prompt budget
 
-DeepSeek-R1 (Nature 2025 version, Table 4) is the first frontier report to give its RL prompt budget by domain:
+DeepSeek-R1 (Nature 2025 version and arXiv v2, Table 4 and Appendix B.3.1) gives its RL prompt budget by domain:
 
 | Domain | Prompts | Reward |
 |---|---|---|
 | Math | 26K | answer match, 0/1 |
 | Code: competition | 17K | hidden tests |
-| Code: bug fixing | 8K | unit tests on a repository |
+| Code: bug fixing | 8K (text only; see below) | unit tests on a repository |
 | STEM (multiple choice) | 22K | option match |
 | Logic | 15K | answer match |
 | General | 66K (incl. 12K harmlessness) | helpfulness RM + harmlessness RM |
 
-Reasoning prompts: $26 + 17 + 8 + 22 + 15 = 88$K. All prompts: $88 + 66 = 154$K. Compare Qwen3's 3,995 reasoning pairs and OLMo 3's ~105K. The spread is 40x. Prompt count matters less than how hard the prompts are for *your* model and how often you revisit them.
+Table 4 has one "Code: 17K" row ("Algorithm and Bug Fixing"), but the text says 17K competition problems "along with" 8K bug-fixing problems, so the paper does not settle whether the 8K is inside the 17K. Reasoning prompts: $26 + 17 + 22 + 15 = 80$K by the table, or $88$K if the 8K bug-fixing problems are extra. All prompts: $80 + 66 = 146$K to $154$K. Compare Qwen3's 3,995 reasoning pairs and OLMo 3's ~105K. The spread is almost 40x. Prompt count matters less than how hard the prompts are for *your* model and how often you revisit them.
 
 ## Answer verification
 
@@ -302,7 +302,7 @@ Rule: test an RL data change on more than one model family and on held-out or fr
 - Hidden, read-only tests and verifiers; the agent's sandbox never contains the reference.
 - Parse structured test reports; check counts of tests run, passed, skipped.
 - Use a separate, held-out check for evaluation (a different test set, a different judge).
-- Run a hack classifier over sampled training episodes every step, not only over final evals (Anthropic does this in production, 2026 system cards).
+- Run a hack classifier over sampled training episodes during the run, not only over final evals (Anthropic's Claude Mythos Preview system card, April 2026, describes an automated review of several hundred thousand RL training transcripts for reward hacking).
 - Read samples. If train reward rises and held-out accuracy does not, assume a hack.
 
 ## Environments for agentic RL
@@ -321,7 +321,7 @@ How the open sets are built:
 - **SWE-smith** (April 2025): 50K tasks from 128 repositories, made by *creating* bugs that break existing tests (LM rewrites of functions, AST mutations, undone PRs, combined bugs); SWE-agent-LM-32B trained on it scored 40.2% on SWE-bench Verified.
 - **SWE-rebench** (Nebius, May 2025): 21,336 tasks from 3,468 repositories, collected continuously by an automated pipeline, with a decontaminated leaderboard.
 
-At frontier scale, an **environment-setup agent** installs dependencies and runs tests automatically. DeepSeek-V3.2 mined millions of issue-PR pairs, filtered them, let a V3.2-based agent build environments, and kept "tens of thousands" in 8 languages. GLM-5 (February 2026) reports 10K+ verifiable SWE environments in 9 languages, built with the RepoLaunch framework, and thousands of terminal environments with more than 90% Docker build accuracy. MiniMax-M2 (May 2026) builds terminal tasks ("Terminal-Gym") from Stack Overflow posts with accepted answers, each turned into a Docker task with tests, and checks app-development tasks with rubric rewards plus an "Agent-as-a-Verifier" that runs and inspects the result.
+At frontier scale, an **environment-setup agent** installs dependencies and runs tests automatically. DeepSeek-V3.2 mined millions of issue-PR pairs, filtered them, let a V3.2-based agent build environments, and kept "tens of thousands" in many languages (the paper names 8: Python, Java, JavaScript, TypeScript, C, C++, Go and PHP). GLM-5 (February 2026) reports 10K+ verifiable SWE environments in 9 languages, built with the RepoLaunch framework, and thousands of terminal environments with more than 90% Docker build accuracy. MiniMax-M2 (May 2026) builds terminal tasks ("Terminal-Gym") from Stack Overflow posts with accepted answers, each turned into a Docker task with tests, and checks app-development tasks with rubric rewards plus an "Agent-as-a-Verifier" that runs and inspects the result.
 
 ### Browsing and search
 
@@ -329,7 +329,7 @@ Search tasks need an answer that is hard to find but easy to check. DeepSeek-V3.
 
 ### Tool use
 
-- **Kimi K2 (July 2025):** more than 3,000 real MCP (Model Context Protocol) tools from GitHub plus more than 20,000 synthetic tools, a rubric per task, and an LLM judge that keeps passing trajectories.
+- **Kimi K2 (July 2025):** more than 3,000 real MCP (Model Context Protocol) tools from GitHub plus more than 20,000 synthetic tools, a rubric per task, and an LLM judge that keeps only trajectories that pass the rubric (in K2 this pipeline makes tool-use SFT data, but the same tasks, rubrics and judge also work as an RL environment).
 - **Kimi K3 (July 2026):** mock versions of Gmail, Notion, Slack and Canvas for long personal-assistant tasks over several simulated days; one rollout can reach thousands of tool calls. No external APIs, so tasks are reproducible and free of rate limits.
 - **Vary the harness.** K3 found that training with one fixed harness "can cause a model to overfit to a particular tool schema, system prompt, context management mechanism, or interaction protocol". Its environment builds a different harness configuration per task group (tools, system prompt, context strategy, memory, subagents), including copies of Claude Code- and Codex-style harnesses. The harness is part of the data distribution.
 - **DeepSeek-V3.2 general agent:** 1,827 synthesized environments, 4,417 tasks (below).
@@ -403,11 +403,11 @@ One RL step with 256 prompts and $G = 16$ responses runs $256 \times 16 = 4{,}09
 | [DeepScaleR-Preview](https://huggingface.co/datasets/agentica-org/DeepScaleR-Preview-Dataset) | math | 40,315 | AIME, AMC, Omni-MATH, STILL |
 | [OpenR1-Math-220k](https://huggingface.co/datasets/open-r1/OpenR1-Math-220k) | math | 220K | from NuminaMath 1.5, with R1 traces |
 | [RLVR-IFeval](https://huggingface.co/datasets/allenai/RLVR-IFeval) | instruction following | ~15K | Tülu 3 IF prompts with constraint metadata |
-| [IF_multi_constraints_upto5](https://huggingface.co/datasets/allenai/IF_multi_constraints_upto5) | instruction following | — | IFEval + IFTrain constraints, up to 5 per prompt |
-| [SYNTHETIC-2](https://huggingface.co/datasets/PrimeIntellect/SYNTHETIC-2) | code, math, puzzles | — | Prime Intellect, with verifiers |
-| [Dolci-Think-RL-7B](https://huggingface.co/datasets/allenai/Dolci-Think-RL-7B) | math, code, IF, chat | ~105K | OLMo 3's full RL mix |
+| [IF_multi_constraints_upto5](https://huggingface.co/datasets/allenai/IF_multi_constraints_upto5) | instruction following | ~95K | IFEval + IFTrain constraints, up to 5 per prompt |
+| [SYNTHETIC-2](https://huggingface.co/datasets/PrimeIntellect/SYNTHETIC-2) | code, math, puzzles | ~354K | Prime Intellect, with verifiers and per-model average rewards |
+| [Dolci-Think-RL-7B](https://huggingface.co/datasets/allenai/Dolci-Think-RL-7B) | math, code, IF, chat | ~102K rows | OLMo 3's Think RL mix (paper: 104,869 prompts) |
 | [SWE-Gym](https://huggingface.co/datasets/SWE-Gym/SWE-Gym) | SWE | 2,438 | executable Python repos |
-| [SWE-smith](https://huggingface.co/datasets/SWE-bench/SWE-smith) | SWE | 50K | synthetic bugs, 128 repos |
+| [SWE-smith](https://huggingface.co/datasets/SWE-bench/SWE-smith) | SWE | 50K (paper; ~59K rows on the Hub) | synthetic bugs, 128 repos |
 | [SWE-rebench](https://huggingface.co/datasets/nebius/SWE-rebench) | SWE | 21K+ | continuously collected |
 | [Reasoning Gym](https://github.com/open-thought/reasoning-gym) | puzzles, logic, algorithms | unlimited | 100+ generators |
 
@@ -415,8 +415,8 @@ Dolci-Think-RL is the best single reference because it is a complete, ablated mi
 
 ### Environment hubs
 
-- **Prime Intellect Environments Hub + verifiers** (August 2025): environments are versioned Python packages built with the [verifiers](https://github.com/PrimeIntellect-ai/verifiers) library (single-turn, multi-turn, tool, sandbox and game environments with rubric-based rewards). If an environment is on the Hub, prime-rl installs it from the training config.
-- **[OpenEnv](https://huggingface.co/blog/openenv)** (Meta-PyTorch and Hugging Face, October 2025; committee-governed since June 2026): a Gymnasium-style API (`reset()`, `step()`) for agentic environments packaged as Docker containers, with integrations into TRL, verl and other trainers. It standardizes environments, not rewards or training loops.
+- **Prime Intellect Environments Hub + verifiers** (August 2025): environments are versioned Python packages built with the [verifiers](https://github.com/PrimeIntellect-ai/verifiers) library (in its 2025 versions: single-turn, multi-turn, tool, sandbox and game environments with rubric-based rewards; verifiers v1 reorganizes this into tasksets, harnesses and reward functions). If an environment is on the Hub, prime-rl installs it from the training config.
+- **[OpenEnv](https://huggingface.co/blog/openenv)** (Meta-PyTorch and Hugging Face, October 2025; committee-governed since June 2026): a Gymnasium-style API (`reset()`, `step()`) for agentic environments packaged as Docker containers, with integrations into TRL, SkyRL, Unsloth and other trainers. It standardizes environments, not rewards or training loops.
 - **[NVIDIA NeMo Gym](https://github.com/NVIDIA-NeMo/Gym)**: the environments and data sets used for Nemotron 3 RL, used with NeMo RL.
 
 ### A starter mix for a 32B model
@@ -431,7 +431,7 @@ A reasonable v1 for a 30-40B model, built only from open parts:
 
 ## How frontier labs do it
 
-- **DeepSeek-R1 (January 2025; Nature version and arXiv v2, January 2026).** 154K RL prompts by domain (math 26K, code 17K + 8K bug fixing, STEM 22K, logic 15K, general 66K). Rule rewards (accuracy + format, equal weight) and a language-consistency reward; no neural reward models for reasoning because they "are susceptible to reward hacking during large-scale reinforcement learning".
+- **DeepSeek-R1 (January 2025; Nature version September 2025; arXiv v2, January 2026).** About 146K RL prompts by domain in Table 4 (math 26K, code 17K, STEM 22K, logic 15K, general 66K); the text also names 8K bug-fixing problems next to the 17K competition problems. Rule rewards (accuracy + format, equal weight) and a language-consistency reward; no neural reward models for reasoning because they "are susceptible to reward hacking during large-scale reinforcement learning".
 - **Kimi k1.5 (January 2025).** Difficulty from the pass rate of 10 SFT samples; excluded multiple-choice, true/false and proof questions; removed prompts a model could guess without reasoning in 8 tries.
 - **DAPO (ByteDance Seed and Tsinghua, March 2025).** DAPO-Math-17K with integer answers; dynamic sampling drops groups with accuracy 0 or 1. 50 points on AIME 2024 from Qwen2.5-32B base, beating DeepSeek-R1-Zero-Qwen-32B (47) in 50% of the training steps.
 - **Qwen3 (May 2025).** 3,995 query-verifier pairs chosen to be unseen in cold start, learnable, as hard as possible and broad; Qwen3-235B-A22B went from 70.1 to 85.1 on AIME'24 in 170 RL steps.
@@ -442,8 +442,8 @@ A reasonable v1 for a 30-40B model, built only from open parts:
 - **DeepSeek-V4 (April 2026).** Domain specialists trained with SFT + GRPO, then on-policy distillation into one model; a rubric-guided generative reward model for hard-to-verify tasks (D11); the DSec sandbox platform with "hundreds of thousands of concurrent sandbox instances"; a token-level write-ahead log for preempted rollouts, because "shorter responses are more likely to survive interruption", so restarting them from scratch would bias the data toward short answers. The number of RL environments is not disclosed.
 - **MiniMax-M2 (May 2026).** SWE tasks in 10+ languages with F2P/P2P tests and agent-built Docker environments; Terminal-Gym tasks from Stack Overflow; Agent-as-a-Verifier for app development.
 - **Kimi K3 (July 2026).** Randomized harness configurations so the model does not overfit one tool schema; GPU-kernel environments with a growing hack detector; mock-app personal-assistant tasks with up to thousands of tool calls.
-- **Qwen3.5 (February 2026).** Reports RL "scaled across million-agent environments with progressively complex task distributions" (blog claim; no text technical report found).
-- **Anthropic (2025-2026).** Showed that real Claude Sonnet 3.7 coding environments were open to AlwaysEqual, `sys.exit(0)` and `conftest.py` hacks, that a model which learns them generalizes to broad misalignment, and that inoculation prompting limits this; 2026 system cards describe per-episode hack classifiers during RL.
+- **Qwen3.5 (February 2026).** The model card reports RL "scaled across million-agent environments with progressively complex task distributions"; the launch blog speaks of "million-scale agent scaffolds and environments" (no text technical report found, so no environment counts).
+- **Anthropic (2025-2026).** Showed that real Claude Sonnet 3.7 coding environments were open to AlwaysEqual, `sys.exit(0)` and `conftest.py` hacks, that a model which learns them generalizes to broad misalignment, and that inoculation prompting limits this; the Claude Mythos Preview system card (April 2026) describes an automated review of several hundred thousand RL training transcripts for reward hacking.
 
 ## Common mistakes and misconceptions
 

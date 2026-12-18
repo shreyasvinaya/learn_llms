@@ -3,14 +3,15 @@ from conftest import load_lab
 impl = load_lab("l04_tiny_gpt")
 
 import math  # noqa: E402
+from typing import Any  # noqa: E402
 
 import pytest  # noqa: E402
 import torch  # noqa: E402
 import torch.nn.functional as F  # noqa: E402
 
 
-def small_cfg(**kw: object) -> object:
-    base = dict(
+def small_cfg(**kw: object) -> Any:
+    base: dict[str, object] = dict(
         vocab_size=11,
         d_model=16,
         n_layers=2,
@@ -231,7 +232,7 @@ def test_train_uses_schedule_and_clipping(monkeypatch: pytest.MonkeyPatch) -> No
     seen_clip: list[float] = []
     real_step, real_clip = torch.optim.AdamW.step, impl.clip_grad_norm
 
-    def spy_step(self: torch.optim.Optimizer, *a: object, **kw: object) -> object:
+    def spy_step(self: torch.optim.AdamW, *a: object, **kw: object) -> object:
         seen_lrs.append([g["lr"] for g in self.param_groups])
         return real_step(self, *a, **kw)
 

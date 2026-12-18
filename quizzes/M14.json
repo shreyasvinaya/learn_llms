@@ -16,7 +16,7 @@
         {
           "text": "Low-LR updates are small and not overwritten, so data seen in the decay has a lasting effect",
           "correct": true,
-          "why": "Right. The decay is where the loss drops sharply and the model settles; data seen there is 'locked in'. Because the phase is short (5-15% of steps), scarce data can be upsampled without many repeats."
+          "why": "Right. The decay is where the loss drops sharply and the model settles; data seen there is 'locked in'. Because the phase is short (OLMo 2: about the last 5-10% of training FLOPs), scarce data can be upsampled without many repeats."
         },
         {
           "text": "Because the model cannot understand difficult text until it has seen most of the web data",
@@ -66,7 +66,7 @@
       "type": "mcq",
       "difficulty": 2,
       "ref": "Measuring data value with micro-anneals",
-      "prompt": "Llama 3 reports that annealing on high-quality math improved its 8B model's GSM8K and MATH validation scores by 24.0% and 6.4%, but gave negligible gains on the 405B model. What is the best lesson for a 32B project?",
+      "prompt": "Llama 3 reports that annealing on the GSM8K and MATH training sets improved its 8B model's GSM8K and MATH validation scores by 24.0% and 6.4%, but gave negligible gains on the 405B model. What is the best lesson for a 32B project?",
       "options": [
         {
           "text": "Annealing is useless for models above 8B and should be skipped",
@@ -76,12 +76,12 @@
         {
           "text": "The 405B model must have been contaminated, so its gains were hidden",
           "correct": false,
-          "why": "Llama 3 explicitly excluded benchmark training sets from its annealing data and gives a capability explanation (strong in-context learning). Contamination would inflate scores, not hide gains."
+          "why": "Llama 3 offers a capability explanation instead: the 405B has strong in-context learning and reasoning and does not need in-domain training samples. Nothing in the report points to contamination, so \"must have been\" is a guess without evidence."
         },
         {
           "text": "Only data that is already in the eval format helps during annealing",
           "correct": false,
-          "why": "The point of the experiment was the opposite: Llama 3 kept benchmark training sets out of annealing data to measure real generalization."
+          "why": "The experiment annealed on exactly that kind of data (the GSM8K and MATH training sets) and still saw negligible gains at 405B, so in-format data is no guarantee. For the final annealing mix Llama 3 kept benchmark training sets out, to measure real few-shot generalization."
         },
         {
           "text": "Annealing gains depend on scale: measure them at your own model size",
@@ -106,7 +106,7 @@
         {
           "text": "Synthetic math and code, plus reasoning traces",
           "correct": true,
-          "why": "Yes. Olmo 3's Dolmino Mix is about 20% synthetic math, 20% code and ~6% reasoning traces; Qwen3's S2 raises STEM/code/reasoning/synthetic data."
+          "why": "Yes. Olmo 3's Dolmino Mix is about 20% synthetic math, 20% code and ~8% synthetic thinking data (mostly reasoning traces); Qwen3's S2 raises STEM/code/reasoning/synthetic data."
         },
         {
           "text": "Decontaminating the mix against your evaluation benchmarks",
@@ -154,7 +154,7 @@
           "why": "Long context is a base-model capability that needs next-token training on long documents; most labs do it during pretraining stages (Llama 3, Qwen3, DeepSeek-V3, Olmo 3). Only some (GLM 4.5) extend after SFT."
         }
       ],
-      "explanation": "Cost (attention grows with s), data (few long documents), and efficiency (adaptation needs ~50-800B tokens) all favour a late extension stage."
+      "explanation": "Cost (attention grows with s), data (few long documents), and efficiency (adaptation needs only about 1-5% of the pretraining tokens, e.g. 100B for Olmo 3 32B or ~800B for Llama 3 405B) all favour a late extension stage."
     },
     {
       "id": "M14-q06",
@@ -205,8 +205,8 @@
           "why": "You computed tokens per step but forgot the 1,000 steps in each phase."
         },
         {
-          "value": 2.4,
-          "why": "You counted sequences, not tokens; multiply each phase's sequences by its sequence length."
+          "value": 314.6,
+          "why": "You used 1,920 sequences per step in both phases. Phase 2 drops to 480 sequences of 128K so that each step keeps the same ~63M tokens."
         }
       ],
       "explanation": "Each step is $1920 \\times 32{,}768 = 480 \\times 131{,}072 \\approx 62.9$M tokens (the same as DeepSeek-V3's pretraining batch). Two phases × 1,000 steps ≈ 126B tokens, under 1% of its 14.8T pretraining tokens."

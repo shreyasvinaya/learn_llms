@@ -49,7 +49,7 @@
           "why": "Most math on the web is in MathJax, KaTeX or MathML markup inside the HTML, which a math-aware extractor can turn into LaTeX. Only some formulas are images."
         },
         {
-          "text": "FineWeb's extraction dropped or garbled rendered equations, and its C4 filter dropped pages containing '{', which removes most pages with LaTeX.",
+          "text": "FineWeb's extraction dropped or garbled rendered equations, and its C4 filter dropped pages containing '{', which removes pages with LaTeX source.",
           "correct": true,
           "why": "Correct. Generic extractors lose MathJax/MathML, and prose filters treat braces and symbol-heavy lines as junk."
         },
@@ -248,7 +248,7 @@
           "why": "Larger models suffer less, but tokens are still shared: each multilingual token is one not spent on English, code or math."
         }
       ],
-      "explanation": "For a fixed model, adding languages first helps low-resource ones through transfer, then spreads capacity thin. Large 2025 models (Llama 4: 200 languages; Qwen3: 119; Qwen3.5: 201) reduce the curse with capacity and data, but the token budget is still a trade-off."
+      "explanation": "For a fixed model, adding languages first helps low-resource ones through transfer, then spreads capacity thin. Large 2025-2026 models (Llama 4: 200 languages; Qwen3: 119; Qwen3.5: 201) reduce the curse with capacity and data, but the token budget is still a trade-off."
     },
     {
       "id": "D06-q10",
@@ -278,7 +278,7 @@
           "why": "Thresholds are statistical, not legal. Legal and licensing issues are handled separately."
         }
       ],
-      "explanation": "Any filter calibrated on English is miscalibrated for other languages. FineWeb2 derives each threshold from per-language reference statistics (Wikipedia or a GlotLID corpus) and tests on canary languages before applying it to about 1,900."
+      "explanation": "Any filter calibrated on English is miscalibrated for other languages. FineWeb2 derives each threshold from per-language reference statistics (Wikipedia or a GlotLID corpus) and tests on canary languages before applying it to 1,868 language-script pairs."
     },
     {
       "id": "D06-q11",
@@ -320,10 +320,10 @@
         {
           "text": "Code hurt natural-language tasks, because it took tokens away from text.",
           "correct": false,
-          "why": "This is the intuitive 'tokens are zero-sum' view, but the measured effect was positive: about 8.2% relative on natural-language reasoning."
+          "why": "This is the intuitive 'tokens are zero-sum' view, but the measured effect was positive: up to about 8.2% relative on natural-language reasoning."
         },
         {
-          "text": "Code improved natural-language reasoning (about 8.2% relative) and world knowledge (about 4.2% relative), not only code tasks.",
+          "text": "Code improved natural-language reasoning (up to about 8.2% relative) and world knowledge (up to about 4.2% relative), not only code tasks.",
           "correct": true,
           "why": "Correct. Code transferred to general reasoning, and keeping high-quality code in the cooldown helped further."
         },
@@ -345,7 +345,7 @@
       "type": "multi",
       "difficulty": 2,
       "ref": "Near-dedup and quality signals for code",
-      "prompt": "Which of these are filters The Stack v2 / DeepSeek-Coder actually apply to code files? Select all that apply.",
+      "prompt": "Which of these filters does The Stack v2 actually apply to code files? Select all that apply.",
       "options": [
         {
           "text": "Remove files whose average line length is above 100 characters or whose longest line is above 1,000.",
@@ -401,7 +401,7 @@
       "difficulty": 3,
       "ref": "Worked example: a 32B model on 15T tokens",
       "prompt": "Propose code and math shares for a general-purpose 32B model trained on 15T tokens, for both the main phase and the final annealing stage. Name the datasets you would draw from, and show with numbers that no source is repeated too often.",
-      "reference_answer": "Main phase (about 13.5T tokens): 15% code and about 6% math. Code: 0.15 x 13.5T = 2.0T tokens from the full filtered Stack v2 training set (775.5B tokens) plus PRs, issues, notebooks and StackOverflow, about 2.6 epochs of the core code. Math: 0.06 x 13.5T = 810B tokens from large web math sets (MegaMath 371.6B, Nemotron-CC-Math-3+ 133B, FineMath-3+ 34B) plus math code and synthetic math, about 2 epochs on average. Annealing (about 1.5T tokens): raise code to 25% (375B) and math to 15% (225B). Code comes mostly from Stack-Edu (125B, about 3 epochs) plus PRs and notebooks; math from FineMath-4+ (9.6B) and Nemotron-CC-Math-4+ (52B) at a few epochs each, topped up with larger sets and synthetic rewrites. Without the larger sets, FineMath-4+ alone would need 225/9.6 = 23 epochs, which is far too many. Justification: published mixes (Llama 3 17% code / 25% math-and-reasoning; SmolLM3 12% to 24% code and 3% to 13% math; SmolLM2 up to 24% code and 14% math) and evidence that code improves reasoning (about 8% relative in Cohere's study) and that code-then-math helps math. Checks: every source at or below about 4 epochs, decontamination against HumanEval, MBPP, GSM8K and MATH, and proxy ablations to tune the shares while watching English knowledge benchmarks.",
+      "reference_answer": "Main phase (about 13.5T tokens): 15% code and about 6% math. Code: 0.15 x 13.5T = 2.0T tokens from the full filtered Stack v2 training set (775.5B tokens) plus PRs, issues, notebooks and StackOverflow, about 2.6 epochs of the core code. Math: 0.06 x 13.5T = 810B tokens from large web math sets (MegaMath 371.6B, Nemotron-CC-Math-3+ 133B, FineMath-3+ 34B) plus math code and synthetic math, about 2 epochs on average. Annealing (about 1.5T tokens): raise code to 25% (375B) and math to 15% (225B). Code comes mostly from Stack-Edu (125B, about 3 epochs) plus PRs and notebooks; math from FineMath-4+ (9.6B) and Nemotron-CC-Math-4+ (52B) at a few epochs each, topped up with larger sets and synthetic rewrites. Without the larger sets, FineMath-4+ alone would need 225/9.6 = 23 epochs, which is far too many. Justification: published mixes (Llama 3 17% code / 25% math-and-reasoning; SmolLM3 12% to 24% code and 3% to 13% math; SmolLM2 up to 24% code and 14% math) and evidence that code improves reasoning (up to about 8% relative in Cohere's study) and that code-then-math helps math. Checks: every source at or below about 4 epochs, decontamination against HumanEval, MBPP, GSM8K and MATH, and proxy ablations to tune the shares while watching English knowledge benchmarks.",
       "rubric": [
         "Gives separate shares for main phase and annealing, with code and math increasing in annealing (roughly 10-20% code and 3-10% math, rising to 20-25% and 10-15%).",
         "Names concrete datasets for code (e.g. Stack v2, Stack-Edu, PRs/notebooks) and math (e.g. FineMath, MegaMath, Nemotron-CC-Math).",

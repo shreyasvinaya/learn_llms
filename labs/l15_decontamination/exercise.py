@@ -125,8 +125,9 @@ def build_index(
 
     If ``max_items_per_ngram`` is set, n-grams found in more than that many items
     are dropped: they are shared templates (e.g. "which of the following is
-    true"), not leaked answers. GPT-3 (Brown et al., 2020, App. C) similarly
-    ignored very frequent 13-grams. ``item_sizes`` counts what is left.
+    true"), not leaked answers. GPT-3 (Brown et al., 2020, App. C) pruned on the
+    other side: it ignored 13-grams that matched more than 10 training documents.
+    ``item_sizes`` counts what is left.
 
     Parameters
     ----------
@@ -199,7 +200,9 @@ def decontaminate(
 
     A document is removed if some item has overlap ``>= min_overlap`` with it
     (only items with at least one shared n-gram count, so ``min_overlap=0``
-    removes a doc on any single shared n-gram, as in GPT-3).
+    removes a doc on any single shared n-gram). GPT-3 tried that first and gave
+    it up because it removed too many long documents such as books; it cut out the
+    matched spans instead (see the README stretch goals).
 
     Parameters
     ----------

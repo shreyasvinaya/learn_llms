@@ -51,7 +51,7 @@ During most of pretraining the learning rate is high. The weights move fast, and
 Two facts follow:
 
 1. **The data seen during the decay has an outsized effect.** At low LR, each update is small and is not later overwritten by large noisy steps. What the model learns last is what it keeps, so you want the best data there.
-2. **The decay is short.** It is typically 5-15% of the steps, so you can afford data that would be too scarce or expensive for the whole run: curated math, textbooks, synthetic reasoning data, high-quality code, instruction-style data.
+2. **The decay is short.** OLMo 2 used about the last 5-10% of training FLOPs, and other reports use similar small fractions, so you can afford data that would be too scarce or expensive for the whole run: curated math, textbooks, synthetic reasoning data, high-quality code, instruction-style data.
 
 A useful mental model: pretraining builds broad knowledge and representations; the anneal "polishes" the model toward the distribution you care about at the end, without the forgetting risk of a large-LR phase.
 
@@ -72,7 +72,7 @@ Concrete examples:
 |---|---|---|---|
 | Llama 3 405B (2024) | Annealing at the end of pretraining | the paper says "the final 40M tokens", at 128K context | upsampled very-high-quality sources; checkpoint averaging |
 | OLMo 2 7B/13B/32B (2024-25) | Dolmino Mix 1124, LR linearly to 0 | 50B (7B), 100B and 300B (13B, 32B) tokens per run | 752B-token high-quality web pool, FLAN, peS2o papers, Wikipedia, Stack Exchange, 10.7B tokens of (mostly synthetic) math |
-| Olmo 3 7B/32B (2025) | Dolma 3 Dolmino Mix | 100B tokens, sampled from a 2.19T-token pool | 22.5% high-quality Common Crawl, ~20% synthetic math, 20% code, QA, instruction data, ~6% reasoning traces, science PDFs |
+| Olmo 3 7B/32B (2025) | Dolma 3 Dolmino Mix | 100B tokens, sampled from a 2.19T-token pool | 22.5% high-quality Common Crawl, ~20% synthetic math, 20% code, QA, instruction data, ~8% synthetic thinking data (mostly reasoning traces), science PDFs |
 | Qwen3 (2025) | "Reasoning Stage (S2)" | about 5T tokens at 4,096 context | higher share of STEM, code, reasoning and synthetic data; "we also accelerate the learning rate decay during this stage" |
 | SmolLM3 3B (2025) | reasoning mid-training after long context | 35B tokens × 4 epochs ≈ 140B | OpenThoughts3 and Llama-Nemotron post-training reasoning data |
 
@@ -98,7 +98,7 @@ flowchart LR
   E -->|no gain| X["Drop"]
 ```
 
-Llama 3 also saw that the annealing gain shrinks with scale: annealing on high-quality math "improved the performance of a pre-trained Llama 3 8B model on the GSM8k and MATH validation sets by 24.0% and 6.4%, respectively", but "the improvements on the 405B model are negligible". For a 30-40B model expect gains between those extremes, so measure them at your scale.
+Llama 3 also saw that the annealing gain shrinks with scale. In an experiment that annealed on the GSM8K and MATH training sets (benchmark training sets were kept out of the final annealing data), annealing "improved the performance of a pre-trained Llama 3 8B model on the GSM8k and MATH validation sets by 24.0% and 6.4%, respectively", but "the improvements on the 405B model are negligible". For a 30-40B model expect gains between those extremes, so measure them at your scale.
 
 ### Checkpoint averaging and souping
 
@@ -118,8 +118,8 @@ Two things changed in 2025-2026.
 
 **Mid-training is where architecture changes happen.** A few hundred billion tokens of continued training are far cheaper than a new pretraining run, so labs now change a trained model's attention here. The rule in every case: make the change preserve the model's function at step 0, train the new part alone first, then train everything together.
 
-- **Dense → sparse attention** (DSA, M09). DeepSeek-V3.2 (Sep-Dec 2025) added a small "lightning indexer" that picks the top 2,048 keys per query. Step 1: freeze the model, keep dense attention, and train only the indexer to match the main attention distribution with a KL loss: $1{,}000 \text{ steps} \times 16 \times 131{,}072 \approx 2.1$B tokens. Step 2: switch to sparse attention and train everything: $15{,}000 \times 480 \times 131{,}072 \approx 943.7$B tokens. GLM-5 needed only 20B tokens of sparse adaptation; Mistral Large 4 used 15.1B (indexer warm-up) + 198B (joint). Qwen's 2026 models replace their full-attention layers with Qwen Sparse Attention the same way, at continued-pretraining time.
-- **Attention surgery.** Mistral Large 4 was designed with 512-token sliding windows in 3 of 4 layers plus two kinds of cross-layer KV sharing, which cut the KV cache 16× with negligible perplexity cost. But after mid-training and SFT, checkpoints were clearly worse on agentic tasks such as SWE-bench (an "agentic penalty" that perplexity did not show). Before the second pretraining phase they removed the windows and one of the sharing schemes, and gave each layer that had borrowed K/V its own KV weights, copied from the nearest earlier layer that had them. The converted layers learned to attend far: about 55% of their attention mass went to tokens more than 512 back, against 67% for native full-attention layers.
+- **Dense → sparse attention** (DSA, M09). DeepSeek-V3.2 (Sep-Dec 2025) added a small "lightning indexer" that picks the top 2,048 keys per query. Step 1: freeze the model, keep dense attention, and train only the indexer to match the main attention distribution with a KL loss: $1{,}000 \text{ steps} \times 16 \times 131{,}072 \approx 2.1$B tokens. Step 2: switch to sparse attention and train everything: $15{,}000 \times 480 \times 131{,}072 \approx 943.7$B tokens. GLM-5 needed only 20B tokens of sparse adaptation; Mistral Large 4 used 15.1B (indexer warm-up) + 198B (joint). Qwen3.8-Flash-Next (Aug 2026, the design behind Qwen4) replaces its full-attention layers with Qwen Sparse Attention the same way at continued-pretraining time: about 2B tokens of indexer distillation, then about 200B tokens of joint training at 256K.
+- **Attention surgery.** Mistral Large 4 was designed with 512-token sliding windows in 3 of 4 layers plus two kinds of cross-layer KV sharing, which cut the KV cache 16× with negligible perplexity cost. But after mid-training and SFT, checkpoints were clearly worse on agentic tasks such as SWE-bench (an "agentic penalty" that perplexity did not show). Before the second pretraining phase they removed the windows and one of the sharing schemes (cross-layer attention, CLA), and gave each layer that had borrowed K/V through it its own KV weights, copied from the preceding full-attention layer that had them. The converted layers learned to attend far: about 55% of their attention mass went to tokens more than 512 back, against 67% for native full-attention layers.
 
 ## Long-context extension
 
@@ -147,14 +147,14 @@ All of them need some training at the new length to work well. The question is h
 
 What the open reports agree on:
 
-- **Mix long and short data.** Long documents (books, code repositories, long PDFs) alone hurt short-context skills. ProLong (Gao et al., 2024) found that code repositories and books are excellent long data but "it is crucial to combine them with high-quality short-context data"; their best mix was 60% long, 40% short. Olmo 3 uses 34% long-context data and 66% of its mid-training mix. Nemotron 3 Nano (Dec 2025) trained on a mix of 512K and 4K sequences, which kept short-benchmark scores while extending context.
+- **Mix long and short data.** Long documents (books, code repositories, long PDFs) alone hurt short-context skills. ProLong (Gao et al., 2024) found that code repositories and books are excellent long data but "it is crucial to combine them with high-quality short-context data"; their best mix was 60% long, 40% short. Olmo 3 uses 34% long-context data and 66% high-quality short data from its mid-training mix. Nemotron 3 Nano (Dec 2025) trained on a mix of 512K and 4K sequences, which kept short-benchmark scores while extending context.
 - **Balance domains when upsampling length.** Fu et al. (2024) showed that naively upsampling long documents from one domain (e.g. books) hurts; keep the domain mix and upsample long documents within each domain. They found 1-5B tokens of such data enough to extend a 7B model to 128K.
 - **Mask across documents.** When packing several documents into one long sequence, use document (intra-document) attention masks so tokens do not attend across document boundaries (Llama 3, Olmo 3). DeepSeek-V3 did not mask; DeepSeek-V4 (2026) switched to sample-level masking.
 - **Grow length in steps and check both directions.** Llama 3 grew context "in six stages, starting from the original 8K context window and ending in the final 128K", using about 800B tokens; it advanced a stage when "(1) model performance on short-context evaluations has recovered completely and (2) the model perfectly solves 'needle in a haystack' tasks up to that length".
 - **Evaluate with more than needles.** Use RULER and HELMET-style suites (retrieval, aggregation, multi-hop, summarization), not only needle-in-a-haystack, plus your standard short-context suite.
 - **Systems.** Long sequences need context parallelism and more recomputation (M13).
 
-Token budgets range from under 20B tokens (Apple's AFM and Nemotron Nano 2, per the Olmo 3 survey) to more than a trillion:
+Token budgets range from under 20B tokens (Arcee's AFM-4.5B and Nemotron Nano 2, per the Olmo 3 survey) to more than a trillion:
 
 | Model | Lengths | Tokens | Notes |
 |---|---|---|---|
@@ -278,7 +278,7 @@ flowchart LR
 Two practical consequences:
 
 1. **Do not judge a CPT run from its first checkpoints.** An early dip is expected. Judge after the recovery and the final decay.
-2. **Shrink the gap** with a gentler re-warm (lower peak or longer warmup), replay from the start (not added later), a high-quality subset of the new data, and a mix close to the pretraining distribution (Guo et al.'s three strategies).
+2. **Shrink the gap** with a gentler re-warm (lower peak or longer warmup) and replay from the start (not added later). Guo et al.'s three strategies also help: train several epochs on a properly sized subset instead of one pass over a large corpus, use a high-quality subset of the new data, and keep the mix close to the pretraining distribution.
 
 Other mitigations:
 
@@ -440,7 +440,7 @@ about 0.36% of the $2.95 \times 10^{24}$ FLOPs of the original pretraining. At 4
 - "The first CPT checkpoints show the model got worse, so the recipe failed" → That is the stability gap: an early drop then recovery is expected. Judge after the recovery and the final decay.
 - "Teach the model our company's facts with SFT" → Fine-tuning learns new facts slowly and raises hallucination. Use RAG for facts, SFT for behaviour, CPT for whole domains or languages.
 - "Always extend the vocabulary for a new language" → Only if fertility is much worse than for English. Large modern vocabularies often cover major languages; extension adds parameters, undertrained tokens and engineering work.
-- "Train long context from the start for best results" → It multiplies attention cost and wastes compute on packed short documents. Train short first and grow the length in steps: at the end with ~1% of tokens for a 32B model, or through pretraining and the cooldown as the 1M-context flagships of 2026 do.
+- "Train long context from the start for best results" → It multiplies attention cost and wastes compute on packed short documents. Train short first and grow the length in steps: at the end with ~1-2% of tokens for a 32B model, or through pretraining and the cooldown as the 1M-context flagships of 2026 do.
 - "If the loss is unchanged, an architecture change during mid-training is free" → Mistral Large 4's KV-saving layout matched full attention on perplexity but lost on agentic tasks after mid-training and SFT. Judge surgery by post-mid-training task evals, not loss.
 
 ## Read more

@@ -44,7 +44,7 @@ Two useful mental models:
 
 ### Distillation pretraining
 
-A lab with a stronger model can replace the one-hot target with the teacher's distribution: the loss becomes $\mathrm{KL}(p_{\text{teacher}} \,\|\, p_\theta)$ per position, which says *how likely* every plausible next token is, far more signal than one correct ID. Storing full distributions for 10T tokens is impossible, so labs keep the top entries: Gemma 3 (Mar 2025) sampled 256 logits per token; Meta's dense Muse Glimmer 30B (Oct 2026) logged its teacher's top 256 logits, trained on KL alone for 95% of pretraining, then on plain cross-entropy for the last 5%. Without a bigger in-house teacher, next-token cross-entropy is your objective.
+A lab with a stronger model can replace the one-hot target with the teacher's distribution: the loss becomes $\mathrm{KL}(p_{\text{teacher}} \,\|\, p_\theta)$ per position, which says *how likely* every plausible next token is, far more signal than one correct ID. Storing full distributions for 10T tokens is impossible, so labs keep the top entries: Gemma 3 (Mar 2025) sampled 256 logits per token; Meta's dense Muse Glimmer 30B (Aug 2026) logged its teacher's top 256 logits, trained on KL alone for 95% of pretraining, then on plain cross-entropy for the last 5%. Without a bigger in-house teacher, next-token cross-entropy is your objective.
 
 The loss falls smoothly with scale, but individual skills can appear to jump when you measure them with all-or-nothing metrics such as exact-match accuracy. This is why labs track both loss and downstream evals during pretraining (see "Small-scale ablations before the big run").
 
@@ -125,7 +125,7 @@ Chinchilla minimizes **training** compute for a given loss. But a deployed model
 | SmolLM3 (2025) | 3B | 11.2T | about 3,700 |
 | DeepSeek-V4-Flash (2026) | 13B active | 32T | about 2,500 (per active param) |
 
-Llama 3 states the point directly: its smaller models were trained far beyond compute-optimal and "outperform compute-optimal models at the same inference budget". For your 32B, Chinchilla-optimal (640B tokens) is a floor, not a target. A realistic 2026 budget is 5-15T tokens, and the binding constraint is usually the amount of high-quality unique data (D01-D07), not compute.
+Llama 3 states the point directly: its smaller models were trained far beyond compute-optimal and "perform better than compute-optimal models at the same inference budget". For your 32B, Chinchilla-optimal (640B tokens) is a floor, not a target. A realistic 2026 budget is 5-15T tokens, and the binding constraint is usually the amount of high-quality unique data (D01-D07), not compute.
 
 ## Compute math: from 6ND to dollars
 
@@ -164,7 +164,7 @@ print(plan(32e9, 15e12, n_gpus=1024))
 Sanity checks against published runs:
 
 - **Qwen3-32B** on 36T tokens: $6 \times 32.8\text{B} \times 36\text{T} = 7.1 \times 10^{24}$ FLOPs, about 5.0M H100-hours at 40% MFU, about \$12M at \$2.50 per hour. (Lab L12 reproduces this.)
-- **OLMo 3 32B** reports that pretraining on 5.5T tokens took about 9.5 days on 512 H100s plus 35 days on 1,024, including crash recovery: about 0.98M GPU-hours. The formula at 41% MFU gives 0.73M. The 30% gap is real-world overhead: restarts, slow nodes, evaluation and checkpointing. Budget at least 20-30% for it.
+- **OLMo 3 32B** reports that pretraining on 5.5T tokens took about 9.5 days on 512 H100s plus 35 days on 1,024, including crash recovery: about 0.98M GPU-hours. The formula at 41% MFU gives 0.72M. The 35% gap is real-world overhead: restarts, slow nodes, evaluation and checkpointing. Budget at least 30% for it.
 - **DeepSeek-V3** reports 2.664M H800 GPU-hours for 14.8T tokens with 37B active parameters (180K hours per trillion tokens on 2,048 GPUs). That is about 35% of BF16 peak, achieved with FP8 matrix multiplies and heavy MoE communication. The famous "\$5.576M" (at \$2 per hour, including context extension and post-training) covers the final run only, not research, ablations or failed runs.
 - **DeepSeek-V4-Flash** (Apr 2026, 13B active on 32T tokens): $6 \times 13\text{B} \times 32\text{T} \approx 2.5 \times 10^{24}$ FLOPs, slightly less than our dense 32B on 15T. An MoE turns the same budget into many more tokens (M11).
 
@@ -214,7 +214,7 @@ Real schedules mix the two. DeepSeek-V3 held $2.2\times10^{-4}$ until 10T tokens
 
 ### Weight decay
 
-AdamW applies **decoupled weight decay**: $w \leftarrow w - \eta(\hat u + \lambda w)$, where $\hat u$ is the Adam update and $\lambda$ the decay coefficient. The standard value is $\lambda = 0.1$ (DeepSeek-V3, Llama 3). Rewrite it as $w \leftarrow (1 - \eta\lambda) w - \eta \hat u$: the weights are an exponential moving average of recent updates with a time constant of $1/(\eta\lambda)$ steps. At $\eta = 3\times10^{-4}$ and $\lambda = 0.1$ that is about 33,000 steps. So if you change the LR, the effective memory of the weights changes too; think in terms of $\eta\lambda$, not $\lambda$ alone.
+AdamW applies **decoupled weight decay**: $w \leftarrow w - \eta(\hat u + \lambda w)$, where $\hat u$ is the Adam update and $\lambda$ the decay coefficient. The standard value is $\lambda = 0.1$ (DeepSeek-V3, DeepSeek-V4, and Llama 3's scaling-law runs). Rewrite it as $w \leftarrow (1 - \eta\lambda) w - \eta \hat u$: the weights are an exponential moving average of recent updates with a time constant of $1/(\eta\lambda)$ steps. At $\eta = 3\times10^{-4}$ and $\lambda = 0.1$ that is about 33,000 steps. So if you change the LR, the effective memory of the weights changes too; think in terms of $\eta\lambda$, not $\lambda$ alone.
 
 Do not decay **embeddings, norm gains or biases**: OLMo 2 found that decaying embeddings shrank their norms and raised early gradient norms, so it removed decay there.
 
@@ -259,7 +259,7 @@ Tensor Programs V tuned a 40M proxy and transferred to a 6.7B GPT-3, beating the
 
 ### Scaling laws for hyperparameters
 
-The alternative to muP is to fit the optimum directly. DeepSeek LLM (2024) swept small models and fitted, with $C$ in FLOPs and $B$ in tokens,
+The alternative to muP is to fit the optimum directly. DeepSeek LLM (2024) swept small models and fitted, with $C$ in FLOPs ($C = MD$, where $M$ is the non-embedding FLOPs per token, close to $6N$) and $B$ in tokens,
 
 $$B_{\text{opt}} = 0.2920\, C^{0.3271}, \qquad \eta_{\text{opt}} = 0.3118\, C^{-0.1250}.$$
 
@@ -296,7 +296,7 @@ Meta reports that Llama 4 Behemoth was pretrained in FP8 at 390 TFLOP/s per GPU 
 
 ### FP4 pretraining (NVFP4, 2025-2026)
 
-Blackwell GPUs (B200, GB200, GB300) run FP4 matmuls at about twice their FP8 rate. An E2M1 number has only 16 bit patterns (largest magnitude 6), so it needs very fine scaling: **NVFP4** gives each block of 16 elements one FP8 (E4M3) scale, plus one fp32 scale per tensor. NVIDIA showed in Sep 2025 that a 12B model trained on 10T tokens in NVFP4 matches FP8, and **Nemotron 3 Super** (Apr 2026, 120B total / 12B active) was pretrained on 25T tokens in NVFP4. Its recipe:
+Blackwell GPUs run FP4 matmuls at 2× (GB200) to 3× (GB300) their FP8 rate. An E2M1 number has only 16 bit patterns (largest magnitude 6), so it needs very fine scaling: **NVFP4** gives each block of 16 elements one FP8 (E4M3) scale, plus one fp32 scale per tensor. NVIDIA showed in Sep 2025 that a 12B model trained on 10T tokens in NVFP4 matches FP8, and **Nemotron 3 Super** (Mar 2026, 120B total / 12B active) was pretrained on 25T tokens in NVFP4. Its recipe:
 
 - **What stays in BF16**: the last 15% of layers, the QKV and attention projections, the latent MoE projections, the MTP layers and the embeddings. One layer type (the Mamba output projection) used MXFP8 because NVFP4 underflowed there.
 - **Weights use 2-D 16×16 block scales**, so forward and backward see the same quantized weight; activations and gradients use 1-D blocks along the reduction axis.
@@ -325,13 +325,13 @@ Wortsman et al. (2023) showed you can reproduce these instabilities in small mod
 
 $$\mathcal{L}_z = 10^{-4} \cdot (\log Z)^2,$$
 
-which pins $\log Z$ near 0 without changing the predicted distribution much. OLMo 2 uses it too. (The router z-loss for MoE is the same idea, M11.)
+which pins $\log Z$ near 0 without changing the predicted distribution much. OLMo 2 uses it too, with a smaller weight of $10^{-5}$ (Table 1 and its released configs; the paper's Sec. 3.3.3 writes $10^{-4}$). (The router z-loss for MoE is the same idea, M11.)
 
 **QK-norm.** Apply RMSNorm to queries and keys (per head) before the dot product. The norms bound attention logits, so they cannot grow without limit. OLMo 2 and Qwen3 ("to ensure stable training") use it. Models with MLA (DeepSeek-V3, Kimi K2) cannot easily normalize cached keys; Kimi K2 instead used **QK-Clip**, which rescales query and key weights after an update whenever the max attention logit exceeds a threshold (100), and reports no loss spikes over 15.5T tokens.
 
-**Initialization.** OLMo 2's largest single improvement in its stability ablation was switching to a plain normal init with std 0.02 for all weights. GPT-2 style init also scales the output projections of residual branches by $1/\sqrt{2L}$, so the residual stream does not grow with depth. muP replaces fixed stds with width-dependent ones.
+**Initialization.** In OLMo 2's stability ablation, switching to a plain normal init with std 0.02 for all weights removed the loss spikes and cut the gradient-norm spike score from 0.40 to 0.03. GPT-2 style init instead scales the output projections of residual branches by $1/\sqrt{2L}$, so the residual stream does not grow with depth (OLMo 2 dropped its earlier depth-scaled init). Test the init on small models; do not assume one rule. muP replaces fixed stds with width-dependent ones.
 
-Other standard measures: **gradient clipping** at global norm 1.0 (DeepSeek-V3, Llama 3), **no weight decay on embeddings**, pre-norm or OLMo 2's reordered norm (M10), fp32 softmax and loss computation.
+Other standard measures: **gradient clipping** at global norm 1.0 (DeepSeek-V3), **no weight decay on embeddings**, pre-norm or OLMo 2's reordered norm (M10), fp32 softmax and loss computation.
 
 **2026 additions.** DeepSeek-V4 clamps SwiGLU activations (linear branch to $[-10, 10]$, gate branch at most 10) to cap rare huge MLP activations, needs no QK-Clip because its queries and KV entries are RMS-normalized, and switches on anticipatory routing after spikes (M11). Qwen's Qwen3.8-Next model, with gated attention, a gated residual stream and Muon, stayed stable at 4× the optimal LR in stress tests without QK-Clip or SwiGLU clipping.
 
@@ -367,7 +367,7 @@ Next-token prediction asks for one token per position. **Multi-token prediction 
 
 $$\mathcal{L} = \mathcal{L}_{\text{main}} + \frac{\lambda}{D}\sum_{k=1}^{D} \mathcal{L}^{k}_{\text{MTP}},$$
 
-with $D = 1$ and $\lambda = 0.3$ for the first 10T tokens, then $0.1$. In ablations on 15.7B and 228.7B-total MoE baselines, MTP improved most benchmarks at no inference cost (the module is dropped). Kept, it becomes a speculative-decoding draft: the second token is accepted 85-90% of the time, giving about 1.8× tokens per second (M19). DeepSeek-V4 (2026) keeps exactly this recipe: depth 1, weight 0.3, dropped to 0.1 when the LR decay starts; Qwen4 ships a 2B-parameter MTP module trained to predict several steps. For your 32B, $D = 1$ adds one transformer block plus a second pass through the (shared) output head per token. For a Qwen3-32B shape that is about 0.49B + 0.78B + 0.05B (the projection) of extra active parameters, about 4% more compute: cheap enough to try in ablations.
+with $D = 1$ and $\lambda = 0.3$ for the first 10T tokens, then $0.1$. In ablations on 15.7B and 228.7B-total MoE baselines, MTP improved most benchmarks at no inference cost (the module is dropped). Kept, it becomes a speculative-decoding draft: the second token is accepted 85-90% of the time, giving about 1.8× tokens per second (M19). DeepSeek-V4 (2026) keeps exactly this recipe: depth 1, weight 0.3, dropped to 0.1 when the LR decay starts; Qwen4-35B-A3B ships a 2B-parameter, one-layer MTP module trained with multiple steps. For your 32B, $D = 1$ adds one transformer block plus a second pass through the (shared) output head per token. For a Qwen3-32B shape that is about 0.49B + 0.78B + 0.05B (the projection) of extra active parameters, about 4% more compute: cheap enough to try in ablations.
 
 ## Small-scale ablations before the big run
 
@@ -400,15 +400,15 @@ flowchart TD
 - **SmolLM3 (Hugging Face, Jul 2025)**: 3B on 11.2T tokens, an extreme case of over-training for cheap inference.
 - **DeepSeek-V4 (Apr 2026)** ([report](https://arxiv.org/abs/2606.19348)): Flash (13B active) on 32T tokens, Pro (49B active) on 33T; Muon + AdamW split; WSD-shaped LR; batch ramp to 75.5M / 94.4M tokens; sequence length 4K → 16K → 64K → 1M; MTP depth 1; SwiGLU clamping.
 - **Qwen3.8-Next / Qwen4 (Aug-Dec 2026)** ([report](https://github.com/QwenLM/Qwen4)): Muon, a refitted LR/batch law, no batch ramp, stable at 4× the optimal LR; warns that loss and benchmarks can disagree.
-- **NVIDIA Nemotron 3 Super (Apr 2026)** ([report](https://arxiv.org/abs/2604.12374)): 25T tokens pretrained in NVFP4 with a BF16 exception list.
+- **NVIDIA Nemotron 3 Super (Mar 2026; report Apr 2026)** ([report](https://arxiv.org/abs/2604.12374)): 25T tokens pretrained in NVFP4 with a BF16 exception list.
 - **Mistral Large 4 (2026)** ([model card and report](https://huggingface.co/mistralai/Mistral-Large-4-1T-A52B)): AdamW $(0.975, 0.975)$; batch ramp 40M → 80M → 160M tokens; a fitted law predicts batch size first, then LR given batch size.
-- **Meta Muse Glimmer 30B (Oct 2026)** ([report](https://arxiv.org/abs/2610.24628)): a dense 30B pretrained by top-256 logit distillation from a larger in-house teacher.
+- **Meta Muse Glimmer 30B (Aug 2026; report Oct 2026)** ([report](https://arxiv.org/abs/2610.24628)): a dense 30B pretrained by top-256 logit distillation from a larger in-house teacher.
 
 ## Common mistakes and misconceptions
 
-- "Chinchilla says 20 tokens per parameter, so a 32B should see 640B tokens" → 20 tokens per parameter minimizes training compute for a given loss. If the model will be served, train much longer: 2025 models use 200-3,700 tokens per parameter.
+- "Chinchilla says 20 tokens per parameter, so a 32B should see 640B tokens" → 20 tokens per parameter minimizes training compute for a given loss. If the model will be served, train much longer: 2025 models use about 170-3,700 tokens per parameter.
 - "Kaplan was wrong" → Kaplan's power laws were real; the exponent for allocation came from counting non-embedding parameters, small-scale fits, and untuned per-scale settings. The lesson is to fit your own law carefully, with total parameters and total compute.
-- "MFU is the fraction of time GPUs are busy" → MFU is useful model FLOPs divided by peak FLOPs. GPUs can be 100% busy at 40% MFU because of communication, memory-bound kernels and recomputation; and real wall-clock adds failures on top (OLMo 3: about 30% more GPU-hours than the MFU estimate).
+- "MFU is the fraction of time GPUs are busy" → MFU is useful model FLOPs divided by peak FLOPs. GPUs can be 100% busy at 40% MFU because of communication, memory-bound kernels and recomputation; and real wall-clock adds failures on top (OLMo 3: about 35% more GPU-hours than the MFU estimate).
 - "Bigger batches are always better on big clusters" → Above the critical batch size you spend more tokens for the same progress. Fit the optimal batch for your optimizer and stay near it: ramp up to it as $B_{\text{crit}}$ grows (Llama 3, DeepSeek, Mistral) or start at it if your ablations show the ramp does not help (Qwen with Muon).
 - "bf16 needs loss scaling like fp16" → bf16 has fp32's exponent range; loss scaling is an fp16 fix for underflow. bf16's weakness is precision, which is why master weights and reductions stay in fp32.
 - "Tune the LR on a small model and copy it to the big one" → Under standard parametrization the optimum shifts with width. Use muP (or fitted LR scaling laws) to transfer.
@@ -423,6 +423,14 @@ flowchart TD
 uv run pytest tests/labs/test_l12_sizing.py                       # reference solution
 LAB_TARGET=exercise uv run pytest tests/labs/test_l12_sizing.py   # your attempt
 ```
+
+**L04 · Train a Tiny Modern GPT** (`labs/l04_tiny_gpt/`). The lab is shared with M07 and M10. From this lesson it uses the training recipe: AdamW, linear warmup followed by a cosine or WSD schedule, and gradient clipping. The tests check the schedule values at given steps and that training calls clipping and the schedule on every step.
+
+```bash
+uv run pytest tests/labs/test_l04_tiny_gpt.py                       # reference solution
+LAB_TARGET=exercise uv run pytest tests/labs/test_l04_tiny_gpt.py   # your attempt
+```
+
 
 ## Read more
 

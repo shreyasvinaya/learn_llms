@@ -41,7 +41,7 @@ In the 2026 open reports SFT is a short first step, not the main source of capab
 
 - **Nemotron 3 Super** (NVIDIA, March 2026): about 7M SFT samples, taken from a 40M-sample post-training corpus, then RL over 21 environment configurations.
 - **Kimi K3** (July 2026): cold-start SFT trajectories come from earlier domain-specialized Kimi models, so each specialist starts RL already in format.
-- **Kimi K2.5** (February 2026): "zero-vision SFT" with text-only data still switched on visual agent skills, which shows that SFT mostly teaches *how* to act, not new perception.
+- **Kimi K2.5** (January 2026): "zero-vision SFT" with text-only data still switched on visual agent skills, which shows that SFT mostly teaches *how* to act, not new perception.
 
 For a 30-40B model, plan SFT as a small slice of post-training: spend it on format coverage and clean specialist cold starts.
 
@@ -98,7 +98,7 @@ What is 2 + 2?<|eot_id|><|start_header_id|>assistant<|end_header_id|>
 
 `<|return|>` and `<|call|>` are two different stop tokens: the first means "answer complete", the second "I am calling a tool, run it and come back".
 
-**2026 additions.** DeepSeek-V4 writes tool calls in an XML-style schema marked by a special `|DSML|` token, because XML "effectively mitigates escaping failures". V4 also adds **Quick Instruction** tokens (`<|title|>`, `<|query|>`, `<|action|>`, ...): appended to a conversation, each asks the same model for an auxiliary output (a chat title, a search query, a "search or not" decision) on the existing KV cache, with no second model and no second prefill. Gemma 4 (July 2026) turns thinking on with a `<|think|>` token in the system turn. The general lesson: **a template is an interface contract between training data, the inference server and tool-calling code.** Change it after SFT and the model breaks.
+**2026 additions.** DeepSeek-V4 writes tool calls in an XML-style schema marked by a special `|DSML|` token, because XML "effectively mitigates escaping failures". V4 also adds **Quick Instruction** tokens (`<|title|>`, `<|query|>`, `<|action|>`, ...): appended to a conversation, each asks the same model for an auxiliary output (a chat title, a search query, a "search or not" decision) on the existing KV cache, with no second model and no second prefill. Gemma 4 (April 2026) turns thinking on with a `<|think|>` token in the system turn. The general lesson: **a template is an interface contract between training data, the inference server and tool-calling code.** Change it after SFT and the model breaks.
 
 ### Template bugs that silently ruin a model
 
@@ -134,12 +134,12 @@ Masking is implemented with **labels**: a copy of `input_ids` where every non-tr
 import torch
 import torch.nn.functional as F
 
-def tokenize_with_labels(tok, messages):
+def tokenize_with_labels(messages, tok):
     """Return input_ids and labels; labels are -100 except on assistant content + end token."""
     ids, labels = [], []
     for m in messages:
         header = tok.encode(f"<|im_start|>{m['role']}\n")
-        body = tok.encode(m["content"]) + [tok.im_end_id]
+        body = tok.encode(m["content"] + "<|im_end|>")  # <|im_end|> is one special id
         nl = tok.encode("\n")
         ids += header + body + nl
         labels += [-100] * len(header)
@@ -185,7 +185,7 @@ Once examples share a row, "the mean loss" is ambiguous:
 
 - **Token mean over the batch**: every trained token has equal weight, so long answers get more total weight.
 - **Sequence mean, then mean over sequences**: a 10-token answer counts as much as a 2,000-token one. With packing you must compute per-document means explicitly.
-- **Sum** (no division): Tülu 3's choice, because averaging across padding, accumulation steps and ranks weights samples inconsistently; it needs a smaller learning rate.
+- **Sum** (no division): Tülu 3's choice, because averaging across padding, accumulation steps and ranks weights samples inconsistently; the learning rate must be re-tuned for it.
 
 The bug to avoid: averaging *each micro-batch* and then averaging micro-batches is not the token mean, because micro-batches hold different numbers of trained tokens (Hugging Face Transformers fixed this in late 2024). Compute the denominator over the **global** batch.
 
@@ -222,7 +222,7 @@ Validation loss is a weak signal in SFT. InstructGPT (2022) reports that its SFT
 
 Signs of overfitting:
 
-- Training loss falls below ~0.3-0.5 nats/token on diverse chat data while validation loss rises (memorization).
+- Training loss keeps falling while validation loss rises (memorization). There is no universal loss threshold; watch the gap between the two curves.
 - Verbatim training answers for nearby prompts, or the same opening phrase for everything.
 - Repetition loops and over-long answers on unfamiliar prompts.
 - Held-out capabilities regress: MMLU, long-context retrieval, other languages.
@@ -400,7 +400,7 @@ Averaged over the student's samples, the gradient of the second branch equals th
 | + RL | 67.6% | 17,920 | $12.6 / 17.92 = 0.70$ |
 | + on-policy distillation | 74.4% | 1,800 | $19.4 / 1.8 = 10.8$ |
 
-OPD scores higher at about 1/10 of the GPU-hours, roughly 15× more gain per GPU-hour, but it needs a teacher better than the student. Thinking Machines also report 9-30× less compute than continued SFT for the same score, and an **anti-forgetting** use: mid-training Qwen3-8B on internal documents dropped IFEval from 85% to 45%; mixing in 30% chat data gave 79%, and a short OPD phase on chat prompts brought it to 83% while keeping the new knowledge.
+OPD scores higher at about 1/10 of the GPU-hours, roughly 15× more gain per GPU-hour, but it needs a teacher better than the student. Thinking Machines also report 9-30× less compute than continued SFT for the same score, and an **anti-forgetting** use: mid-training Qwen3-8B on internal documents dropped IFEval from 85% to 45%; mixing in 30% chat data gave 79%, and a short OPD phase on chat prompts brought it to 83% while keeping most of the new knowledge (internal QA 41%, against 43% after document-only mid-training).
 
 **Pitfalls** (Wang et al., "Demystifying On-Policy Distillation", July 2026). OPD is an "exploration catalyst" that does not raise the capability ceiling above the teacher. Prompt diversity matters more than samples per prompt. A large teacher-student gap can make the signal stop tracking correctness. And because the loss is a sum of per-token terms, the student can game it through length (truncating or padding); clip advantages, as K3 does, and watch response length.
 
@@ -469,15 +469,15 @@ Older recipes (2024-2025), still the best open references for SFT settings:
 - **Qwen3 (2025).** Flagships: long-CoT cold start → reasoning RL → thinking-mode fusion SFT → general RL. Small models: off-policy then on-policy distillation.
 - **Llama 4 (2025).** "Lightweight SFT" after removing "more than 50%" of easy SFT data, because heavy SFT "can over-constrain the model" before RL.
 - **SmolLM3 (Hugging Face, July 2025).** 1.8B SFT tokens, 4 epochs, best-fit-decreasing packing; a 0.9/0.1 merge with the mid-training checkpoint restored RULER up to 128k.
-- **OLMo 3 (AI2, Dec 2025).** Think SFT for two epochs "to avoid overfitting", 32K context; final SFT checkpoint = merge of two learning-rate runs; then delta-learning DPO (M16).
+- **OLMo 3 (AI2, Nov 2025).** Think SFT for two epochs "to avoid overfitting", 32K context; final SFT checkpoint = merge of two learning-rate runs; then delta-learning DPO (M16).
 
 2026 practice: short SFT, specialists, then on-policy distillation:
 
 - **GLM-5 (Zhipu, Feb 2026; [arXiv 2602.15763](https://arxiv.org/abs/2602.15763)).** One multi-task SFT at a 202,752-token context → reasoning, agentic and general RL → cross-stage OPD from its own earlier checkpoints (group size 1, batch 1,024).
-- **Nemotron 3 Super (NVIDIA, March 2026; [blog](https://developer.nvidia.com/blog/introducing-nemotron-3-super-an-open-hybrid-mamba-transformer-moe-for-agentic-reasoning/)).** About 7M SFT samples from a 40M-sample post-training pool, then RL over 21 environment configurations (about 1.2M rollouts).
-- **DeepSeek-V4 (April 2026; [arXiv 2606.19348](https://arxiv.org/abs/2606.19348)).** More than ten specialists (SFT + GRPO each) → full-vocabulary multi-teacher OPD; non-think / high / max modes trained with 8K / 128K / 384K contexts. This replaces V3.2's single mixed RL stage.
+- **Nemotron 3 Super (NVIDIA, March 2026; [blog](https://developer.nvidia.com/blog/introducing-nemotron-3-super-an-open-hybrid-mamba-transformer-moe-for-agentic-reasoning/)).** About 7M SFT samples from a 40M-sample post-training pool, then RL over 21 environment configurations (more than 1.2M rollouts).
+- **DeepSeek-V4 (April 2026; [arXiv 2606.19348](https://arxiv.org/abs/2606.19348)).** More than ten specialists (SFT + GRPO each) → full-vocabulary multi-teacher OPD; non-think / high / max modes come from specialists trained with their own length penalties and context windows during RL (evaluated at 8K / 128K / 384K contexts). This replaces V3.2's single mixed RL stage.
 - **Kimi K3 (Moonshot, July 2026; [arXiv 2607.24653](https://arxiv.org/abs/2607.24653)).** Cold-start SFT trajectories from earlier domain-specialized Kimi models; 9 RL experts (3 domains × 3 effort levels) merged by MOPD with clipped per-token log-ratio rewards.
-- **Gemma 4 (Google, July 2026; [arXiv 2607.02770](https://arxiv.org/abs/2607.02770)).** Adds a thinking mode; post-training is only described as similar to Gemma 3 (distillation from a large instruction-tuned teacher). The report does not say it uses RL or OPD.
+- **Gemma 4 (Google, April 2026, report July 2026; [arXiv 2607.02770](https://arxiv.org/abs/2607.02770)).** Adds a thinking mode; post-training is only described as similar to Gemma 3 (distillation from a large instruction-tuned teacher). The report does not say it uses RL or OPD.
 
 ## Common mistakes and misconceptions
 

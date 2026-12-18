@@ -7,7 +7,7 @@ import torch  # noqa: E402
 import torch.nn.functional as F  # noqa: E402
 
 
-def identity_router(e: int, k: int, **kw) -> "impl.TopKRouter":
+def identity_router(e: int, k: int, **kw: object) -> "impl.TopKRouter":
     """Router whose logits equal its input (d_model == E), for hand-computed cases."""
     r = impl.TopKRouter(e, e, k, **kw)
     with torch.no_grad():
@@ -18,7 +18,7 @@ def identity_router(e: int, k: int, **kw) -> "impl.TopKRouter":
 # ---------------------------------------------------------------- expert
 
 
-def test_swiglu_matches_formula():
+def test_swiglu_matches_formula() -> None:
     torch.manual_seed(0)
     m = impl.SwiGLU(6, 10)
     x = torch.randn(3, 4, 6)
@@ -31,7 +31,7 @@ def test_swiglu_matches_formula():
 # ---------------------------------------------------------------- router
 
 
-def test_router_softmax_topk_and_normalized_weights():
+def test_router_softmax_topk_and_normalized_weights() -> None:
     torch.manual_seed(0)
     r = impl.TopKRouter(8, 6, 2)
     x = torch.randn(10, 8)
@@ -44,7 +44,7 @@ def test_router_softmax_topk_and_normalized_weights():
     assert torch.allclose(out.probs, scores, atol=1e-6)
 
 
-def test_router_unnormalized_weights_are_raw_scores():
+def test_router_unnormalized_weights_are_raw_scores() -> None:
     r = identity_router(4, 2, normalize=False)
     x = torch.tensor([[2.0, 1.0, 0.0, -1.0]])
     out = r(x)
@@ -53,7 +53,7 @@ def test_router_unnormalized_weights_are_raw_scores():
     assert torch.allclose(out.weights, p[:, :2], atol=1e-6)
 
 
-def test_router_sigmoid_scores():
+def test_router_sigmoid_scores() -> None:
     r = identity_router(4, 2, score_func="sigmoid")
     x = torch.tensor([[2.0, -1.0, 0.5, 0.0]])
     out = r(x)
@@ -64,7 +64,7 @@ def test_router_sigmoid_scores():
     assert torch.allclose(out.probs, s / s.sum(), atol=1e-6)
 
 
-def test_bias_changes_selection_but_not_weights():
+def test_bias_changes_selection_but_not_weights() -> None:
     r = identity_router(4, 1, score_func="sigmoid", normalize=False)
     x = torch.tensor([[2.0, 1.0, 0.0, -1.0]])
     r.bias.copy_(torch.tensor([0.0, 0.0, 5.0, 0.0]))
@@ -78,23 +78,24 @@ def test_bias_changes_selection_but_not_weights():
 # ---------------------------------------------------------------- balancing
 
 
-def test_expert_counts():
+def test_expert_counts() -> None:
     idx = torch.tensor([[0, 2], [2, 1], [3, 2]])
     c = impl.expert_counts(idx, 5)
     assert c.tolist() == [1, 1, 3, 1, 0]
     assert c.sum() == idx.numel()
 
 
-def test_load_balancing_loss_hand_computed_and_gradient():
+def test_load_balancing_loss_hand_computed_and_gradient() -> None:
     probs = torch.tensor([[0.8, 0.2], [0.6, 0.4]], requires_grad=True)
     loss = impl.load_balancing_loss(probs, torch.tensor([[0], [0]]), 2)
     assert torch.allclose(loss, torch.tensor(1.4))
     loss.backward()
     # d/dP_ij = E * f_j / N, with f = [1, 0]; f itself carries no gradient
+    assert probs.grad is not None
     assert torch.allclose(probs.grad, torch.tensor([[1.0, 0.0], [1.0, 0.0]]))
 
 
-def test_load_balancing_loss_topk_fraction_and_uniform_value():
+def test_load_balancing_loss_topk_fraction_and_uniform_value() -> None:
     e, n, k = 4, 8, 2
     probs = torch.full((n, e), 1 / e)
     idx = torch.tensor([[i % e, (i + 1) % e] for i in range(n)])
@@ -105,7 +106,7 @@ def test_load_balancing_loss_topk_fraction_and_uniform_value():
     assert torch.allclose(impl.load_balancing_loss(probs, idx, e), torch.tensor(2.0))
 
 
-def test_update_bias_sign_rule():
+def test_update_bias_sign_rule() -> None:
     b = torch.tensor([0.5, 0.0, -0.2])
     new = impl.update_bias(b, torch.tensor([10, 2, 6]), 0.1)
     assert torch.allclose(new, torch.tensor([0.4, 0.1, -0.2]))
@@ -120,7 +121,7 @@ def test_update_bias_sign_rule():
 # ---------------------------------------------------------------- layer
 
 
-def naive_moe(layer, x: torch.Tensor) -> torch.Tensor:
+def naive_moe(layer: "impl.MoELayer", x: torch.Tensor) -> torch.Tensor:
     """Token-by-token reference built from the layer's own modules."""
     flat = x.reshape(-1, x.shape[-1])
     r = layer.router(flat)
@@ -144,7 +145,7 @@ def naive_moe(layer, x: torch.Tensor) -> torch.Tensor:
         dict(k=3, n_shared=2, score_func="softmax", normalize=False),
     ],
 )
-def test_layer_matches_naive_reference(kw):
+def test_layer_matches_naive_reference(kw: dict[str, int | str | bool]) -> None:
     torch.manual_seed(0)
     layer = impl.MoELayer(d_model=8, d_ff=12, n_experts=6, **kw)
     x = torch.randn(2, 5, 8)
@@ -157,7 +158,7 @@ def test_layer_matches_naive_reference(kw):
     assert torch.allclose(out.aux_loss, ref_aux)
 
 
-def test_k_equals_e_is_dense_softmax_mixture():
+def test_k_equals_e_is_dense_softmax_mixture() -> None:
     torch.manual_seed(1)
     layer = impl.MoELayer(d_model=4, d_ff=8, n_experts=3, k=3)
     x = torch.randn(7, 4)
@@ -166,14 +167,14 @@ def test_k_equals_e_is_dense_softmax_mixture():
     assert torch.allclose(layer(x).y, dense, atol=1e-5)
 
 
-def test_layer_gradcheck():
+def test_layer_gradcheck() -> None:
     torch.manual_seed(2)
     layer = impl.MoELayer(d_model=4, d_ff=6, n_experts=4, k=2, n_shared=1).double()
     x = torch.randn(5, 4, dtype=torch.float64, requires_grad=True)
     assert torch.autograd.gradcheck(lambda t: layer(t).y, (x,), eps=1e-6, atol=1e-5)
 
 
-def test_gradients_reach_router_and_experts():
+def test_gradients_reach_router_and_experts() -> None:
     torch.manual_seed(3)
     layer = impl.MoELayer(d_model=8, d_ff=8, n_experts=4, k=1, normalize=False)
     out = layer(torch.randn(32, 8))
@@ -187,7 +188,7 @@ def test_gradients_reach_router_and_experts():
             assert expert.w1.weight.grad is None or expert.w1.weight.grad.abs().sum() == 0
 
 
-def test_aux_loss_free_bias_balances_skewed_router():
+def test_aux_loss_free_bias_balances_skewed_router() -> None:
     torch.manual_seed(4)
     e, d = 8, 16
     layer = impl.MoELayer(d, 4, e, k=2, score_func="sigmoid", bias_update_rate=0.01)

@@ -72,6 +72,59 @@ def is_youtube(url: str) -> bool:
     return host.endswith("youtube.com") or host == "youtu.be"
 
 
+def parse_watch_page(html: str) -> tuple[str, str]:
+    """
+    Read a YouTube watch page and tell whether the video can be played.
+
+    oEmbed answers HTTP 401 for live videos whose owner turned off embedding (for example
+    the Stanford lecture uploads), so a 401 alone does not mean the link is dead.
+
+    Parameters
+    ----------
+    html : str
+        The HTML of ``https://www.youtube.com/watch?v=...``.
+
+    Returns
+    -------
+    tuple of (str, str)
+        ``(playability, title)``: playability is YouTube's status such as ``OK``,
+        ``ERROR`` or ``LOGIN_REQUIRED`` (empty when not found); title has the
+        `` - YouTube`` suffix removed.
+
+    Examples
+    --------
+    >>> parse_watch_page('<title>Talk - YouTube</title>"playabilityStatus":{"status":"OK"')
+    ('OK', 'Talk')
+    """
+    status = re.search(r'"playabilityStatus":\{"status":"([A-Z_]+)"', html)
+    title = re.search(r"<title>(.*?)</title>", html, flags=re.S)
+    name = title.group(1).strip().removesuffix(" - YouTube") if title else ""
+    return (status.group(1) if status else ""), name
+
+
+def check_youtube_page(url: str) -> tuple[str, str, str]:
+    """
+    Check a YouTube link through its watch page (used when oEmbed refuses it).
+
+    Parameters
+    ----------
+    url : str
+        A YouTube video URL.
+
+    Returns
+    -------
+    tuple of (str, str, str)
+        ``(status, url, note)``: ``OK`` when the video plays, else ``FAIL``.
+    """
+    req = urllib.request.Request(url, headers=UA)
+    with urllib.request.urlopen(req, timeout=20) as r:
+        html = r.read(2_000_000).decode("utf-8", "replace")
+    playability, title = parse_watch_page(html)
+    if playability == "OK":
+        return "OK", url, f"{title} (embedding disabled)"
+    return "FAIL", url, f"YouTube playability {playability or 'unknown'}: {title}"
+
+
 def check(url: str) -> tuple[str, str, str]:
     """
     Fetch one URL and classify it.
@@ -98,6 +151,11 @@ def check(url: str) -> tuple[str, str, str]:
             return "OK", url, f"{meta.get('title')} — {meta.get('author_name')}"
         return "OK", url, ""
     except urllib.error.HTTPError as e:
+        if is_youtube(url) and e.code == 401:
+            try:
+                return check_youtube_page(url)
+            except Exception as e2:  # noqa: BLE001 - fall back to a soft warning
+                return "WARN", url, f"HTTP 401, watch page: {type(e2).__name__}"
         return ("WARN" if e.code in SOFT else "FAIL"), url, f"HTTP {e.code}"
     except Exception as e:  # noqa: BLE001 - any network error is a failed link
         return "FAIL", url, f"{type(e).__name__}: {e}"

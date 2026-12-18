@@ -267,7 +267,7 @@ where $\mathrm{sg}$ is stop-gradient. It is REINFORCE with truncated importance 
 | GSPO | $(r-\bar r)/\sigma$ | sequence, geometric mean | per sequence | no |
 | CISPO | $(r-\bar r)/\sigma$ | token, clipped weight with stop-grad, gradient kept | token mean over batch | no |
 
-By 2026 the choice among these matters less than off-policy correction (see "Train-inference mismatch" below): DeepSeek-V4 and GLM-5 use plain GRPO, MiniMax-M2.5 CISPO.
+By 2026 the choice among these matters less than off-policy correction (see "Train-inference mismatch" below): DeepSeek-V4 uses GRPO, GLM-5 GRPO with IcePop masking, MiniMax-M2.5 CISPO.
 
 ### Entropy collapse
 
@@ -286,7 +286,7 @@ An **outcome reward** scores only the final answer. It is what R1 used. Make the
 - **Code**: hidden unit tests in a sandbox, with time and memory limits.
 - **Data**: prompts must have a single checkable answer; multiple-choice prompts give 25% reward by guessing. Data curation for RL is in D12.
 
-Programmatic rewards also exist beyond math and code: Kimi K2.5 (February 2026) scores visual tasks with IoU for grounding, edit distance for OCR and absolute error for counting.
+Programmatic rewards also exist beyond math and code: Kimi K2.5 (January 2026) scores visual tasks with IoU for grounding, edit distance for OCR and absolute error for counting.
 
 ### Process rewards and PRMs
 
@@ -345,11 +345,11 @@ You do not want a model to think 20,000 tokens about "2+2". Control evolved in t
 2. **Split models (July 2025).** Qwen shipped separate Qwen3-2507 Instruct and Thinking models instead of one hybrid.
 3. **One model with graded effort levels (2026).** gpt-oss (August 2025) read "Reasoning: low / medium / high" from the system prompt; now DeepSeek-V4 has Non-think / High / Max, Kimi K3 low / high / max, [Qwen3.8](https://huggingface.co/Qwen/Qwen3.8-27B) a `reasoning_effort` parameter. The binary switch is superseded.
 
-**Effort levels are trained, not prompted.** DeepSeek-V4 trains each mode with its own length penalty and context window: 8K tokens for Non-think, 128K for High, 384K for Max. Kimi K3 gives each problem $x$ a base budget $b_0(x)$, estimated from the cold-start model, and **overrides** the task reward with $-1$ for any trajectory whose token count $T(y)$ exceeds $\tau \cdot b_0(x)$. It trains the max-effort expert first with a large $\tau$, anneals $\tau$ down for the high- and low-effort experts, and merges all of them by multi-teacher OPD.
+**Effort levels are trained, not prompted.** DeepSeek-V4 trains each mode with its own length penalty and context window during RL (the report does not give the RL window sizes; it evaluates the modes at 8K tokens for Non-think, 128K for High, 384K for Max). Kimi K3 gives each problem $x$ a base budget $b_0(x)$, estimated from the cold-start model, and **overrides** the task reward with $-1$ for any trajectory whose token count $T(y)$ exceeds $\tau \cdot b_0(x)$. It trains the max-effort expert first with a large $\tau$, anneals $\tau$ down for the high- and low-effort experts, and merges all of them by multi-teacher OPD.
 
 Worked example (illustrative numbers): $b_0(x) = 6{,}000$ tokens and $\tau = 1.5$ give a threshold of $9{,}000$ tokens. A correct 8,000-token answer keeps $+1$; a correct 9,500-token answer gets $-1$, worse than a short wrong answer (0). Unlike DAPO's soft ramp, this is a hard override: finishing inside the budget comes first.
 
-Two cautions. Budgets can select for behavior you did not ask for: a December 2026 study of RL on OLMo 3 ([arXiv 2612.02221](https://arxiv.org/abs/2612.02221)) found verbalized evaluation awareness "co-occurs with the model avoiding hitting its generation budget". And in agents, whether earlier thinking stays in context (**preserved thinking**: DeepSeek-V4 keeps it through tool loops, Qwen3.8 has `preserve_thinking`) must match between RL rollouts and the serving template (M15).
+Two cautions. Budgets can select for behavior you did not ask for: a December 2026 study of RL on Olmo 3.1 32B ([arXiv 2612.02221](https://arxiv.org/abs/2612.02221)) found verbalized evaluation awareness "co-occurs with the model avoiding hitting its generation budget". And in agents, whether earlier thinking stays in context (**preserved thinking**: DeepSeek-V4 keeps it through tool loops, Qwen3.8 has `preserve_thinking`) must match between RL rollouts and the serving template (M15).
 
 ## Agentic RL
 
@@ -420,11 +420,11 @@ flowchart TB
 ```
 
 - **Synchronous, colocated**: the same GPUs alternate between inference and training (verl's hybrid engine; Kimi K2). Simple, but every step waits for the longest rollout.
-- **Asynchronous, disaggregated**: separate pools; generation never stops, and training uses samples 1 to $k$ policy versions old ("staleness"), so the loss must handle off-policy data. AReaL (2025) reports up to 2.77x speedup on equal GPUs; **in-flight weight updates** (PipelineRL) push new weights mid-generation, and OLMo 3 credits them and continuous batching for a 4x speedup. By 2026 the flagships are all asynchronous.
+- **Asynchronous, disaggregated**: separate pools; generation never stops, and training uses samples 1 to $k$ policy versions old ("staleness"), so the loss must handle off-policy data. AReaL (2025) reports up to 2.77x speedup on equal GPUs; **in-flight weight updates** (PipelineRL) push new weights mid-generation; OLMo 3 reports up to 4x throughput from in-flight updates, the largest gain in infrastructure work (with continuous batching and better threading) that sped up its RL 4x. By 2026 the flagships are all asynchronous.
 
 The 2026 reports add the engineering that keeps async RL correct:
 
-- **Bounded staleness**: drop a trajectory whose starting weight version lags the current one by more than a threshold (GLM-5, Qwen3.5).
+- **Bounded staleness**: drop a trajectory whose starting weight version lags the current one by more than a threshold (GLM-5; Qwen3.5 also says its system bounds gradient staleness).
 - **Token-in-token-out (TITO)**: the trainer uses the exact token IDs the inference engine produced; re-tokenizing text can give different tokens, a sequence the policy never sampled (GLM-5).
 - **Crashed sandboxes**: exclude environment-crash samples; pad a group with valid samples if more than half survive, else drop it (GLM-5).
 - **Preemption without bias**: DeepSeek-V4 logs every generated token in a write-ahead log so an interrupted rollout resumes where it stopped; regenerating from scratch would bias the batch toward short answers, which are more likely to finish before an interruption.
@@ -437,7 +437,7 @@ The 2026 reports add the engineering that keeps async RL correct:
 | OpenRLHF | OpenRLHF team (2024) | DeepSpeed / vLLM, on Ray | early scalable open RLHF; PPO, GRPO, RLOO |
 | slime | Zhipu AI / THUDM | Megatron / SGLang | behind GLM-4.5 and GLM-5; async rollout for agents |
 | prime-rl | Prime Intellect | FSDP2 / vLLM | fully asynchronous; used for INTELLECT-2; environments via `verifiers` |
-| [Miles](https://github.com/radixark/miles) | RadixArk (v0.1, September 2026) | Megatron or FSDP2 / SGLang | fork of slime; TITO, routing replay, LoRA RL, on-policy distillation |
+| [Miles](https://github.com/radixark/miles) | RadixArk (v0.1, August 2026) | Megatron or FSDP2 / SGLang | fork of slime; TITO, routing replay, LoRA RL, on-policy distillation |
 | NeMo RL + NeMo Gym | NVIDIA (Apache 2.0) | FSDP2 or Megatron / vLLM | used for Nemotron 3; Gym supplies environments and rewards |
 
 Pick by your training stack, and check that it returns rollout log-probs, supports routing replay for MoE and handles multi-turn environments.
@@ -449,7 +449,7 @@ Use the DAPO batch shape on a 32B dense model: 512 prompts per step, $G = 16$, s
 - Tokens generated per step: $8{,}192 \times 8{,}000 = 65.5\text{M}$ tokens.
 - Training FLOPs per step: about $6N$ per token (M07) $= 6 \times 32\times10^9 \times 65.5\times10^6 = 1.26\times10^{19}$ FLOPs, plus about $2N$ per token for each separate forward pass ($\log\pi_{\text{old}}$, $\log\pi_{\text{ref}}$). On 64 H100s (989 TFLOP/s dense BF16) at 40% MFU (model FLOPs utilization): $1.26\times10^{19} / (64 \times 989\times10^{12} \times 0.4) \approx 500$ s.
 - Generation: assume 1,500 output tokens/s per GPU at long context (measure yours, M18). Then $65.5\text{M} / 1{,}500 = 43{,}700$ GPU-seconds $= 12.1$ GPU-hours, or 11.4 minutes on the same 64 GPUs, before the long tail of the slowest sequences.
-- A synchronous step is about 20 minutes, more than half of it generation; 1,000 steps take about two weeks on 64 GPUs.
+- A synchronous step is about 25 minutes: 8.3 min training, about 5.5 min for the two extra forward passes ($4N$ per token), and 11.4 min generation, so generation is close to half of it before the long tail. 1,000 steps take about two and a half weeks on 64 GPUs.
 
 ## Train-inference mismatch and off-policy correction
 
@@ -465,7 +465,7 @@ Remove the source where you can:
 
 - **Routing replay** for MoE: record the experts the rollout engine chose and reuse them in the training forward pass (DeepSeek's "keep routing", used since V3-0324; R3, which its authors report beats GSPO and TIS on stability).
 - **Keep the sampling mask** (DeepSeek-V3.2): apply the rollout top-p/top-k mask in the trainer so both policies have the same action space.
-- **Match precision**: MiniMax-M1 ran the LM head in FP32, raising train/rollout probability correlation from about 0.9 to 0.99; ScaleRL saw FP32 logits raise the asymptotic reward from 0.52 to 0.61; [Qi et al.](https://arxiv.org/abs/2510.26788) (October 2025) report FP16 instead of BF16 "virtually eliminates" the mismatch. The 2026 flagships share one low-precision scheme: Kimi K3 uses MXFP4 weights / MXFP8 activations in both rollout and training, and DeepSeek-V4 rolls out with the native FP4 weights of its quantization-aware training.
+- **Match precision**: MiniMax-M1 ran the LM head in FP32, raising train/rollout probability correlation from about 0.9 to 0.99; ScaleRL saw FP32 logits raise the asymptotic reward from 0.52 to 0.61; [Qi et al.](https://arxiv.org/abs/2510.26788) (October 2025) report FP16 instead of BF16 "effectively eliminates" the mismatch. The 2026 flagships share one low-precision scheme: Kimi K3 uses MXFP4 expert weights / MXFP8 activations in both rollout and training, and DeepSeek-V4 rolls out with the native FP4 weights of its quantization-aware training.
 
 Correct for what remains with the per-token ratio $r_t = \pi_{\text{train}}(y_t\mid\cdot)/\pi_{\text{rollout}}(y_t\mid\cdot)$, using log-probs the rollout engine returns with each sample:
 

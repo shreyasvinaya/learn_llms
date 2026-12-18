@@ -17,7 +17,7 @@
 - [Stanford CS336 Language Modeling from Scratch | Spring 2025 | Lecture 13: Data 1](https://www.youtube.com/watch?v=WePxmeXU1xg) — Percy Liang, Stanford Online, ~79 min. Watch the history from C4 to RefinedWeb, FineWeb and DCLM, and the comments on HTML-to-text conversion and Common Crawl formats.
 - [Creating a large dataset for pretraining LLMs by Guilherme Penedo](https://www.youtube.com/watch?v=dRT5Vf9_OYw) — Guilherme Penedo (Hugging Face), Data Makers Fest, ~24 min. FineWeb's lead author on WARC vs WET, the filter ablations and how they picked thresholds.
 - [Ludwig Schmidt: DataComp-LM: In Search of the Next Generation of Language Model Training Sets](https://www.youtube.com/watch?v=IsNqSmTPiWQ) — Ludwig Schmidt, IFML, ~49 min. The benchmark view of data work: fixed model and training recipe, only the data changes, and how extraction and heuristics compare to model-based filtering.
-- [FineWeb2: One Pipeline to Scale Them All — Adapting Pre-Training Data Processing to Every Language](https://www.youtube.com/watch?v=eboy9NyLed8) — FineWeb2 authors, COLM 2025, ~14 min. Language identification with GlotLID and how they set thresholds per language.
+- [FineWeb2: One Pipeline to Scale Them All — Adapting Pre-Training Data Processing to Every Language](https://www.youtube.com/watch?v=eboy9NyLed8) — FineWeb2 authors, Conference on Language Modeling (COLM 2025), ~14 min. Language identification with GlotLID and how they set thresholds per language.
 
 ## The cleaning funnel
 
@@ -141,7 +141,7 @@ Common Crawl also holds PDFs: papers, reports, manuals. Since 2025 they are a st
 
 So the 2025 design is a **router**. FinePDFs (Hugging Face, 2025) labelled 1,350 PDFs by hand, trained an XGBoost classifier on document and page features, and sent born-digital PDFs to Docling and scanned (or truncated) ones to the RolmOCR VLM. Result: about 3T tokens, 475M documents, 1,733 language-script pairs. Two findings to reuse. First, it applied none of the heuristic rules in this lesson; it removed repeated page headers and footers, dropped near-empty pages where the OCR model hallucinated text, and ran one model-based spam filter. Rules tuned on HTML should not be assumed to transfer. Second, PDF-only data trained models nearly as good as SmolLM3's web mix and mixing the two helped clearly, but the authors advise keeping PDFs below 25% of the mix. PDF documents are about twice as long as web pages on average, a long-context source (D09).
 
-Other labs: Qwen3 (May 2025) fine-tuned Qwen2.5-VL to read "PDF-like documents". OLMo 3 (Nov 2025) put 805B tokens of science PDFs, converted with its olmOCR, into its 5.9T-token mix (13.6%). [olmOCR 2](https://arxiv.org/abs/2510.19817) (Oct 2025) trains its 7B OCR model with RL whose rewards are binary unit tests on synthetic pages with known content (for example "this table cell holds 3.2"); the largest gains were on formulas, tables and multi-column layouts.
+Other labs: Qwen3 (May 2025) used Qwen2.5-VL to recognize text in "PDF-like documents" and Qwen2.5 to refine it, which gave "trillions" of tokens. OLMo 3 (Nov 2025) put 805B tokens of science PDFs, converted with its olmOCR, into its 5.9T-token mix (13.6%). [olmOCR 2](https://arxiv.org/abs/2510.19817) (Oct 2025) trains its 7B OCR model with RL whose rewards are binary unit tests on synthetic pages with known content (for example "this table cell holds 3.2"); the largest gains were on formulas, tables and multi-column layouts.
 
 ### LLMs as extractors (2026)
 
@@ -178,7 +178,7 @@ The model computes, for document $x$ with character n-grams $g \in G(x)$,
 
 $$h = \frac{1}{|G(x)|}\sum_{g \in G(x)} e_g, \qquad p(\ell \mid x) = \operatorname{softmax}(W h)_\ell,$$
 
-where $e_g$ is the learned embedding of n-gram $g$, $W$ is the output matrix and $\ell$ is a language label. The "confidence" you threshold is $\max_\ell p(\ell \mid x)$.
+where $e_g$ is the learned embedding of n-gram $g$, $W$ is the output matrix and $\ell$ is a language label. The "confidence" you threshold is $\max_\ell p(\ell \mid x)$. (The released model uses character n-grams of length 2-4, 16-dimensional embeddings and a hierarchical softmax, a tree-shaped and faster approximation of the plain softmax; the idea is the same.)
 
 ```python
 import fasttext  # uv run --with fasttext-numpy2 ...
@@ -289,7 +289,7 @@ The three rules (remove the document when):
 | Fraction of characters in duplicated lines | ≥ 0.1 | 12.47% |
 | Fraction of lines shorter than 30 characters | ≥ 0.67 | 3.73% |
 
-Together they removed about 22% of tokens and improved the aggregate score by about 1 point at 28B tokens. The first rule is a soft version of C4's terminal punctuation rule: instead of deleting every line without a period, drop only documents where almost no line ends like a sentence. It removes 10% of tokens instead of 30%.
+Together they removed about 22% of tokens (less than the 26.3% sum, because the rules overlap) and improved the aggregate score by "about 1%" at 28B tokens. The first rule is a soft version of C4's terminal punctuation rule: instead of deleting every line without a period, drop only documents where almost no line ends like a sentence. It removes 10% of tokens instead of 30%.
 
 ### Worked example: two pages through the rules
 
@@ -392,7 +392,8 @@ import unicodedata, re
 def normalize_for_training(text: str) -> str:
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     text = unicodedata.normalize("NFC", text)
-    text = "".join(c for c in text if c in "\n\t" or unicodedata.category(c) not in ("Cc", "Cf"))
+    keep = "\n\t\u200d"  # newline, tab, zero-width joiner (emoji, Indic scripts)
+    text = "".join(c for c in text if c in keep or unicodedata.category(c) not in ("Cc", "Cf"))
     text = re.sub(r"[ \u00a0]+\n", "\n", text)      # trailing spaces
     return re.sub(r"\n{3,}", "\n\n", text).strip()  # at most one blank line
 
@@ -458,14 +459,14 @@ The 2023-2024 open recipes, still the baseline:
 - **FineWeb (Hugging Face, 2024).** Trafilatura on WARC; UT1 blocklist; lid.176 English ≥ 0.65; Gopher rules; C4 rules except terminal punctuation; the three custom rules; per-snapshot MinHash; e-mail and IP anonymization. About 15T tokens from 96 snapshots, built with the open `datatrove` library.
 - **DCLM (2024).** Resiliparse on all pre-2023 Common Crawl (240T tokens); RefinedWeb heuristics; Bloom-filter dedup; then a fastText quality classifier keeping the top 10% (D05).
 - **Llama 3 (Meta, 2024).** Custom HTML parser that keeps math `alt` text and removes Markdown; Gopher n-gram repetition rules; "dirty word" counts for adult sites missed by blocklists; a token-distribution KL-divergence filter for documents with many outlier tokens; line-level dedup.
-- **Nemotron-CC (NVIDIA, 2024).** jusText for recall; LID threshold 0.3; heuristic filters only on the low-quality classifier buckets, because on the high-quality ones they removed 18.1% of good tokens.
+- **Nemotron-CC (NVIDIA, 2024).** jusText for recall; LID threshold 0.3; heuristic filters only on the low-quality classifier buckets, because the filters removed 18.1% of the high-quality tokens (127B to 104B with jusText).
 
 2025-2026 changes:
 
 - **FineWeb2 (2025).** GlotLID with per-language thresholds; per-language stop words and filter thresholds tuned on nine canary languages. Supersedes "one English-tuned rule set for all languages".
 - **OLMo 3 (Ai2, Nov 2025).** 104 dumps; resiliparse (reusing DCLM-Pool); DCLM's heuristics plus two MADLAD-400 sentence rules (chosen by ablation from a larger set); lid.176 English ≥ 0.65. 252.6B documents became about 38.7B before dedup.
 - **[FinePDFs](https://huggingface.co/datasets/HuggingFaceFW/finepdfs) (2025).** PDF routing (Docling vs RolmOCR), no heuristic rules, keep PDFs below 25% of the mix.
-- **[Qwen3](https://arxiv.org/abs/2505.09388) (Alibaba, May 2025).** 36T tokens in 119 languages; Qwen2.5-VL fine-tuned to read PDF-like documents; more than 30T tokens labelled for educational value, field, domain and safety, then mixed per document. Rule-level details are not published.
+- **[Qwen3](https://arxiv.org/abs/2505.09388) (Alibaba, May 2025).** 36T tokens in 119 languages; Qwen2.5-VL reads PDF-like documents and Qwen2.5 refines the text; more than 30T tokens labelled for educational value, field, domain and safety, then mixed per document. Rule-level details are not published.
 - **[DeepSeek-V4](https://arxiv.org/abs/2606.19348) (preview report, Apr 2026).** On top of DeepSeek-V3's data: a filter for "batched auto-generated and templated content", more multilingual data, emphasis on long documents; 32-33T tokens. Methods and thresholds are not disclosed.
 - **[GLM-5](https://arxiv.org/abs/2602.15763) (Zhipu, Feb 2026).** Excludes synthetic, AI-generated and template-based data from its math and science corpora.
 - **[Generative Curation](https://arxiv.org/abs/2612.02061) (Stanford, Dec 2026).** LLM extraction and filtering under a written spec, distilled to a cheap cascade; 17.1T-token Atlantic-CC. Not yet used in a published frontier model.
@@ -485,7 +486,7 @@ The 2023-2024 open recipes, still the baseline:
 
 ## Lab
 
-Lab L13 builds the rule-based cleaning stage in `labs/l13_cleaning/`: Unicode normalization (NFKC, invisible characters, whitespace), the seven Gopher quality rules, the Gopher repetition statistics and thresholds (duplicate lines and paragraphs, top 2-4-gram and duplicated 5-10-gram character fractions), the C4 page and line rules, regex redaction of e-mail addresses, IPv4 addresses and phone numbers (PII is covered in D05), and a `clean_document` function that chains them. Read `labs/l13_cleaning/README.md` first.
+Lab L13 builds the rule-based cleaning stage in `labs/l13_cleaning/`: Unicode normalization (NFKC, invisible characters, whitespace), the seven Gopher quality rules, the Gopher repetition statistics and thresholds (duplicate lines and paragraphs, top 2-4-gram and duplicated 5-10-gram character fractions), the C4 page and line rules, regex redaction of e-mail addresses, IPv4 addresses and phone numbers (PII is covered in D05), and a `clean_document` function that chains normalization, the Gopher quality and repetition rules and redaction (the C4 rules stay a separate function, `c4_clean`). Read `labs/l13_cleaning/README.md` first.
 
 ```bash
 uv run pytest tests/labs/test_l13_cleaning.py                       # reference solution

@@ -382,7 +382,7 @@
       "id": "M10-q14",
       "type": "mcq",
       "difficulty": 3,
-      "prompt": "Gemma 3 replaced Gemma 2's **attention** soft-capping with QK-norm, but the 2026 Gemma 4 31B config still has `final_logit_softcapping: 30.0`. What best explains keeping one and dropping the other?",
+      "prompt": "Gemma 3 dropped Gemma 2's soft-capping in favor of QK-norm. The 2026 Gemma 4 31B also uses QK-norm in attention, but its config sets `final_logit_softcapping: 30.0`. What best explains capping the final logits but not the attention logits?",
       "options": [
         {
           "text": "Soft-capping on the final logits is required for tied input and output embeddings to train stably.",
@@ -397,7 +397,7 @@
         {
           "text": "Attention soft-capping was found to cause loss divergence in Gemma 2, so it had to be removed.",
           "correct": false,
-          "why": "Gemma 2 trained stably with it; the reports present the replacement as a simplification, not a fix for divergence."
+          "why": "Gemma 2 trained stably with it. The Gemma 3 report gives no divergence as the reason; it cites the QK-norm work of Dehghani et al., Wortsman et al. and Chameleon as the inspiration."
         },
         {
           "text": "Attention capping must live inside the fused attention kernel; final-logit capping is one cheap op.",
@@ -477,7 +477,7 @@
         {
           "text": "Adopt it: equal perplexity at 1B means equal downstream quality at 32B, and the 16x KV saving is free.",
           "correct": false,
-          "why": "This is exactly what Mistral Large 4 assumed. Its 16x KV-saving design (512-token windows, cross-layer sharing, YOCO) was free on perplexity but SFT checkpoints were poor on agentic tasks, and it had to be undone by model surgery."
+          "why": "This is exactly what Mistral Large 4 assumed. Its 16x KV-saving design (512-token windows, cross-layer sharing, YOCO) was free on perplexity but SFT checkpoints were poor on agentic tasks, and most of it had to be undone by model surgery."
         },
         {
           "text": "Compare both layouts after a short SFT, on long-context agentic and retrieval tasks at the target context.",
@@ -495,7 +495,7 @@
           "why": "QK-norm and z-loss fix logit growth, not lost long-range information. The agentic penalty comes from what the attention layout can see, not from instability."
         }
       ],
-      "explanation": "Short-context perplexity and knowledge benchmarks barely depend on long-range attention, so they cannot rank layouts for long-context agentic use. Mistral Large 4's report calls the gap the \"agentic penalty\": SWE-bench Verified fell going from full attention to sliding windows and fell again with cross-layer KV sharing. MiniMax-M2 saw RULER-128K drop from 90 to 72 with a sliding-window hybrid at equal MMLU. Evaluate after SFT, at the target context, on the target kind of task.",
+      "explanation": "Short-context perplexity and knowledge benchmarks barely depend on long-range attention, so they cannot rank layouts for long-context agentic use. Mistral Large 4's report calls the gap the \"agentic penalty\": SWE-bench Verified fell going from full attention to sliding windows and fell again with cross-layer KV sharing. MiniMax-M2 saw RULER-128K CWE drop from 90 to 72 with a sliding-window hybrid at equal MMLU (85.5 vs 85.6). Evaluate after SFT, at the target context, on the target kind of task.",
       "ref": "Picking an architecture for your 30-40B model"
     }
   ]

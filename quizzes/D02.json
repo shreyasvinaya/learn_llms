@@ -262,7 +262,7 @@
           "why": "ToS are separate from robots.txt, and they often disagree: the same audit found 45% of C4 restricted by terms of service. Track both."
         }
       ],
-      "explanation": "robots.txt is voluntary, time-stamped and coarse. Opt-outs grew fast in 2023-2025 (Cloudflare blocked AI crawlers by default from July 2025). Apertus applied January 2025 opt-outs retroactively to all old crawl data, the strictest published practice.",
+      "explanation": "robots.txt is voluntary, time-stamped and coarse. Opt-outs grew fast in 2023-2025 (Cloudflare began blocking AI crawlers by default for new customers in July 2025). Apertus applied January 2025 opt-outs retroactively to all old crawl data, the strictest published practice.",
       "ref": "robots.txt and AI opt-outs"
     },
     {
@@ -308,7 +308,7 @@
         "RedPajama-v2 (30.4T deduplicated tokens)",
         "DCLM-Pool (240T tokens)"
       ],
-      "explanation": "FineWeb-Edu is a strict filter of FineWeb (1.3T). Dolma is a curated multi-source corpus (3T). Nemotron-CC keeps more of Common Crawl through quality buckets and rephrasing (6.3T, 4.4T real + 1.9T synthetic). FineWeb is lightly filtered English web from 96 crawls (15T). RedPajama-v2 is minimally filtered text from 84 crawls in 5 languages with quality signals (30.4T after dedup). DCLM-Pool is the raw 240T-token pool from which DCLM-Baseline (about 4T) is filtered. The ordering also tracks filtering strictness: the stricter the filter, the fewer tokens remain.",
+      "explanation": "FineWeb-Edu is a strict filter of FineWeb (1.3T). Dolma is a curated multi-source corpus (3T). Nemotron-CC keeps more of Common Crawl through quality buckets and rephrasing (6.3T, 4.4T real + 1.9T synthetic). FineWeb is lightly filtered English web from 96 crawls (15T). RedPajama-v2 is minimally filtered text from 84 crawls in 5 languages with quality signals (30.4T after dedup). DCLM-Pool is the raw 240T-token pool from which DCLM-Baseline (about 4T) is filtered. The ordering roughly tracks filtering strictness: the stricter the filter, the fewer tokens remain.",
       "ref": "The lineage"
     },
     {
@@ -365,7 +365,7 @@
         {
           "text": "Token counts from different tokenizers can never be compared",
           "correct": false,
-          "why": "Tokenizer differences change counts by maybe 10-20%, a minor correction. The factor-of-several error comes from overlap."
+          "why": "Tokenizer differences change counts by maybe 10-20%, a minor correction. The much larger error comes from overlap."
         }
       ],
       "explanation": "Always count unique tokens after cross-corpus deduplication, re-tokenized with your own tokenizer. Otherwise you overestimate supply and silently repeat the same documents many times.",

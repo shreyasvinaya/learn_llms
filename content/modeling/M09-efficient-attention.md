@@ -161,7 +161,7 @@ The modern fix is to **mix** layers: most layers are local (sliding window, chea
 | gpt-oss-120b / 20b (2025) | 1 : 1 (alternating) | 128 | dense layers extended to 131,072 tokens with YaRN |
 | OLMo 3 7B / 32B (2025) | 3 : 1 | 4,096 | context 65,536 for 32B |
 | Gemma 4 31B (2026, from its config) | 5 : 1 | 1,024 | 50 local + 10 global layers; global layers use 4 KV heads of dim 512 and reuse keys as values ($K = V$) |
-| Muse Glimmer 30B (Meta, Oct 2026) | 3 : 1 | 2,048 | dense; RoPE only on local layers, global layers have no position encoding |
+| Muse Glimmer 30B (Meta, Aug 2026) | 3 : 1 | 2,048 | dense; RoPE only on local layers, global layers have no position encoding |
 
 Gemma 4's $K = V$ halves what a global layer stores: one vector per KV head is both key and value (the report credits its global-cache optimizations together with up to 37.5% savings).
 
@@ -187,7 +187,7 @@ gpt-oss-120b (36 layers, 8 KV heads, $d_h = 64$, 18 dense + 18 banded with $W = 
 
 A GPU has a small, fast on-chip memory (SRAM: registers and shared memory, a few hundred KB per streaming multiprocessor) and a large, slower off-chip memory (HBM: 80-192 GB, a few TB/s). Naive attention computes $S$, writes it to HBM, reads it back for softmax, writes $P$, reads it back for $PV$. For $N = 32{,}768$ the score matrix of one head in bf16 is $32768^2 \cdot 2$ bytes $= 2$ GiB; for 64 heads it is 128 GiB per sequence per layer. That does not fit, and even when it fits, the elementwise softmax spends its time moving bytes, not computing.
 
-FlashAttention (Dao et al., 2022) never writes $S$ or $P$ to HBM. It splits $Q$ into row blocks and $K, V$ into column blocks sized to fit in SRAM, and for each query block streams over all key/value blocks, keeping a running output. The paper's IO analysis: standard attention needs $\Theta(Nd_h + N^2)$ HBM accesses; FlashAttention needs $\Theta(N^2 d_h^2 / M)$, where $M$ is the SRAM size. With $d_h = 128$ and $M$ around 100k elements, $d_h^2/M$ is well below 1, so far fewer bytes move. Memory for the forward pass drops from $O(N^2)$ to $O(N)$.
+FlashAttention (Dao et al., 2022) never writes $S$ or $P$ to HBM. It splits $Q$ into row blocks and $K, V$ into column blocks sized to fit in SRAM, and for each query block streams over all key/value blocks, keeping a running output. The paper's IO analysis: standard attention needs $\Theta(Nd_h + N^2)$ HBM accesses; FlashAttention needs $\Theta(N^2 d_h^2 / M)$, where $M$ is the SRAM size. With $d_h = 128$ ($d_h^2 \approx 16$k) and an SRAM of around 100 KB (the paper's typical value, tens of thousands of elements), $d_h^2/M$ is well below 1, so far fewer bytes move. Memory for the forward pass drops from $O(N^2)$ to $O(N)$.
 
 ### Online softmax and tiling
 
@@ -289,7 +289,7 @@ Because V3.2 inherits MLA, DSA is built on MLA's **MQA mode**: each selected lat
 
 **Training recipe (from the V3.2 paper).** (1) Dense warm-up: freeze the model, train only the indexer for 1,000 steps (16 sequences of 128K tokens each, about 2.1B tokens) with a KL-divergence loss to the main model's attention distribution. (2) Sparse training: turn on top-k selection and train everything for 15,000 steps (480 sequences of 128K tokens, about 943.7B tokens); the indexer input is detached so the indexer learns only from its KL loss and the main model only from the language-modeling loss.
 
-**Adoption.** DSA became the standard way to add sparse attention to an existing model: GLM-5 (Feb 2026) adopted it, and Mistral Large 4 (Oct 2026) converted to it (15.1B-token KL warm-up of the indexers, then 198B tokens of joint training). Qwen4's QSA (Dec 2026) is a block-level variant with a compressed indexer; MiniMax's MSA (June 2026, MiniMax-M3) picks 128-token blocks per GQA group. As with NSA, sparsity gives real speedups only if the kernel reads contiguous blocks shared by many heads. The indexer still scans the whole prefix; since adjacent layers select nearly the same tokens, a layer can reuse the previous layer's selection (Multi-layer Indexer, Nov 2026: up to 14.5% faster decode on V3.2, no retraining).
+**Adoption.** DSA became the standard way to add sparse attention to an existing model: GLM-5 (Feb 2026) adopted it, and Mistral Large 4 (Oct 2026) converted to it (15.1B-token KL warm-up of the indexers, then 198B tokens of joint training). Qwen4's QSA (Dec 2026) is a block-level variant with a compressed indexer; MiniMax's MSA (June 2026, MiniMax-M3) picks 128-token blocks per GQA group. As with NSA, sparsity gives real speedups only if the kernel reads contiguous blocks shared by many heads. The indexer still scans the whole prefix; since adjacent layers select nearly the same tokens, a layer can reuse the previous layer's selection (Multi-layer Indexer, Nov 2026: up to 14.5% faster decode than the IndexCache cross-layer-reuse baseline on V3.2, no retraining).
 
 **What selection does not save.** NSA, DSA, QSA and MSA reduce the compute and the **bytes read** per query, but any past token might be selected later, so the full KV cache (plus the indexer keys) must still be **kept**. Latency and throughput at long context improve; capacity per GPU does not.
 
@@ -418,7 +418,7 @@ flowchart TB
 
 Two design details recur:
 
-- **Gated attention.** The attention layers of Qwen3-Next to Qwen4, Kimi K3 and Muse Glimmer 30B apply a head-specific sigmoid gate after attention, $o' = o \odot \sigma(x W_g)$. The Qwen paper (NeurIPS 2025 Best Paper; 30 variants of 15B MoE and 1.7B dense models) reports better loss and stability and removes the attention sink. It costs one projection; treat it as a default for a new design.
+- **Gated attention.** The attention layers of Qwen3-Next to Qwen4, Kimi K3 and Muse Glimmer 30B multiply the attention output by a learned gate. Qwen's version is a head-specific sigmoid gate after attention, $o' = o \odot \sigma(x W_g)$ (Kimi K3's report describes a channel-wise output gate). The Qwen paper (NeurIPS 2025 Best Paper; 30 variants of 15B MoE and 1.7B dense models) reports better loss and stability and removes the attention sink. It costs one projection; treat it as a default for a new design.
 - **Position.** Linear layers are causal recurrences, so they already know order. Kimi Linear and K3 drop RoPE from their MLA layers entirely; Qwen3-Next to Qwen4 apply RoPE to only 64 of 256 head dimensions (partial RoPE, see M08).
 
 Worked number, for scale. Qwen3.5-27B has 48 Gated DeltaNet layers with 48 value heads of $128 \times 128$ state each: $48 \cdot 48 \cdot 128 \cdot 128 = 37.7$M numbers, 144 MiB in fp32 (the state dtype in its config), the same at 1k or 1M tokens. Its 16 full-attention layers (4 KV heads, $d_h = 256$) cost $16 \cdot 2 \cdot 4 \cdot 256 \cdot 2 = 64$ KiB per token: 2 GiB at 32k and 16 GiB at 262,144 tokens. Compare Qwen3-32B at 8 GiB (32k) and 64 GiB (262k).
@@ -436,22 +436,22 @@ Three families now compete for long context:
 **The agentic penalty.** Two 2026 reports show that short-context metrics hide the cost of aggressive KV savings:
 
 - **MiniMax-M2** (series report, May 2026). A sliding-window hybrid matched full attention on MMLU (85.6 vs 85.5) but lost on RULER-128K common-word extraction (72.0 vs 90.0), and after SFT on SWE-bench Verified (50.2 vs 54.7) and $\tau^2$-Bench telecom (21.0 vs 32.5). M2 shipped full GQA attention in all 62 layers.
-- **Mistral Large 4** (technical report, Oct 2026). MLA with 1 full-attention layer in 4 and 512-token windows elsewhere, plus cross-layer KV sharing and YOCO, cut the KV cache $16\times$ at negligible perplexity cost. But SFT checkpoints were poor on long-context agentic tasks (SWE-bench, BrowseComp); SWE-bench fell going from full attention to windows, and again with cross-layer sharing. They did **model surgery** mid-pretraining back to full attention, then converted to DSA.
+- **Mistral Large 4** (technical report, Oct 2026). MLA with 1 full-attention layer in 4 and 512-token windows elsewhere, plus cross-layer KV sharing and YOCO, cut the KV cache $16\times$ at negligible perplexity cost. But SFT checkpoints were poor on long-context agentic tasks (SWE-bench, BrowseComp); SWE-bench fell going from full attention to windows, and again with cross-layer sharing. They did **model surgery** mid-pretraining back to (almost) full attention (they kept YOCO), then converted to DSA.
 
 Rule: never pick an attention layout on perplexity or short benchmarks. Compare candidates at your target context, after a short SFT, on agentic and long-context retrieval tasks.
 
 The decision rule for a 30-40B model:
 
-1. **Default: GQA (8 KV heads) full attention, plus FlashAttention** and an FP8 KV cache at serving time. Every stack supports it; MiniMax-M2 shipped it, and Mistral Large 4 went back to full attention after its KV-saving design failed.
-2. **Local/global interleaving** (3:1 or 5:1) is still standard at your size (Gemma 4 31B, Olmo 3 32B, Muse Glimmer 30B) and cuts the cache 3-5$\times$. Use windows of 1K-4K (Mistral's failed design used 512), and run the agentic check above before you commit.
+1. **Default: GQA (8 KV heads) full attention, plus FlashAttention** and an FP8 KV cache at serving time. Every stack supports it; MiniMax-M2 shipped it, and Mistral Large 4 went back to (almost) full attention after its KV-saving design failed.
+2. **Local/global interleaving** (3:1 or 5:1) is still standard at your size (Gemma 4 31B, Olmo 3 32B, Muse Glimmer 30B) and cuts the cache about 3-6$\times$ at long context. Use windows of 1K-4K (Mistral's failed design used 512), and run the agentic check above before you commit.
 3. **Consider MLA** if KV-cache capacity at long context is the binding cost and your serving stack supports it (vLLM and SGLang do). It costs more engineering than GQA.
 4. **Add DSA-style selection by continued pretraining** when long-context latency is the binding cost (V3.2, GLM-5, Mistral Large 4 all did this to an existing model). It does not shrink the cache.
 5. **Consider a 3:1 linear hybrid** (Gated DeltaNet or KDA) to serve very long contexts at high concurrency (agent trajectories, RL rollouts), if you have kernel support (FLA, vLLM/SGLang hybrid caches) and the evaluation budget to catch recall regressions. Olmo Hybrid, Qwen3.5-27B and Qwen4-35B-A3B show it works at your size.
 
 ## How frontier labs do it
 
-- **Meta:** Llama 3 (2024) uses GQA-8 full attention at 8B-405B, with document masking. Muse Glimmer 30B (Oct 2026), the closest published design to a 30-40B target, is dense with GQA 32:2, 3:1 local (2,048 window) : global, RoPE only on local layers and gated attention.
-- **Qwen:** Qwen3-32B (May 2025) uses GQA-8 full attention with QK-norm (M10). Qwen3-Next, Qwen3.5 and Qwen3.6 (Sep 2025-Apr 2026) use 3:1 Gated DeltaNet : gated attention; Qwen4-35B-A3B (Dec 2026, [repo](https://github.com/QwenLM/Qwen4)) swaps the attention layers for QSA and has a 1M-token native context.
+- **Meta:** Llama 3 (2024) uses GQA-8 full attention at 8B-405B, with document masking. Muse Glimmer 30B (Aug 2026), the closest published design to a 30-40B target, is dense with GQA 32:2, 3:1 local (2,048 window) : global, RoPE only on local layers and gated attention.
+- **Qwen:** Qwen3-32B (Apr 2025) uses GQA-8 full attention with QK-norm (M10). Qwen3-Next, Qwen3.5 and Qwen3.6 (Sep 2025-Apr 2026) use 3:1 Gated DeltaNet : gated attention; Qwen4-35B-A3B (Dec 2026, [repo](https://github.com/QwenLM/Qwen4)) swaps the attention layers for QSA and has a 1M-token native context.
 - **DeepSeek:** MLA (V2/V3, 2024); DSA added by continued training (V3.2, Sep-Dec 2025); CSA/HCA compressed attention at 10% of V3.2's KV cache at 1M tokens ([V4](https://arxiv.org/abs/2606.19348), Apr 2026); cross-layer KV reuse plus an FP4 KV cache, 890 bytes per token ([V4.1-Flash](https://arxiv.org/abs/2609.19969), Sep 2026).
 - **Moonshot:** Kimi K2 (Jul 2025) uses MLA with 64 heads instead of 128; its report says 128 heads would cost 83% more inference FLOPs at 128k for 0.5-1.2% better validation loss. Kimi Linear (Oct 2025, KDA : MLA) and [Kimi K3](https://arxiv.org/abs/2607.24653) (Jul 2026, KDA : gated MLA; 2.8T / 104B active, 1M context) are 3:1 hybrids with NoPE in the MLA layers.
 - **Google:** Gemma 2 (1:1, window 4,096), Gemma 3 (5:1, window 1,024), Gemma 4 (2026: 5:1, window 1,024, $K = V$ in global layers).
@@ -472,6 +472,16 @@ The decision rule for a 30-40B model:
 - "If perplexity and MMLU do not move, the KV-saving layout is free" → MiniMax-M2 and Mistral Large 4 both saw sliding-window and KV-sharing designs match on perplexity and short benchmarks but lose on 128k retrieval and agentic tasks after SFT. Evaluate long-context agentic tasks before choosing.
 - "KV cache in GB = $L \cdot n_{kv} \cdot d_h \cdot s$" → Forgot the factor 2 for K and V and the bytes per element (2 for bf16, 1 for FP8); also 1 GiB $= 2^{30}$ bytes $\ne$ 1 GB $= 10^9$ bytes.
 
+## Lab
+
+**L03 · Attention, RoPE and GQA** (`labs/l03_attention/`). The lab is shared with M06 and M08. Its attention module takes `n_kv_heads`: with `n_kv_heads == n_heads` it is multi-head attention, with `n_kv_heads == 1` it is MQA, and anything between is GQA. After this lesson, run the GQA tests and check that you can say why a GQA layer's K/V projections, and its KV cache, shrink by `n_heads / n_kv_heads`.
+
+```bash
+uv run pytest tests/labs/test_l03_attention.py                       # reference solution
+LAB_TARGET=exercise uv run pytest tests/labs/test_l03_attention.py   # your attempt
+```
+
+
 ## Read more
 
 - [GQA: Training Generalized Multi-Query Transformer Models from Multi-Head Checkpoints](https://arxiv.org/abs/2305.13245) — GQA and checkpoint uptraining.
@@ -484,7 +494,7 @@ The decision rule for a 30-40B model:
 - [Gated Delta Networks: Improving Mamba2 with Delta Rule](https://arxiv.org/abs/2412.06464) — the layer used by Qwen3-Next to Qwen4 and Olmo Hybrid.
 - [Kimi Linear](https://arxiv.org/abs/2510.26692) — KDA, a 3:1 hybrid with MLA, and a controlled comparison with full attention.
 - [The MiniMax-M2 Series](https://arxiv.org/abs/2605.26494) — the sliding-window-hybrid vs full-attention ablation (Tables 2-3); read with MiniMax's earlier blog [Why Did M2 End Up as a Full Attention Model?](https://huggingface.co/blog/MiniMax-AI/why-did-m2-end-up-as-a-full-attention-model).
-- [Mistral Large 4 technical report](https://huggingface.co/mistralai/Mistral-Large-4-1T-A52B/blob/main/assets/technical_report.pdf) — Section 3: the agentic penalty of a 16x KV cut, model surgery back to full attention, and DSA conversion.
+- [Mistral Large 4 technical report](https://huggingface.co/mistralai/Mistral-Large-4-1T-A52B/blob/main/assets/technical_report.pdf) — Section 3: the agentic penalty of a 16x KV cut, model surgery back to (almost) full attention, and DSA conversion.
 - [Zoology: Measuring and Improving Recall in Efficient Language Models](https://arxiv.org/abs/2312.04927) — why associative recall is the weak point of fixed-state models.
 
 ## Key terms

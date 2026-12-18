@@ -154,9 +154,9 @@
    "prompt": "Which of these are real reasons a small-scale data ablation can pick the wrong mixture for a 32B model? Select all that apply.",
    "options": [
     {
-     "text": "Tiny models under-value hard domains (math, dense science) they cannot yet learn.",
+     "text": "The optimal domain weights shift with scale, so the mixture that wins with tiny models can lose at 32B.",
      "correct": true,
-     "why": "Correct. Optimal domain importance shifts with scale (AutoScale; DoReMi's 280M vs 1B proxies disagreed)."
+     "why": "Correct. Domain importance shifts with scale (AutoScale found Wikipedia-like sources lose value as the token budget grows; DoReMi's 280M and 1B proxies chose different weights)."
     },
     {
      "text": "Accuracy on MMLU at 150M parameters is near chance, so differences are mostly noise.",
@@ -239,7 +239,7 @@
      "why": "Too pessimistic. The paper found up to about 4 epochs nearly as good as fresh data."
     }
    ],
-   "explanation": "The geometric decay sums to a finite limit: $D'_{\\max} = U_D(1 + R_D^*) \\approx 16.4\\,U_D$. At 40 epochs you are already at about 15.2 $U_D$, so a token there is worth about 38% of a fresh one."
+   "explanation": "The geometric decay sums to a finite limit: $D'_{\\max} = U_D(1 + R_D^*) \\approx 16.4\\,U_D$. At 40 epochs you are already at about 15.2 $U_D$, so the average token seen is worth about 38% of a fresh one."
   },
   {
    "id": "D07-q09",
@@ -269,7 +269,7 @@
      "why": "The 290B unique-token figure and the 13.8 epoch count mean the same tokens were repeated."
     }
    ],
-   "explanation": "The ~4-epoch result comes from repeating whole web-like datasets with models up to 9B. Clean, diverse, high-quality data can tolerate more repetition: OLMo 3 caps the top quality bucket at 7 repeats, and Phi-4 ran 13.8 epochs of synthetic data and reported no overfitting. Still, synthetic-only models were weaker on knowledge and hallucinated more, so web data stayed in the mix."
+   "explanation": "The ~4-epoch result comes from repeating whole web-like datasets with models up to 9B. Clean, diverse, high-quality data can tolerate more repetition: OLMo 3 caps the top quality bucket at 7 repeats, and Phi-4 ran 13.8 epochs of synthetic data after ablations with 12 epochs showed no overfitting. Still, synthetic-only models were weaker on knowledge and hallucinated more, so web data stayed in the mix."
   },
   {
    "id": "D07-q10",

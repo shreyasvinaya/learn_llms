@@ -30,12 +30,12 @@ Contamination does damage in two places:
 1. **Reported numbers.** You publish a GSM8K or AIME score that a fresh test would not confirm.
 2. **Internal decisions.** This is the worse one. You pick the data mix, the annealing set (D07, D09) or the RL recipe (M17) that raises a leaked benchmark. The decision rewards leakage, so your pipeline learns to leak more.
 
-A 2025 example of the second kind: "Reasoning or Memorization?" (Wu et al., 2025) found that Qwen2.5 base models are contaminated on common math benchmarks (MATH-500, AMC, AIME). Published RL papers had reported that training with *random or wrong* rewards still raised those scores. On a clean, generated benchmark (RandomCalculation), only correct rewards helped. The "gains" from spurious rewards were the RL step pulling memorized answers back out. The authors' advice, which you should adopt: evaluate on uncontaminated benchmarks, and test an RL method on more than one model family before you trust it.
+A 2025 example of the second kind: "Reasoning or Memorization?" (Wu et al., 2025) found that Qwen2.5 base models are contaminated on common math benchmarks: given the first 60% of a problem, Qwen2.5-Math-7B completed the rest word for word for 54.6% of MATH-500, 42.2% of AMC and 20% of AIME 2024 items, but 0% of the newer AIME 2025. Published RL papers had reported that training with *random or wrong* rewards still raised those scores. On a clean, generated benchmark (RandomCalculation), only correct rewards helped. The "gains" from spurious rewards were the RL step pulling memorized answers back out. The authors' advice, which you should adopt: evaluate on uncontaminated benchmarks, and test an RL method on more than one model family before you trust it.
 
 ### Three kinds of contamination
 
 - **Verbatim contamination.** The test item, often with its answer, appears word for word (or with only case, whitespace and punctuation changes) in training data. Sources: benchmark files on GitHub, Hugging Face mirrors, blog posts that quote questions, forum threads, study sites. N-gram overlap finds it (next section).
-- **Paraphrased ("soft") contamination.** The content of the item appears in different words: a reworded question, a translation, the same math problem with renamed people, a code task restated as a docstring. Yang et al. (2023) showed that fine-tuning a 13B model on *rephrased* MMLU, GSM8K and HumanEval test items let it reach GPT-4-level scores, while the rephrased data passed n-gram decontamination. Spiesberger et al. (2026) found **semantic duplicates** of 76% of a CodeForces test set and 100% of MBPP in OLMo 3's post-training corpus, although OLMo 3 ran a decontamination tool. In controlled runs, fine-tuning on semantic duplicates raised held-out accuracy by up to 22 points, and by 10-11 points at realistic rates. The gains mostly did not transfer to similar benchmarks, which is the sign of memorization, not skill.
+- **Paraphrased ("soft") contamination.** The content of the item appears in different words: a reworded question, a translation, the same math problem with renamed people, a code task restated as a docstring. Yang et al. (2023) showed that fine-tuning a 13B model on *rephrased* MMLU, GSM8K and HumanEval test items let it reach GPT-4-level scores, while the rephrased data passed n-gram decontamination. Spiesberger et al. (2026) found **semantic duplicates** of 76% of a CodeForces test set and 100% of MBPP in OLMo 3's training data (they searched all of its post-training sets and a 1% sample of its pretraining data), although OLMo 3 ran n-gram decontamination. In controlled runs, fine-tuning on semantic duplicates raised held-out accuracy by up to 22 points, and by 10-11 points at realistic rates. The gains mostly did not transfer to similar benchmarks, which is the sign of memorization, not skill.
 - **Benchmark-format leakage.** No test item leaks, but the model trains on data shaped exactly like the benchmark: the benchmark's own *train* split, synthetic questions generated from the test set's template, or large amounts of "MMLU-style four-option questions with an `Answer: B` line". The model learns the format and the answer distribution of the benchmark. The score then overstates the skill on the same task in a different format. Zhou et al. (2023, "Don't Make Your LLM an Evaluation Benchmark Cheater") showed that training on data related to the evaluation sets can dramatically boost benchmark scores, making the assessment unreliable. This kind is the hardest to define: some format training is legitimate instruction tuning. The rule is: if you trained on a benchmark's train split or on its templates, say so, and do not compare that score against models that did not.
 
 ### Where it enters a 2026 pipeline
@@ -43,13 +43,13 @@ A 2025 example of the second kind: "Reasoning or Memorization?" (Wu et al., 2025
 | Stage | How test data gets in |
 |---|---|
 | Pretraining web crawl | Benchmarks quoted on web pages, GitHub repos, PDF papers with example items (D02, D03) |
-| Mid-training / annealing | Upsampled "high-quality" math and QA sets that include benchmark items or their train splits (D07, D09) |
+| Mid-training / annealing | Upsampled "high-quality" math and QA sets that include benchmark items or their train splits (OLMo 3 dropped over 60,000 DROP training examples from mid-training sources such as Flan) (D07, D09) |
 | Synthetic data | A teacher model that saw the test set writes "new" problems that are paraphrases of test items (D08). Yang et al. found contamination in GPT-3.5/GPT-4-generated synthetic sets |
-| SFT and preference data | Public instruction sets that include benchmark items (OLMo 3 dropped over 60,000 DROP training examples from Flan-like sources) (D10, D11) |
+| SFT and preference data | Public instruction sets that include benchmark items or their paraphrases (D10, D11) |
 | RL prompts | Competition problems scraped from the same sites that later become AIME/HMMT-style evals (D12) |
 | Agent evals | Search-time contamination: an agent with web search finds the benchmark answer online at test time |
 
-The crawl also changes. DeepSeek-R1 (2025) reports that some crawled pages "contain a significant number of OpenAI-model-generated answers". Model outputs on the web carry benchmark knowledge too.
+The crawl also changes. The DeepSeek-R1 paper (2025) reports that some web pages in DeepSeek-V3-Base's pretraining data "contain a significant number of OpenAI-model-generated answers". Model outputs on the web carry benchmark knowledge too.
 
 ## N-gram overlap decontamination
 
@@ -83,7 +83,7 @@ flowchart LR
   G -->|no| K
 ```
 
-1. **Build the index from benchmark items, not from the corpus.** Benchmarks are small (megabytes), the corpus is huge (tens of terabytes). Put every n-gram of every item of every benchmark you will report into a hash set or dictionary: n-gram → item ids. Index *all* splits (train, dev, test). OLMo 3 removed all splits of each benchmark, because train splits leak format and dev/test items are sometimes swapped between versions.
+1. **Build the index from benchmark items, not from the corpus.** Benchmarks are small (megabytes), the corpus is huge (tens of terabytes). Put every n-gram of every item of every benchmark you will report into a hash set or dictionary: n-gram → item ids. Index *all* splits (train, dev, test): train splits leak format, and items sometimes move between splits across benchmark versions. OLMo 3 removed all splits of each benchmark, partly because some of its development evals also score on train splits to get more items.
 2. **Prune template n-grams.** An n-gram that occurs in many items ("which of the following is the best") is part of the benchmark template, not of any one item. Drop it from the index. Then also drop n-grams that hit too many training documents (GPT-3's "more than 10 documents" rule).
 3. **Scan the corpus.** Normalize each training document, slide a window of length $n$, and look up each n-gram. Each lookup is one hash probe, so the scan is linear in corpus size and trivially parallel by shard.
 4. **Score.** For each (document, item) pair, compute the fraction of the item's indexed n-grams found in the document:
@@ -147,13 +147,13 @@ Suppose your 32B model trains on 15T tokens, and you report 40 benchmarks with a
 - **Scan size.** 15T tokens is about $11$T words (at roughly 0.75 words per token for English-heavy text), so about $1.1 \times 10^{13}$ window lookups.
 - **Time.** Normalizing and hashing text in a compiled language runs at tens of millions of n-grams per second per core. At an assumed $2 \times 10^7$ lookups per core-second: $1.1 \times 10^{13} / 2 \times 10^7 = 5.5 \times 10^5$ core-seconds $\approx 150$ core-hours. On a 1,000-core cluster that is under 10 minutes of compute; reading 15T tokens of compressed text from object storage takes longer than the lookups (D14).
 
-Llama 2's suffix-array approach cost about $1{,}500 \times 7 \approx 10{,}500$ core-hours but gives a token-level map of all shared spans. The hash-set scan is the cheap, mandatory step; run it on every new data drop. The decon tool from Ai2 (used for OLMo 3) reports about 34 µs per document on its sample run, which is in the same range.
+Llama 2's suffix-array approach cost about $1{,}500 \times 7 \approx 10{,}500$ core-hours but gives a token-level map of all shared spans. The hash-set scan is the cheap, mandatory step; run it on every new data drop. For a throughput reference, the README of Ai2's decon tool (used for OLMo 3) shows a sample detection run on a 30 GB dataset at about 34 µs per document.
 
 ## Embedding-based and LLM-based detection
 
 ### Why n-grams miss paraphrases
 
-A rephrased item shares meaning, not word sequences. "Janet has 3 apples and buys 5 more" and "After purchasing five additional apples, Janet, who started with three, ..." share no 13-gram. A translation shares nothing at all. So n-gram filters are blind to soft contamination, which is the dominant risk in synthetic and post-training data (Spiesberger et al., 2026).
+A rephrased item shares meaning, not word sequences. "Janet has 3 apples and buys 5 more" and "After purchasing five additional apples, Janet, who started with three, ..." share no 13-gram. A translation shares nothing at all. So n-gram filters are blind to soft contamination, which Spiesberger et al. (2026) found to be widespread in post-training data.
 
 ### Embedding retrieval, then LLM verification
 
@@ -174,7 +174,7 @@ Cost decides where you run this. Embedding is roughly $2P$ FLOPs per token for a
 
 Spend the embedding-plus-LLM budget where paraphrases are likely:
 
-- SFT, preference and RL prompt sets (billions of tokens, not trillions). This is where Spiesberger et al. found the semantic duplicates.
+- SFT, preference and RL prompt sets (billions of tokens, not trillions). Spiesberger et al. embedded all of OLMo 3's post-training data and found semantic duplicates in every one of those sets (SFT, DPO and RL), with CodeForces duplicates most common in the SFT and DPO sets.
 - Synthetic data whose generator could have seen the test set (D08).
 - Mid-training math and code sets scraped from contest sites.
 
@@ -189,7 +189,7 @@ A **canary string** is a unique, random marker placed in every file of a benchma
 A canary has two uses:
 
 1. **Filtering.** Your pipeline drops any document that contains a known canary. This is one `grep` per document, so do it; keep a list of known canary GUIDs.
-2. **Testing.** Prompt your model with the canary prefix and check whether it completes the GUID. If it does, files carrying that canary were in training. A 2024 analysis reported that the non-public GPT-4-base model could reproduce the BIG-bench canary, while the chat model did not; the GPT-4 technical report itself says portions of BIG-bench were mixed into the training set and excluded BIG-bench from its results.
+2. **Testing.** Prompt your model with the canary prefix and check whether it completes the GUID. If it does, files carrying that canary were in training. A 2024 analysis (Jozdien, Alignment Forum) reported that the non-public GPT-4-base model could reproduce the BIG-bench canary, while the chat model did not; the GPT-4 technical report itself says portions of BIG-bench were mixed into the training set and excluded BIG-bench from its results.
 
 What canaries do **not** do: they protect only copies that keep the marker. A blog post that pastes ten questions, a translated copy, a paraphrase or a screenshot carries no canary. And a chat model that refuses to print the canary may still have seen it (RLHF can hide what the base model knows). Treat canaries as a cheap first filter and a positive-only test: "completes the canary" is strong evidence of contamination; "does not complete it" is weak evidence of a clean model.
 
@@ -229,7 +229,7 @@ The caveat: clean and dirty items are not random samples. Dirty items are often 
 Change the item in a way that keeps the skill but breaks recall.
 
 - **Fresh replicas.** GSM1k (Zhang et al., 2024) is a new human-written set that matches GSM8K's style and difficulty. Some model families dropped by up to 8 points from GSM8K to GSM1k, and the gap correlated with how likely each model was to generate GSM8K text ($r^2 = 0.36$, Spearman). Most frontier models showed little overfitting.
-- **Symbolic perturbation.** GSM-Symbolic (Mirzadeh et al., 2024) turns GSM8K questions into templates and changes names and numbers. All models dropped when only the numbers changed, and adding one irrelevant clause cut accuracy by up to 65%. A large drop under harmless changes means the model matched a memorized pattern.
+- **Symbolic perturbation.** GSM-Symbolic (Mirzadeh et al., 2024) turns GSM8K questions into templates and changes names and numbers. All models dropped when only the numbers changed, and adding one clause that seems relevant but does not affect the answer cut accuracy by up to 65%. A large drop under harmless changes means the model matched a memorized pattern.
 - **Time splits.** Score the model on items created before and after its cutoff (LiveCodeBench). A sharp drop for post-cutoff items is the signature of contamination.
 
 If your RL recipe's gain on MATH-500 disappears on a perturbed MATH-500, do not ship the recipe.
@@ -305,7 +305,7 @@ $$
 n = (z_{\alpha/2} + z_\beta)^2 \,\frac{\omega^2 + \sigma_A^2/K_A + \sigma_B^2/K_B}{\delta^2},
 $$
 
-where $\omega^2$ is the variance across questions of the paired difference in each question's expected score, and $\sigma_A^2, \sigma_B^2$ are the within-question variances (from sampling at temperature > 0). With greedy decoding ($\sigma^2 = 0$), $\omega^2 = 1/9$, $\delta = 0.03$, $\alpha = 0.05$ ($z = 1.96$) and 80% power ($z_\beta = 0.84$): $n = 2.8^2 \times (1/9) / 0.03^2 \approx 968$. Miller's conclusion: new evals should have at least about 1,000 questions.
+where $\omega^2$ is the variance across questions of the paired difference in each question's expected score, and $\sigma_A^2, \sigma_B^2$ are the within-question variances (from sampling at temperature > 0). With greedy decoding ($\sigma^2 = 0$), $\omega^2 = 1/9$, $\delta = 0.03$, $\alpha = 0.05$ ($z = 1.96$) and 80% power ($z_\beta = 0.84$): $n = 2.8^2 \times (1/9) / 0.03^2 \approx 968$ (Miller, with unrounded $z$ values, gets 969). Miller's conclusion: new evals should have at least about 1,000 questions.
 
 To shrink noise without more items, average $K$ sampled answers per question (this cuts only the $\sigma^2/K$ term, not $\omega^2$) and pair the comparison (next subsection).
 
@@ -389,10 +389,10 @@ TPR itself came from 120 items (SE $= \sqrt{0.9 \times 0.1/120} = 0.027$), so ju
 ## How frontier labs do it
 
 - **GPT-3 (2020)** and **Llama 2 (2023)** are still the two reference procedures: 13-gram filtering with frequency pruning and span removal, and token-level overlap with clean/dirty $Z$-tests (all four subsets $|Z| > 2$). Llama 2 flagged HellaSwag and MMLU-Humanities.
-- **OLMo 3 (Ai2, Nov-Dec 2025)** released `decon`, a Rust tool that samples n-grams from training documents, and on a hit expands left and right to find the full matching cluster, scoring question, answer and passage overlap separately with IDF weighting. OLMo 3 removed all splits of each benchmark (over 60,000 DROP training examples dropped from Flan-like sources). Even so, Spiesberger et al. (2026) found semantic duplicates of 76% of a CodeForces test set and 100% of MBPP in its post-training data: n-gram decontamination is necessary, not sufficient.
-- **Gemma 3 (2025) and Gemma 4 (2026)** report eval-set decontamination of pretraining data; **Qwen3 (2025)** reports filtering post-training responses that overlap validation items. **DeepSeek-R1** refers to an n-gram decontamination procedure. **DeepSeek-V4, Kimi K3, GLM-5 and MiniMax-M2** report no decontamination procedure in the text read for this guide's research digest.
+- **OLMo 3 (Ai2, Nov-Dec 2025)** released `decon`, a Rust tool that samples n-grams from training documents, and on a hit expands left and right to find the full matching cluster, scoring question, answer and passage overlap separately with IDF weighting. OLMo 3 removed all splits of each benchmark (over 60,000 DROP training examples dropped from mid-training sources such as Flan). Even so, Spiesberger et al. (2026) found semantic duplicates of 76% of a CodeForces test set and 100% of MBPP in its training data: n-gram decontamination is necessary, not sufficient.
+- **Gemma 3 (2025) and Gemma 4 (2026)** report eval-set decontamination of pretraining data; **Qwen3 (2025)** reports dropping cold-start reasoning responses that are "overly similar to potential validation set items". **DeepSeek-R1** (2025; v2 of the arXiv paper, Jan 2026) removed pretraining text segments with a matching 10-gram from eval questions or reference solutions (about six million math texts alone), took post-training math problems only from pre-2023 competitions with the same filter, and states that n-gram decontamination cannot catch paraphrases. **DeepSeek-V4, Kimi K3 and GLM-5** describe no training-data decontamination procedure in their technical reports, nor does the MiniMax-M2 model card.
 - **Reporting is rare.** Zhang et al. (2024) reviewed 30 model developers: only 9 reported train-test overlap. They recommend publishing overlap statistics or the training data whenever you report public benchmark results.
-- **Benchmarks moved to held-out and fresh designs**: SWE-bench Pro (public, held-out and commercial splits), LiveCodeBench (date-filtered), new competition years (AIME 2026, HMMT Feb 2026 in DeepSeek-V4 and Qwen3.5 reports), and HLE-Verified (a revised HLE) in the Qwen3.5 report.
+- **Benchmarks moved to held-out and fresh designs**: SWE-bench Pro (public, held-out and commercial splits), LiveCodeBench (date-filtered), new competition years (HMMT Feb 2026 in the DeepSeek-V4 report, AIME 2026 in the Qwen3.5 model card), and HLE-Verified (a revised HLE) in the Qwen3.5 model card. GLM-5 evaluates on SWE-rebench, which keeps mining fresh GitHub issues.
 - **RL papers now check several model families.** After "Reasoning or Memorization?" (2025), a gain on MATH-500 from Qwen2.5 alone is not accepted as evidence; clean generators and second model families are expected.
 
 ## Common mistakes and misconceptions

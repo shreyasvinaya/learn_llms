@@ -42,7 +42,7 @@ Expect these gaps, and do not fill them with guesses:
 
 - **The data mix.** Reports give the total token count and a few categories. They almost never give proportions per source, and never the raw data. DeepSeek-V4 gives 32T and 33T tokens but no mix proportions. Gemma 4 does not give a token count at all.
 - **Failed runs and ablations at scale.** You see the final recipe. You rarely see what was tried and dropped. Mistral Large 4 is the exception that proves how much this matters (see below).
-- **Exact compute and cost.** DeepSeek-V3 gave GPU-hours. Most others give nothing, or give only a cluster size.
+- **Exact compute and cost.** DeepSeek-V3 gave GPU-hours per stage; Mistral Large 4 gives about 4.15M GB200 GPU-hours and a 36% MFU; the gpt-oss card gives 2.1M H100-hours for gpt-oss-120b. Most others give nothing, or give only a cluster size.
 - **Post-training data sizes and the RL environment list.** You get the algorithm name (GRPO, CISPO, a clipped policy gradient) and maybe a hyperparameter table. You rarely get the prompts or environments.
 - **Decontamination details.** Most reports say "we decontaminated". Few say how. OLMo 3 is the exception.
 - **Evaluation settings.** A score without the effort level, tool access, context strategy and harness is hard to compare.
@@ -94,10 +94,10 @@ The check passes: 343 TFLOP/s per GPU is believable for a large MoE with heavy a
 
 In 2026 a score needs its settings. Four settings change scores by 10 points or more:
 
-1. **Effort level.** DeepSeek-V4 reports "Non-think", "High" and "Max" modes with different context windows (8K, 128K and 384K tokens). The headline numbers are usually from Max.
+1. **Effort level.** DeepSeek-V4 reports "Non-think", "High" and "Max" modes, evaluated with different context windows (8K, 128K and 384K tokens). The headline numbers are usually from Max.
 2. **Tools on or off.** Humanity's Last Exam (HLE) moves a lot with search and code tools: Qwen3.5-397B-A17B reports 28.7 without and 48.3 with them.
 3. **Context strategy for long agent runs.** On BrowseComp, Qwen3.5 reports 69.0 with simple context folding and 78.6 with a "discard-all" strategy. Same model, different harness.
-4. **Benchmark version.** Terminal-Bench 2.0, 2.1 and 4.0 are different test sets. SWE-bench Verified (about 80% for every frontier model) is saturated; SWE-bench Pro is not.
+4. **Benchmark version.** Terminal-Bench 2.0, 2.1 and 4.0 are different test sets. SWE-bench Verified (80.2-80.8% for every model that reports it in DeepSeek-V4's comparison table) is saturated; SWE-bench Pro is not.
 
 M21 teaches benchmark design and contamination. Here, the rule is simple: compare two numbers only when all four settings match.
 
@@ -153,12 +153,12 @@ Three headline changes:
 
 Other details worth copying: context grows inside pretraining (4K → 16K → 64K → 1M); document masking across packed sequences; "anticipatory routing" and SwiGLU clamping for loss-spike recovery; FP4 (MXFP4) quantization-aware training of routed expert weights in post-training (M18).
 
-Post-training changed shape. V3.2 ran one mixed RL stage. V4 trains **specialists** (math, code, agents, instruction following...), each with SFT then GRPO, and then distills more than ten specialist teachers into one student by **on-policy distillation**: the student samples, and its loss is the reverse KL to the teachers on its own samples, computed over the full vocabulary (M15). Thinking effort became graded: Non-think, Think High and Think Max, with context windows of 8K, 128K and 384K tokens; the API exposed low / high / max when V4-Pro became generally available (August 2026). Preferences are handled inside RL by a generative reward model (the actor itself judges, with rubrics), not by a separate scalar reward model. The authors place V4-Pro-Max "approximately 3 to 6 months" behind the closed frontier.
+Post-training changed shape. V3.2 ran one mixed RL stage. V4 trains **specialists** (math, code, agents, instruction following...), each with SFT then GRPO, and then distills more than ten specialist teachers into one student by **on-policy distillation**: the student samples, and its loss is the reverse KL to the teachers on its own samples, computed over the full vocabulary (M15). Thinking effort became graded: Non-think, Think High and Think Max, evaluated with context windows of 8K, 128K and 384K tokens; the API exposed low / high / max when V4-Pro became generally available (August 2026). Preferences are handled inside RL by a generative reward model (the actor itself judges, with rubrics), not by a separate scalar reward model. The authors place V4-Pro-Max "approximately 3 to 6 months" behind the closed frontier.
 
 ### After V4: V4.1-Flash, DSpark and DSec
 
 - **DeepSeek-V4.1-Flash** (report 17 September 2026): the line goes natively multimodal (45T multimodal pretraining tokens, 552B backbone parameters). A "Causal Encoder-Decoder" activates 16B parameters per token in decode but only 8B in prefill. A new attention variant (CSA2) with cross-layer KV reuse and an FP4 KV cache brings the always-in-GPU-memory KV footprint to **890 bytes per token**, about a quarter of V4-Flash. The newest checkpoint, DeepSeek-V4.1-Flash-1214 (14 December 2026), adds parallel tool calls.
-- **DSpark** (July 2026): a speculative-decoding method with a parallel drafter; in V4 serving it raised per-user generation speed by 60-85% over the MTP-1 baseline (M19).
+- **DSpark** (July 2026): a speculative-decoding method with a parallel drafter; in V4 serving it raised per-user generation speed by 60-85% for V4-Flash and 57-78% for V4-Pro over the MTP-1 baseline, at matched throughput (M19).
 - **DSec** (September 2026): the sandbox platform behind agentic RL: over 380,000 concurrent sandboxes and about 3 million per day in production. RL infrastructure is now a distributed-systems project of its own (M13, M17).
 
 As of 2026-12-18 there is **no primary source** for a DeepSeek-R2, a V4.1-Pro or a "V5". Do not describe them.
@@ -226,29 +226,29 @@ A dense sibling matters for your target size: **Qwen3.8-27B** (August 2026) is a
 - **Kimi K2** (July 2025): 1.04T total / 32B active, MLA, 384 experts with 8 active + 1 shared, trained on 15.5T tokens with **MuonClip** (Muon plus "QK-clip", which rescales query and key weights when attention logits grow too large) "with zero loss spike". It also showed that rephrasing knowledge-heavy text beats repeating it for multiple epochs (D08).
 - **Kimi K2 Thinking** (November 2025): INT4 weight-only quantization-aware training of the MoE weights during post-training, about 2x faster generation, 200-300 sequential tool calls.
 - **Kimi Linear** (October 2025): 48B / 3B active, Kimi Delta Attention (a finer-gated Gated DeltaNet) at 3:1 with MLA; up to 75% less KV cache and up to 6x decode throughput at 1M tokens (authors' claims).
-- **Kimi K2.5** (February 2026): K2 continued on about 15T mixed vision and text tokens; Parallel-Agent RL that trains an orchestrator to split work across sub-agents.
+- **Kimi K2.5** (January 2026; report February 2026): K2 continued on about 15T mixed vision and text tokens; Parallel-Agent RL that trains an orchestrator to split work across sub-agents.
 - **Kimi K3** (July 2026): 2.8T total / 104B active, Kimi Delta Attention + gated MLA at 3:1, **Attention Residuals** (each layer attends over earlier layers' outputs instead of summing them), a latent MoE (experts in a 3,584-dimensional latent) with 896 routed experts, 16 active and 2 shared, per-head Muon, MXFP4 expert weights by quantization-aware training, 1M context reached in the cooldown. Post-training: nine RL experts (3 domains × 3 effort levels) merged by multi-teacher on-policy distillation. The authors claim about 2.5x K2's scaling efficiency and say K3 still trails the best closed models. The total pretraining token count is not stated.
 
 ### Zhipu GLM-4.5 and GLM-5
 
-- **GLM-4.5** (August 2025): 355B / 32B active (Air: 106B), about 23T tokens, hybrid thinking.
-- **GLM-5** (February 2026): 744B / 40B active, 80 layers (fewer layers to cut expert-parallel communication), MLA, **DSA added by continued pretraining** (about 20B tokens of sparse adaptation, versus about 944B for DeepSeek-V3.2), 3 MTP layers with shared weights, Muon, and the asynchronous RL framework *slime* with "token-in-token-out" (the trainer receives token IDs from the inference engine, never re-tokenized text). The paper gives 28.5T total tokens in one place and 27T in another; the mismatch is not explained. Context stages: 32K (1T tokens) → 128K (500B) → 200K (50B).
+- **GLM-4.5** (July 2025; report August 2025): 355B / 32B active (Air: 106B), about 23T tokens, hybrid thinking.
+- **GLM-5** (February 2026): 744B / 40B active, 80 layers (fewer layers to cut expert-parallel communication), MLA, **DSA added by continued pretraining** (about 20B tokens of sparse adaptation, versus about 944B for DeepSeek-V3.2), 3 MTP layers with shared weights, Muon, and the asynchronous RL framework *slime* with "token-in-token-out" (the trainer receives token IDs from the inference engine, never re-tokenized text). The paper gives 28.5T tokens in total: a 27T-token pretraining corpus plus about 1.55T tokens of mid-training in context stages 32K (1T tokens) → 128K (500B) → 200K (50B).
 
 ### MiniMax: M1, M2 and the return to full attention
 
 - **MiniMax-M1** (June 2025): 456B / 45.9B active, a "lightning attention" (linear) hybrid with 1M context, and the CISPO RL algorithm (M17). The full RL run took 512 H800 GPUs for about 3 weeks, at a reported $534,700.
-- **MiniMax-M2 series report** (May 2026): M2 is 229.9B / 9.8B active, 62 layers, and **full GQA attention in every layer**. The report explains why they left the hybrid. A sliding-window hybrid matched full attention on short benchmarks (MMLU 85.6 vs 85.5) but lost badly at long context (RULER-128K CWE 72.0 vs 90.0) and after SFT on agentic tasks (SWE-bench Verified 54.7 vs 50.2 for full attention; τ²-Bench telecom 32.5 vs 21.0). Pretraining used 29.2T tokens (19.9T at constant learning rate plus 9.3T in the decay).
-- **MiniMax Sparse Attention 2** (December 2026): their next answer, a sparse attention designed for high arithmetic intensity on GPUs, used in every attention layer of MiniMax-M4.
+- **MiniMax-M2 series report** (May 2026): M2 is 229.9B / 9.8B active, 62 layers, and **full GQA attention in every layer**. The report explains why they left the hybrid. A sliding-window hybrid matched full attention on short benchmarks (MMLU 85.6 vs 85.5) but lost badly at long context (RULER-128K CWE 72.0 vs 90.0) and after SFT on agentic tasks (SWE-bench Verified 50.2 vs 54.7; τ²-Bench telecom 21.0 vs 32.5). Pretraining used 29.2T tokens (19.9T at constant learning rate plus 9.3T in the decay).
+- **MiniMax Sparse Attention** (MSA, June 2026, in MiniMax-M3) and **MSA2** (December 2026): their next answer, a block-sparse attention with a light indexer. MSA2 is designed for high arithmetic intensity on GPUs and is used in every attention layer of MiniMax-M4 (2.74T total / 66B active).
 
 ### OpenAI gpt-oss
 
-gpt-oss-120b (117B / 5.1B active, 36 layers, 128 experts with top-4) and gpt-oss-20b (21B / 3.6B active) were released in August 2025 under Apache 2.0, with a model card on arXiv. Notable choices: attention layers alternate between dense and a 128-token banded sliding window; each head has a learned bias in the softmax denominator (a learned "attention sink"); MoE weights ship in MXFP4 so that the 120b model fits on one 80 GB GPU; post-training is described only as "large-scale distillation and reinforcement learning". It was OpenAI's first open-weight LLM since GPT-2, and the card says almost nothing about data.
+gpt-oss-120b (117B / 5.1B active, 36 layers, 128 experts with top-4) and gpt-oss-20b (21B / 3.6B active) were released in August 2025 under Apache 2.0, with a model card on arXiv. Notable choices: attention layers alternate between dense and a 128-token banded sliding window; each head has a learned bias in the softmax denominator (a learned "attention sink"); MoE weights ship in MXFP4 so that the 120b model fits on one 80 GB GPU; post-training is described only in outline ("large-scale distillation and reinforcement learning" in the abstract, "similar CoT RL techniques as OpenAI o3" in the body). It was OpenAI's first open-weight LLM since GPT-2, and the card says almost nothing about data.
 
 ### Meta: Llama 4 and Muse Glimmer 30B
 
-**Llama 4** (April 2025) came as a blog post, not a full report: Scout (109B / 17B active, 16 experts, 10M-token context), Maverick (400B / 17B active, 128 routed + 1 shared), and a preview of Behemoth (about 2T / 288B active). More than 30T tokens; iRoPE (layers without position encoding interleaved with RoPE layers); FP8 training at 390 TFLOP/s per GPU on 32K GPUs. Its launch also became an evaluation lesson: the LMArena score Meta first showed came from an experimental chat-tuned variant, not the released model (M21).
+**Llama 4** (April 2025) came as a blog post, not a full report: Scout (109B / 17B active, 16 experts, 10M-token context), Maverick (400B / 17B active, 128 routed + 1 shared), and a preview of Behemoth (about 2T / 288B active). More than 30T tokens; iRoPE (layers without position encoding interleaved with RoPE layers); FP8 training of Behemoth at 390 TFLOP/s per GPU on 32K GPUs. Its launch also became an evaluation lesson: the LMArena score Meta first showed came from an experimental chat-tuned variant, not the released model (M21).
 
-**Muse Glimmer 30B** (October 2026, Meta Superintelligence Labs, Apache 2.0) is the closest published blueprint to this guide's target: a **dense** 29.6B model (about 27.8B in the language model plus a 1.8B image encoder), 52 layers, hidden size 6,656, 32 query heads and 2 KV heads (GQA 16:1), head dimension 128, SwiGLU 19,968, gated attention, a repeating [local, local, local, global] pattern with a 2,048-token window, RoPE (θ = 500,000) only in local layers and no position encoding in global layers. It was pretrained by **logit distillation** from the larger Muse Spark (KL to the teacher's top-256 logits for 95% of training, then ordinary cross-entropy for the last 5%), and ships a DFlash block-diffusion drafter for speculative decoding (M19).
+**Muse Glimmer 30B** (released August 2026, report October 2026, Meta Superintelligence Labs, Apache 2.0) is the closest published blueprint to this guide's target: a **dense** 29.6B model (about 27.8B in the language model plus a 1.8B image encoder), 52 layers, hidden size 6,656, 32 query heads and 2 KV heads (GQA 16:1), head dimension 128, SwiGLU 19,968, gated attention, a repeating [local, local, local, global] pattern with a 2,048-token window, RoPE (θ = 500,000) only in local layers and no position encoding in global layers. It was pretrained by **logit distillation** from the larger Muse Spark (KL to the teacher's top-256 logits for 95% of training, then ordinary cross-entropy for the last 5%), and ships a DFlash block-diffusion drafter for speculative decoding (M19).
 
 Worked example: its KV cache at 128K tokens. Global layers: 13 layers × 2 (K, V) × 2 heads × 128 × 2 bytes = 13,312 bytes per token, times 131,072 tokens = 1.63 GiB. Local layers keep only 2,048 tokens: 39 × 1,024 bytes × 2,048 ≈ 78 MiB. Total ≈ 1.70 GiB, against 6.5 GiB if all 52 layers were global. The 3:1 local:global split cut KV memory by almost 4x.
 
@@ -272,7 +272,7 @@ Worked example: its KV cache at 128K tokens. Global layers: 13 layers × 2 (K, V
 The Nemotron 3 family (December 2025 to October 2026) is a hybrid of **Mamba-2** layers (a state-space sequence mixer, M09), a few attention layers, and MoE, with up to 1M context, and NVIDIA releases most data and recipes.
 
 - **Nemotron 3 Nano** (30B-A3B, December 2025): 25T tokens.
-- **Nemotron 3 Super** (120B / 12B active, April 2026): the first production model **pretrained in NVFP4** (4-bit floating point with fine-grained scales) on 25T tokens, with a list of layers kept in BF16; **LatentMoE**, where experts work in a smaller latent dimension to cut all-to-all traffic; 2 MTP layers for speculative decoding.
+- **Nemotron 3 Super** (120B / 12B active, March 2026; report April 2026): the first Nemotron 3 model **pretrained in NVFP4** (4-bit floating point with fine-grained scales) on 25T tokens, with a list of layers kept in BF16; **LatentMoE**, where experts work in a smaller latent dimension to cut all-to-all traffic; 2 MTP layers for speculative decoding.
 - **Nemotron 3 Ultra** (550B / 55B active, June 2026): 20T text tokens in NVFP4, SFT + RL + multi-teacher on-policy distillation (MOPD).
 - **Nemotron 3.5 Super and Lightning** (October 2026): Super (120B / 12B active) becomes multimodal through specialist teachers plus MOPD; Lightning is a text-only 30B / 3B-active model.
 
@@ -285,9 +285,9 @@ Training compute from $C = 6 N_{\text{act}} D$ for models whose reports give bot
 | DeepSeek-V3 (Dec 2024) | 671B / 37B | 14.8T | $3.3 \times 10^{24}$ | 400 |
 | Qwen3-235B-A22B (May 2025) | 235B / 22B | 36T | $4.8 \times 10^{24}$ | 1,636 |
 | Kimi K2 (Jul 2025) | 1.04T / 32B | 15.5T | $3.0 \times 10^{24}$ | 484 |
-| OLMo 3 32B (Dec 2025) | 32B dense | ~5.7T (5.5T + 0.2T mid/long) | $1.1 \times 10^{24}$ | 178 |
+| OLMo 3 32B (Nov 2025) | 32B dense | ~5.7T (5.5T + 0.2T mid/long) | $1.1 \times 10^{24}$ | 178 |
 | GLM-5 (Feb 2026) | 744B / 40B | 28.5T | $6.8 \times 10^{24}$ | 712 |
-| Nemotron 3 Super (Apr 2026) | 120B / 12B | 25T | $1.8 \times 10^{24}$ | 2,083 |
+| Nemotron 3 Super (Mar 2026) | 120B / 12B | 25T | $1.8 \times 10^{24}$ | 2,083 |
 | DeepSeek-V4-Flash (Apr 2026) | 284B / 13B | 32T | $2.5 \times 10^{24}$ | 2,462 |
 | DeepSeek-V4-Pro (Apr 2026) | 1.6T / 49B | 33T | $9.7 \times 10^{24}$ | 673 |
 | MiniMax-M2 (May 2026) | 229.9B / 9.8B | 29.2T | $1.7 \times 10^{24}$ | 2,980 |
@@ -300,7 +300,7 @@ Closed labs publish **system cards** (Anthropic, OpenAI) or **model cards** (Goo
 
 ### Anthropic, OpenAI and Google
 
-- **Anthropic** publishes a system card for each Claude model (2026: from Opus 4.6 in February to Fable 5.2 and Mythos 5.2 in November). The cards give training-data sources in general terms (public web, licensed and opted-in user data, synthetic data), the knowledge cutoff, "adaptive thinking" with effort levels, safety and alignment evaluations (including evaluation awareness and interpretability audits), reward-hacking classifiers run over RL episodes during training, and capability-threshold decisions. They give **no architecture, parameter count, token count or RL algorithm**.
+- **Anthropic** publishes a system card for each Claude model (2026: from Opus 4.6 in February to Fable 5.2 and Mythos 5.2 in November). The cards give training-data sources in general terms (public web, public and private datasets, opted-in user data, synthetic data), the knowledge cutoff, "adaptive thinking" with effort levels, safety and alignment evaluations (including evaluation awareness and interpretability audits), reward-hacking classifiers run over RL episodes during training, and capability-threshold decisions. They give **no architecture, parameter count, token count or RL algorithm**.
 - **OpenAI** publishes cards on its Deployment Safety Hub (2026 examples: GPT-5.5, the GPT-5.6 preview, GPT-6 Astra, GPT-6.2, and GPT-6.3 Astra on 11 December). They cover preparedness evaluations (bio, cyber, self-improvement), safeguards such as classifiers that can intervene during generation, and chain-of-thought monitoring. GPT-6 Astra (September 2026) is OpenAI's first model at the **Critical** cyber level of its Preparedness Framework. **No architecture details.** The only architecture OpenAI disclosed in this period is gpt-oss's.
 - **Google DeepMind**: the Gemini 3 Pro model card (November 2025) states a **sparse mixture-of-experts transformer** trained on TPUs with JAX and Pathways, says RL used multi-step reasoning and theorem-proving data, and lists data categories and processing steps. No sizes. Later cards (Gemini 3.1 to 3.8, and the Gemini 4 Argon, Carbon, Hydrogen and Neon cards of October-November 2026) follow the same pattern or refer back to earlier cards for architecture.
 
@@ -377,7 +377,7 @@ Three published blueprints match your size: **Qwen3-32B** (plain dense, safest),
 - **Qwen**: many sizes, fast; model cards first, reports later or never (no Qwen3.5 text report); the Qwen3.8-Next design report gives honest negative results.
 - **Moonshot (Kimi)**: scale (K2 1T, K3 2.8T) and optimizer work (MuonClip, per-head Muon); quantization-aware training of low-bit experts for serving.
 - **Zhipu (GLM-5)** and **Mistral (Large 4)**: adopted DeepSeek Sparse Attention by continued training; Mistral documented the "agentic penalty" and fixed it by model surgery between pretraining phases.
-- **MiniMax**: linear hybrid (M1) → full attention (M2) → hardware-aware sparse attention (MSA2), each move backed by ablations.
+- **MiniMax**: linear hybrid (M1) → full attention (M2) → block-sparse attention (MSA in M3, hardware-aware MSA2 in M4), each move backed by ablations.
 - **NVIDIA (Nemotron 3)** and **Ai2 (OLMo 3)**: release data and recipes, not only weights; NVIDIA ran 25T-token NVFP4 pretraining.
 - **Google (Gemma)** and **Meta (Muse Glimmer)**: mid-size models pretrained by distillation from larger in-house teachers.
 - **Closed labs**: safety-focused system and model cards; only Google states an architecture class (sparse MoE).
@@ -395,8 +395,8 @@ Three published blueprints match your size: **Qwen3-32B** (plain dense, safest),
 
 ## Read more
 
-- [DeepSeek-V3 Technical Report](https://arxiv.org/abs/2412.19437) — the anchor design (MLA, aux-loss-free MoE, MTP, FP8) and the only report with full GPU-hours.
-- [DeepSeek-R1](https://arxiv.org/abs/2501.12948) — RL for reasoning; the arXiv v2 matches the *Nature* version.
+- [DeepSeek-V3 Technical Report](https://arxiv.org/abs/2412.19437) — the anchor design (MLA, aux-loss-free MoE, MTP, FP8) and the clearest GPU-hour breakdown per training stage.
+- [DeepSeek-R1](https://arxiv.org/abs/2501.12948) — RL for reasoning; arXiv v2 (January 2026) carries the *Nature* journal reference.
 - [DeepSeek-V3.2](https://arxiv.org/abs/2512.02556) — DeepSeek Sparse Attention by continued training and the most detailed open agentic-RL recipe.
 - [DeepSeek-V4: Towards Highly Efficient Million-Token Context Intelligence](https://arxiv.org/abs/2606.19348) — the most detailed frontier report of 2026: CSA/HCA, mHC, Muon, OPD.
 - [Qwen3 Technical Report](https://arxiv.org/abs/2505.09388) — the dense and MoE family, hybrid thinking and the OPD-versus-RL cost table.

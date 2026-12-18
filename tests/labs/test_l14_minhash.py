@@ -23,7 +23,7 @@ def random_doc(rng: np.random.Generator, n_words: int = 200) -> list[str]:
 # ---------------------------------------------------------------- shingles / jaccard
 
 
-def test_shingles():
+def test_shingles() -> None:
     assert impl.shingles("The cat sat on", k=3) == {"the cat sat", "cat sat on"}
     assert impl.shingles("A  b\nC", k=5) == {"a b c"}
     assert impl.shingles("", k=3) == set()
@@ -31,7 +31,7 @@ def test_shingles():
     assert len(impl.shingles(" ".join(str(i) for i in range(10)), k=4)) == 7
 
 
-def test_jaccard():
+def test_jaccard() -> None:
     assert impl.jaccard({"x", "y"}, {"y", "z"}) == pytest.approx(1 / 3)
     assert impl.jaccard(set(), set()) == 1.0
     assert impl.jaccard({"x"}, set()) == 0.0
@@ -42,7 +42,7 @@ def test_jaccard():
 # ---------------------------------------------------------------- signatures
 
 
-def test_signature_matches_brute_force():
+def test_signature_matches_brute_force() -> None:
     a, b = impl.make_hash_params(16, seed=3)
     s = {f"shingle {i}" for i in range(40)}
     sig = impl.minhash_signature(s, a, b)
@@ -55,7 +55,7 @@ def test_signature_matches_brute_force():
     assert sig.tolist() == expected
 
 
-def test_signature_empty_and_order_invariance():
+def test_signature_empty_and_order_invariance() -> None:
     a, b = impl.make_hash_params(8, seed=0)
     assert impl.minhash_signature(set(), a, b).tolist() == [P] * 8
     s1 = impl.shingles("one two three four five six seven", k=2)
@@ -65,7 +65,7 @@ def test_signature_empty_and_order_invariance():
     )
 
 
-def test_estimate_jaccard_basic():
+def test_estimate_jaccard_basic() -> None:
     assert impl.estimate_jaccard(np.array([1, 2, 3, 4]), np.array([1, 0, 3, 0])) == 0.5
     assert isinstance(impl.estimate_jaccard(np.array([1]), np.array([1])), float)
 
@@ -74,7 +74,7 @@ def test_estimate_jaccard_basic():
     ("shared", "only_a", "only_b"),
     [(20, 40, 40), (50, 25, 25), (80, 10, 10), (100, 0, 300)],  # J = 0.2, 0.5, 0.8, 0.25
 )
-def test_estimate_is_unbiased_and_concentrated(shared: int, only_a: int, only_b: int):
+def test_estimate_is_unbiased_and_concentrated(shared: int, only_a: int, only_b: int) -> None:
     sa, sb = make_pair(shared, only_a, only_b)
     j = impl.jaccard(sa, sb)
     num_perm, trials = 128, 40
@@ -94,7 +94,7 @@ def test_estimate_is_unbiased_and_concentrated(shared: int, only_a: int, only_b:
 # ---------------------------------------------------------------- LSH
 
 
-def test_collision_probability_values():
+def test_collision_probability_values() -> None:
     f = impl.lsh_collision_probability
     assert f(0.0, 20, 5) == 0.0
     assert f(1.0, 20, 5) == pytest.approx(1.0)
@@ -105,14 +105,14 @@ def test_collision_probability_values():
     assert all(x < y for x, y in zip(grid, grid[1:], strict=False))
 
 
-def test_threshold():
+def test_threshold() -> None:
     assert impl.lsh_threshold(20, 5) == pytest.approx(0.05**0.2)
     t = impl.lsh_threshold(50, 8)
     # At the threshold the collision probability is 1 - (1 - 1/b)^b, close to 1 - 1/e.
     assert impl.lsh_collision_probability(t, 50, 8) == pytest.approx(1 - (1 - 1 / 50) ** 50)
 
 
-def test_candidate_pairs_small():
+def test_candidate_pairs_small() -> None:
     sigs = np.array([[1, 2, 3, 4], [1, 2, 9, 9], [7, 7, 3, 4]])
     assert impl.lsh_candidate_pairs(sigs, bands=2, rows=2) == {(0, 1), (0, 2)}
     # Equal values in different bands must not collide.
@@ -122,7 +122,7 @@ def test_candidate_pairs_small():
         impl.lsh_candidate_pairs(sigs, bands=3, rows=2)
 
 
-def test_candidate_pairs_matches_brute_force():
+def test_candidate_pairs_matches_brute_force() -> None:
     rng = np.random.default_rng(0)
     bands, rows = 6, 2
     sigs = rng.integers(0, 3, size=(30, bands * rows)).astype(np.int64)
@@ -141,7 +141,7 @@ def test_candidate_pairs_matches_brute_force():
 
 
 @pytest.mark.parametrize("shared", [30, 50, 70])  # J = 0.3, 0.5, 0.7 (union of 100)
-def test_s_curve_empirical(shared: int):
+def test_s_curve_empirical(shared: int) -> None:
     sa, sb = make_pair(shared, (100 - shared) // 2, (100 - shared) // 2, tag="c")
     j = impl.jaccard(sa, sb)
     bands, rows, trials = 10, 4, 400
@@ -157,7 +157,7 @@ def test_s_curve_empirical(shared: int):
 # ---------------------------------------------------------------- union-find / clustering
 
 
-def test_union_find():
+def test_union_find() -> None:
     uf = impl.UnionFind(6)
     assert uf.union(0, 1) is True
     assert uf.union(1, 0) is False
@@ -170,14 +170,14 @@ def test_union_find():
     assert uf.find(5) == 5
 
 
-def test_path_compression():
+def test_path_compression() -> None:
     uf = impl.UnionFind(5)
     uf.parent = [0, 0, 1, 2, 3]  # a chain 4 -> 3 -> 2 -> 1 -> 0
     assert uf.find(4) == 0
     assert uf.parent == [0, 0, 0, 0, 0]
 
 
-def test_cluster():
+def test_cluster() -> None:
     assert impl.cluster(5, {(0, 3), (3, 4)}) == [[0, 3, 4], [1], [2]]
     assert impl.cluster(3, set()) == [[0], [1], [2]]
     rng = np.random.default_rng(1)
@@ -207,7 +207,7 @@ def test_cluster():
 # ---------------------------------------------------------------- end to end
 
 
-def test_dedup_end_to_end():
+def test_dedup_end_to_end() -> None:
     rng = np.random.default_rng(42)
     originals = [random_doc(rng) for _ in range(8)]
     docs = [" ".join(d) for d in originals]
@@ -223,7 +223,7 @@ def test_dedup_end_to_end():
     assert impl.dedup([], k=5) == []
 
 
-def test_dedup_threshold_rejects_false_positives():
+def test_dedup_threshold_rejects_false_positives() -> None:
     rng = np.random.default_rng(7)
     base = random_doc(rng, 300)
     other = list(base)

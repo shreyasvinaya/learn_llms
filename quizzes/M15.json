@@ -89,7 +89,7 @@
           "why": "Cross-entropy does not use position ids at all. The loss is computed normally."
         }
       ],
-      "explanation": "RoPE applies rotation $R_i$ to the query at position $i$ and $R_j$ to the key at $j$; since $R_i^\\top R_j = R_{j-i}$, the score depends only on the offset. A constant shift of a whole document therefore cancels inside a correctly masked document (in FP32 the difference is about $10^{-6}$; in BF16 rounding gives small differences). Correct packing still restarts position ids, because (1) models with absolute position embeddings need it, (2) padding-free kernels use position-id resets to find document boundaries, and (3) it keeps packed logits equal to unpacked ones, the test in lab L09."
+      "explanation": "RoPE applies rotation $R_i$ to the query at position $i$ and $R_j$ to the key at $j$; since $R_i^\\top R_j = R_{j-i}$, the score depends only on the offset. A constant shift of a whole document therefore cancels inside a correctly masked document (only floating-point rounding of the larger angles differs: about $10^{-5}$ to $10^{-4}$ in the FP32 attention scores at a 1,700-token shift, more in BF16). Correct packing still restarts position ids, because (1) models with absolute position embeddings need it, (2) padding-free kernels use position-id resets to find document boundaries, and (3) it keeps packed logits equal to unpacked ones, the test in lab L09."
     },
     {
       "id": "M15-q04",

@@ -134,6 +134,8 @@ class ByteBPETokenizer:
     --------
     >>> tok = ByteBPETokenizer(special_tokens=["<|eot|>"])
     >>> tok.train("low lower lowest", vocab_size=260)
+    >>> tok.encode("<|eot|>", allowed_special=True)
+    [260]
     >>> tok.decode(tok.encode("lowest<|eot|>"))
     'lowest<|eot|>'
     """
@@ -221,7 +223,7 @@ class ByteBPETokenizer:
             "TODO: repeatedly merge the adjacent pair with the LOWEST merge id; stop when none"
         )
 
-    def encode(self, text: str, allowed_special: bool = True) -> list[int]:
+    def encode(self, text: str, allowed_special: bool = False) -> list[int]:
         """
         Turn text into token ids.
 
@@ -231,8 +233,10 @@ class ByteBPETokenizer:
             Input text.
         allowed_special : bool, optional
             If True, special-token strings in ``text`` become their single
-            reserved id. If False, they are encoded as ordinary text (safe for
-            untrusted user input).
+            reserved id. If False (the default), they are encoded as ordinary
+            text, so untrusted user input can never produce a control token.
+            Pass True only for text your own code built, such as a chat
+            template.
 
         Returns
         -------

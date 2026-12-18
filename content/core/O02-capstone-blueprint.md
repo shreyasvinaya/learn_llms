@@ -48,7 +48,7 @@ So why not always MoE? Three reasons:
 
 ### Recommendation
 
-For your **first** frontier-class model: **dense, ~32B, GQA, Qwen3/OLMo-style architecture** (RMSNorm pre-norm, SwiGLU, RoPE, QK-norm, no biases, untied embeddings). This is the most copied, best-supported configuration in 2025-2026; every open tool supports it; and OLMo 2 32B, OLMo 3 32B, Qwen3-32B and Marin 32B give you four public reference points to compare against.
+For your **first** frontier-class model: **dense, ~32B, GQA, Qwen3-style architecture** (RMSNorm pre-norm, SwiGLU, RoPE, QK-norm, no biases, untied embeddings; OLMo 2/3 differ mainly by putting the RMSNorm on each block's output instead of its input). This is the most copied, best-supported configuration in 2025-2026; every open tool supports it; and OLMo 2 32B, OLMo 3 32B, Qwen3-32B and Marin 32B give you four public reference points to compare against.
 
 Go MoE when (a) your compute is the binding constraint and you have someone who has debugged expert parallelism before, or (b) you are doing a second model and already own a working dense pipeline. The large open frontier (DeepSeek-V4, Kimi K3, Qwen3.5, GLM-5, Nemotron 3) is all MoE, so the second model should probably be MoE. At the ~30B size both choices are alive in 2026: dense Qwen3.6-27B, Gemma 4 31B, Muse Glimmer 30B and OLMo 3 32B next to MoE Qwen4-35B-A3B, Gemma 4 26B-A4B and Nemotron 3 Nano 30B-A3B.
 
@@ -59,7 +59,8 @@ config = dict(
     n_layers=64, d_model=5120, n_heads=64, n_kv_heads=8, head_dim=128,
     d_ff=25600,            # SwiGLU hidden size
     vocab_size=151_936,    # or train your own 128K-160K BPE (M05)
-    norm="rmsnorm", qk_norm=True, rope_theta=1_000_000,
+    norm="rmsnorm", qk_norm=True,
+    rope_theta=500_000,    # for 4K pretraining; raise it (ABF) or use YaRN when extending (M08, M10)
     tie_embeddings=False, seq_len=4096,  # extend to 32K-128K in mid-training
 )
 
@@ -79,7 +80,7 @@ The count comes out at about 32.8B, matching the published Qwen3-32B size. You w
 
 ### What to change from the 2025 baseline block
 
-The Qwen3/OLMo-style block above is the safe baseline. The 2026 dense ~30B models add two changes. Ablate each at 1B, then confirm at 7B:
+The Qwen3-style block above is the safe baseline. The 2026 dense ~30B models add two changes. Ablate each at 1B, then confirm at 7B:
 
 - **Gated attention**: a learned sigmoid gate on each head's attention output, $o' = o \odot \sigma(x W_g)$, where $x$ is the layer input and $W_g$ a learned matrix. It removes the "attention sink" and helps stability ([Qiu et al., 2025](https://arxiv.org/abs/2505.06708), a NeurIPS 2025 best paper). Qwen3.5 onwards and Muse Glimmer use it.
 - **Three cheap layers per full-attention layer**: OLMo 3 32B uses sliding-window attention (window 4,096) in 3 of every 4 layers; Muse Glimmer 30B uses a [local, local, local, global] pattern with a 2,048 window and RoPE only on the local layers; Qwen3.6-27B uses three Gated DeltaNet (linear-attention) layers per gated full-attention layer. At long context this cuts the KV cache and attention cost by about 4x. Test it at 32K-128K context and on agentic tasks, not only on short benchmarks: MiniMax reported that a sliding-window hybrid matched full attention on short benchmarks but lost on long-context and agentic evals, and used full attention in M2 ([MiniMax-M2 report](https://arxiv.org/abs/2605.26494)).
@@ -123,7 +124,7 @@ All numbers below are H100-hours at 40% MFU, computed with $6ND$.
 | Failures, restarts, re-runs (~10% of main run) | — | ~200K |
 | **Total** | | **~2.6M** |
 
-The RL line is the one that changed most since 2025. OLMo 3.1 Think 32B's RL extension alone used ~113K GPU-hours, and DeepSeek-V3.2 reported a post-training budget above 10% of its pretraining cost ([DeepSeek-V3.2 report](https://arxiv.org/abs/2512.02556)). Fit a reward-vs-compute curve on the 7B rehearsal before you commit the 32B RL budget (M17). Agentic RL also needs CPU capacity that is not in this table: a pool of containers that run code, tests and tools for the rollouts.
+The RL line is the one that changed most since 2025. OLMo 3.1 Think 32B's RL extension alone ran 21 more days on 224 GPUs (~113K GPU-hours), and DeepSeek-V3.2 reported a post-training budget above 10% of its pretraining cost ([DeepSeek-V3.2 report](https://arxiv.org/abs/2512.02556)). Fit a reward-vs-compute curve on the 7B rehearsal before you commit the 32B RL budget (M17). Agentic RL also needs CPU capacity that is not in this table: a pool of containers that run code, tests and tools for the rollouts.
 
 At an assumed $2 per H100-hour, **~$5.3M** of compute. At $3/hour, ~$7.9M. Add storage, networking, CPU sandboxes, people and evaluation APIs on top. The main run is ~77% of the total; this is why every decision that can be made at 1B should be made at 1B.
 
@@ -141,7 +142,7 @@ print(f"main run: {main/1e6:.2f}M GPU-h, {main/1024/24:.0f} days on 1,024 GPUs, 
 
 Mixed-precision AdamW costs about 16 bytes per parameter (2 BF16 weights + 2 BF16 grads + 4 FP32 master weights + 4 + 4 FP32 Adam moments). For 32B: $16 \times 32 \times 10^9 = 512$ GB of model state. Sharded with FSDP/ZeRO-3 over 64 GPUs that is 8 GB per GPU, leaving room for activations (with activation checkpointing) on 80 GB H100s. With 1,024 GPUs you would typically use FSDP (or ZeRO-1 + tensor parallel within a node) plus data parallel across nodes; M13 explains how to choose. With the Muon optimizer (below) the matrix weights keep one FP32 momentum buffer instead of two Adam moments, so model state falls to about 12 bytes per parameter.
 
-One full checkpoint with optimizer state is ~512 GB. Saving every 1-2 hours and keeping the last few, plus permanent checkpoints every ~250B tokens for analysis, puts checkpoint storage at tens of TB.
+One full checkpoint with optimizer state is ~400-500 GB (12 bytes/param of FP32 master weights and Adam moments is 384 GB, plus BF16 weights if you save them separately). Saving every 1-2 hours and keeping the last few, plus permanent checkpoints every ~250B tokens for analysis, puts checkpoint storage at tens of TB.
 
 ### Data storage
 
@@ -163,7 +164,7 @@ Interconnect: you need high-bandwidth GPU networking (InfiniBand or RoCE, or Goo
 
 ### Precision and optimizer: what to copy from 2026
 
-- **Precision.** On Hopper (H100/H200), train with BF16 weights and FP8 matmuls only if your stack has a tested FP8 recipe (DeepSeek-V3 did FP8 at 671B in 2024); otherwise BF16. On Blackwell, 4-bit NVFP4 pretraining is now proven in production: NVIDIA pretrained Nemotron 3 Super (25T tokens) and Ultra (about 20T) in NVFP4, keeping a list of sensitive layers in higher precision ([Nemotron 3 Ultra report](https://arxiv.org/abs/2606.15007)). Copy their exception list exactly and run the 7B rehearsal in the same format.
+- **Precision.** On Hopper (H100/H200), train with BF16 weights and FP8 matmuls only if your stack has a tested FP8 recipe (DeepSeek-V3 did FP8 at 671B in 2024); otherwise BF16. On Blackwell, 4-bit NVFP4 pretraining is now proven in production: NVIDIA pretrained Nemotron 3 Super (25T tokens; [Super report](https://arxiv.org/abs/2604.12374)) and Ultra (about 20T) in NVFP4, keeping a list of sensitive layers in higher precision ([Nemotron 3 Ultra report](https://arxiv.org/abs/2606.15007)). Copy their exception list exactly and run the 7B rehearsal in the same format.
 - **Optimizer.** Muon (orthogonalized momentum for the matrix weights) is the 2026 frontier default: DeepSeek-V4, Kimi K2/K3 and GLM-5 use it, with AdamW kept for embeddings, output head, norms and gates. Its gains are smaller than early claims: in a careful 2025 comparison against well-tuned AdamW, the speed-up fell from about 1.4x at 0.1B to about 1.1x at 1.2B ([Wen et al., 2025](https://arxiv.org/abs/2509.02046)). Marin's mid-run switch from AdamW to Muon diverged. For a first 32B, AdamW (as in OLMo 3) is the lower-risk default; adopt Muon only if it wins your 1B-7B ablations *from step 0*, and refit the learning rate and batch size for it.
 
 ### Worked example: expected failures
@@ -222,7 +223,7 @@ Learning rate and batch size do not transfer naively with standard parametrizati
 
 ## Open recipes to study closely
 
-Read these in roughly this order. For each, the "steal this" column is what you should copy.
+Read these in roughly this order. O03 surveys the same reports and what changed in 2025-2026; here, the "steal this" column is what you should copy.
 
 | Recipe | Why it matters for you | Steal this |
 |---|---|---|
@@ -236,7 +237,7 @@ Read these in roughly this order. For each, the "steal this" column is what you 
 | **Kimi K2** (Moonshot, 2025; 1T/32B active) | Muon optimizer at trillion scale | MuonClip (Muon + QK-clip) with zero loss spikes over 15.5T tokens; agentic data synthesis |
 | **DeepSeek-V4** (Apr 2026; 1.6T/49B and 284B/13B) | The most detailed frontier report of 2026 | Muon with AdamW kept for embeddings/head/norms; context grown to 1M inside pretraining; domain specialists (SFT + GRPO) merged by multi-teacher on-policy distillation with full-vocabulary reverse KL |
 | **Nemotron 3** (NVIDIA, Dec 2025 - Jun 2026; 30B-A3B to 550B-A55B) | Open data, recipes and RL environments at frontier scale | NVFP4 pretraining and its high-precision exception list; multi-environment RL in NeMo Gym; multi-teacher on-policy distillation |
-| **Muse Glimmer 30B** (Meta, Oct 2026; dense) | The closest published blueprint to your target | 52 layers, 3:1 local:global attention (2,048 window, RoPE on local layers only), gated attention; pretraining by logit distillation from a larger in-house teacher; SFT → on-policy distillation → multi-objective RL |
+| **Muse Glimmer 30B** (Meta, Aug 2026; dense) | The closest published blueprint to your target | 52 layers, 3:1 local:global attention (2,048 window, RoPE on local layers only), gated attention; pretraining by logit distillation from a larger in-house teacher; SFT → on-policy distillation → multi-objective RL |
 
 Notice the convergence: by late 2025 nearly every open 32B-class model used RMSNorm pre-norm, SwiGLU, RoPE, GQA, QK-norm, a staged data mix with heavier code/math late, an annealing mid-training phase, and SFT → preference → RLVR post-training. 2026 added three cheap attention layers per full one, gated attention, Muon at the largest labs, and post-training as "RL specialists, then on-policy distillation into one model". That convergence is your baseline. Spend your novelty budget on **data and RL environments**, where the differences between these models are largest.
 
@@ -324,14 +325,14 @@ Ai2 and Hugging Face ship 3B-32B models with teams of tens; a 4-6 person team ca
 
 ## How frontier labs do it
 
-- **Ai2 OLMo 2 32B (2025)**: ~6T pretraining tokens (1.5 epochs over a 3.9T mix) on 1,280 H100s at ~38% MFU; four Dolmino mid-training runs averaged into one model; Tülu 3 post-training with RLVR (GRPO). Ai2 reported it took about one third of the training cost of Qwen 2.5 32B for similar performance.
-- **Ai2 OLMo 3 32B (Nov 2025)**: pretraining on 512 then 1,024 H100s (5.5T tokens), mid-training as two parallel runs on 512 GPUs each, long-context extension on 1,024; about 56 days and ~$2.75M from first step to the Think 32B checkpoint, called the strongest fully open thinking model at release; OLMo 3.1 extended the RL run for 21 more days on 224 GPUs.
+- **Ai2 OLMo 2 32B (2025)**: ~6T pretraining tokens (1.5 epochs over a 3.9T mix) on 1,280 H100s at ~38% MFU; four Dolmino mid-training runs averaged into one model; Tülu 3 post-training with RLVR (GRPO). Ai2 reported it took about one third of the cost of training Qwen 2.5 32B (measured in training FLOPs) for similar performance.
+- **Ai2 OLMo 3 32B (Nov 2025)**: pretraining on 512 then 1,024 H100s (5.5T tokens), mid-training as two parallel runs on 512 GPUs each, long-context extension on 1,024; about 56 days and ~$2.75M from first step to the Think 32B checkpoint; OLMo 3.1 extended the RL run for 21 more days on 224 GPUs, and Ai2 calls OLMo 3.1 Think 32B the strongest fully open thinking model released to date.
 - **Stanford Marin 32B (2025)**: ~6.4T tokens in phases on TPUs; started Llama-3-style, switched to a Qwen3-style architecture with QK-norm at step 80K after spikes; cooldown redone after a GSM8K leak and a shuffle bug. With default harness prompts it beat OLMo 2 32B Base on 14 of 19 tasks (average 65.2 vs 63.2).
 - **SmolLM3 (2025)**: 11.2T tokens on 384 H100s for 24 days; full engineering blueprint and training configs released.
 - **DeepSeek-V3 (2024)**: 14.8T tokens, 2.788M H800-hours total for the final run; FP8 mixed precision; "no irrecoverable loss spikes or rollbacks" reported.
 - **Kimi K2 (2025)**: 15.5T tokens with MuonClip and no loss spikes; shows the optimizer itself is now a stability lever.
 - **DeepSeek-V4 (Apr 2026)**: Muon, 1M context grown inside pretraining, and more than ten domain teachers distilled on-policy into one student with three reasoning-effort modes; RL rollouts run in a sandbox platform with hundreds of thousands of concurrent instances.
-- **Meta Muse Glimmer 30B (Oct 2026)**: a dense 30B chosen over MoE under a memory budget; pretrained by distillation from a larger teacher's top-256 logits, then SFT, on-policy distillation and multi-objective RL; quantized to about 4 bits for on-device agents.
+- **Meta Muse Glimmer 30B (Aug 2026)**: a dense 30B chosen over MoE under a memory budget; pretrained by distillation from a larger teacher's top-256 logits, then SFT, on-policy distillation and multi-objective RL; quantized to about 4 bits for on-device agents.
 - **Llama 3 (2024)**: >90% effective training time on 16K H100s despite an unexpected interruption roughly every 3 hours; the reliability engineering is as important as the model.
 
 ## Common mistakes and misconceptions
@@ -354,7 +355,7 @@ uv run pytest tests/labs/test_l12_sizing.py                        # reference s
 LAB_TARGET=exercise uv run pytest tests/labs/test_l12_sizing.py    # your attempt
 ```
 
-Stretch: add a function for MoE active vs total parameters and compare a Qwen3-30B-A3B-shaped MoE with the dense 32B on FLOPs, memory and KV cache.
+Stretch: run `plan()` on the lab's `QWEN3_30B_A3B` MoE config and on `QWEN3_32B` with the same tokens and GPUs, and compare them on FLOPs (from active parameters), memory (from total parameters) and KV cache.
 
 ## Read more
 

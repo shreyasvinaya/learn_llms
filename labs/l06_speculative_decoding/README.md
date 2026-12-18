@@ -2,7 +2,7 @@
 
 ## Goal
 
-Implement speculative sampling (Leviathan et al., 2023; Chen et al., 2023). A small
+Implement speculative sampling (Leviathan et al., arXiv 2022, ICML 2023; Chen et al., 2023). A small
 *draft* model proposes `gamma` tokens. The big *target* model checks all of them in one
 forward pass. A rejection rule keeps some of them and fixes the first bad one. You will
 prove three facts with tests:
@@ -44,7 +44,7 @@ LAB_TARGET=exercise uv run pytest tests/labs/test_l06_speculative_decoding.py   
 
 ## Stretch goals
 
-- Plot measured tokens per step against `gamma` for three draft qualities (noise 0.5, 1.5, 3.0 in the test helper `noisy_copy`). Find the best `gamma` when a draft call costs 10% of a target call (Leviathan et al., Section 3.4).
+- Plot measured tokens per step against `gamma` for three draft qualities (noise 0.5, 1.5, 3.0 in the test helper `noisy_copy`). Find the best `gamma` when a draft call costs 10% of a target call (Leviathan et al., Section 3.5 and Theorem 3.8).
 - Use the L05 `TinyDecoder` as target and a 1-layer copy as draft (`lambda s: model(s[None])[0]`). Then add KV caches and roll back the target cache after a rejection.
 - Replace the draft model with n-gram prompt lookup (copy the continuation of the last matching n-gram from the prompt). Measure acceptance on a repetitive prompt.
 - Read about EAGLE-style draft heads and multi-token prediction (MTP) in M19, and explain why their drafts get higher acceptance than a separate small model.

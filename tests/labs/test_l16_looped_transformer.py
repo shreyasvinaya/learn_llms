@@ -4,21 +4,22 @@ impl = load_lab("l16_looped_transformer")
 
 import copy  # noqa: E402
 import math  # noqa: E402
+from typing import Any  # noqa: E402
 
 import pytest  # noqa: E402
 import torch  # noqa: E402
 import torch.nn.functional as F  # noqa: E402
 
 
-def tiny(**kw: object) -> object:
-    base = dict(vocab_size=13, d_model=16, n_heads=2, n_prelude=1, n_core=2, n_coda=1)
+def tiny(**kw: object) -> Any:
+    base: dict[str, object] = dict(
+        vocab_size=13, d_model=16, n_heads=2, n_prelude=1, n_core=2, n_coda=1
+    )
     base.update(kw)
     return impl.LoopConfig(**base)
 
 
-def reference_forward(
-    model: object, idx: torch.Tensor, r: int, detach_first: int = 0
-) -> torch.Tensor:
+def reference_forward(model: Any, idx: torch.Tensor, r: int, detach_first: int = 0) -> torch.Tensor:
     """Prelude -> zeros/random state -> r x adapter+core with injection -> coda -> head."""
     x = model.embed(idx) + model.pos(torch.arange(idx.size(1)))
     for b in model.prelude:

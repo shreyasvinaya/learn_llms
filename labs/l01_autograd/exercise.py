@@ -131,7 +131,8 @@ class Value:
         -----
         1. Get the nodes with :func:`topological_order`.
         2. Reset every node's ``.grad`` to 0 (so calling backward twice does
-           not double the gradients).
+           not double the gradients). PyTorch does not do this: there,
+           ``.grad`` accumulates across calls until you zero it.
         3. Seed ``self.grad = 1.0`` (d self / d self).
         4. Call ``node._backward()`` for nodes in REVERSE topological order.
         """

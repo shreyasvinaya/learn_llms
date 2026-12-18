@@ -69,7 +69,7 @@
    "prompt": "A 300-page public-domain book in your corpus contains one sentence that is also quoted in a reading-comprehension test item. What did GPT-3 learn to do in this case, and why?",
    "options": [
     {
-     "text": "Cut out the matching 13-gram plus about 200 characters on each side and keep the rest of the book, dropping it only if it splits into more than 10 pieces",
+     "text": "Cut out the matching 13-gram plus a 200-character window around it and keep the rest of the book, dropping it only if it splits into more than 10 pieces",
      "correct": true,
      "why": "Right. Dropping whole documents on one hit 'overly penalized long documents such as books'. Span removal removes the leak and keeps the useful text."
     },
@@ -377,7 +377,7 @@
     {
      "text": "Train and dev splits leak the format and answer distribution, and items can move between splits across benchmark versions",
      "correct": true,
-     "why": "Right. OLMo 3 removed all splits of each benchmark for this reason, dropping over 60,000 DROP training examples from Flan-like sources."
+     "why": "Right. OLMo 3 also removed all splits of each benchmark (partly because some of its development evals score on train splits), dropping over 60,000 DROP training examples from sources such as Flan."
     },
     {
      "text": "Because the test split is too small to build an index",

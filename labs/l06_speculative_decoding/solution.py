@@ -229,7 +229,7 @@ def rejection_sample(
     ``min(1, p_i(x_i) / q_i(x_i))``. At the first rejection, sample a replacement from
     ``norm(max(0, p_i - q_i))`` and stop. If all ``gamma`` drafts are accepted, sample a
     bonus token from ``p_gamma``. Each output token is then distributed exactly as the
-    target would sample it (Leviathan et al., 2023, Theorem 3.5 / Appendix A.1).
+    target would sample it (Leviathan et al., 2023, Appendix A.1).
 
     Parameters
     ----------
@@ -369,7 +369,7 @@ def expected_acceptance_rate(p: Tensor, q: Tensor) -> Tensor:
     """Probability that a draft token is accepted: ``alpha = sum_x min(p(x), q(x))``.
 
     Equals ``1 - TV(p, q)``, one minus the total variation distance (Leviathan et al.,
-    2023, Definition 3.1 and Corollary 3.6).
+    2023, Lemma 3.3, Theorem 3.5 and Corollary 3.6).
 
     Parameters
     ----------

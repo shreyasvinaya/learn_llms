@@ -271,7 +271,7 @@
           "why": "You used $8N$, which is what the hardware does with full activation recomputation. Compute budgets and MFU are quoted with $6N$."
         }
       ],
-      "explanation": "$D = 20 \\times 32\\text{B} = 640\\text{B}$ tokens. $C = 6 \\cdot 32 \\times 10^9 \\cdot 640 \\times 10^9 = 1.23 \\times 10^{23}$ FLOPs. For scale, Qwen3-32B's ~36T tokens are about 57x more."
+      "explanation": "$D = 20 \\times 32\\text{B} = 640\\text{B}$ tokens. $C = 6 \\cdot 32 \\times 10^9 \\cdot 640 \\times 10^9 = 1.23 \\times 10^{23}$ FLOPs. For scale, Qwen3-32B's ~36T tokens are about 56x more."
     },
     {
       "id": "M07-q11",
@@ -420,7 +420,7 @@
           "why": "Embeddings are usually bf16 or fp32 in training. The reason is the gather operation, not the data type."
         }
       ],
-      "explanation": "Each weight used in a matmul costs 1 multiply + 1 add per token. The input embedding only selects one row per token, so Kaplan et al. count non-embedding parameters. The output head ($d \\to V$) is a matmul and is included."
+      "explanation": "Each weight used in a matmul costs 1 multiply + 1 add per token. The input embedding only selects one row per token, so it costs almost no FLOPs. The output head ($d \\to V$) is a real matmul and its $2Vd$ FLOPs per token should be counted (Kaplan et al. list it in Table 1 but leave it out of their non-embedding total)."
     },
     {
       "id": "M07-q16",

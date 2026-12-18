@@ -35,7 +35,7 @@ Preference optimization trains on comparisons of model outputs: for prompt $x$, 
 
 ### Helpful, harmless, and style
 
-Anthropic's HH work (Bai et al. 2022) framed the goals as **helpful** (do what the user wants, well), **honest** and **harmless** (refuse dangerous requests, avoid toxic output). These goals conflict: the most "harmless" model refuses everything. Llama 2 trained two separate reward models, one for helpfulness and one for safety, for this reason.
+Anthropic's alignment work (Askell et al. 2021; the HH paper, Bai et al. 2022) framed the goals as **helpful** (do what the user wants, well), **honest** and **harmless** (refuse dangerous requests, avoid toxic output). These goals conflict: the most "harmless" model refuses everything. Llama 2 trained two separate reward models, one for helpfulness and one for safety, for this reason.
 
 In practice preference tuning also shapes **style**: length, formatting, tone, Markdown use, how much the model hedges. Style is easy for raters and judges to notice, which makes it the first thing preference tuning learns and the first thing it over-learns (see reward hacking below). On chat leaderboards such as Chatbot Arena, a large part of what separates models of similar capability is style, which is why Arena added style control.
 
@@ -95,7 +95,7 @@ class RewardModel(torch.nn.Module):
         return self.v_head(h[torch.arange(h.size(0)), last]).squeeze(-1)
 ```
 
-Use `F.logsigmoid` rather than `torch.log(torch.sigmoid(x))`: for a reward difference of $-40$ the sigmoid underflows to 0 in BF16 and the log becomes $-\infty$.
+Use `F.logsigmoid` rather than `torch.log(torch.sigmoid(x))`: for a reward difference of $-20$ the sigmoid already underflows to 0 in FP16, and past about $-89$ it underflows in BF16 and FP32 too, so the log becomes $-\infty$.
 
 ### Worked example: reward margins and accuracy
 
@@ -266,7 +266,7 @@ $\beta$ is the same KL coefficient as in RLHF. In DPO it appears as the scale of
 - **Small $\beta$** (0.01-0.05): weak KL constraint. To reach a given margin $h$, the log-ratios must move further, so the policy drifts further from the reference. More change, more risk of degeneration.
 - **Large $\beta$** (0.5-1): a small change in log-ratios already gives a large $h$ and saturates the sigmoid; the loss goes to zero early and the policy stays close to the reference.
 
-The DPO paper used $\beta = 0.1$ for dialogue (with learning rate $10^{-6}$, batch 64) and $\beta = 0.5$ for TL;DR summarization; Llama 3 uses $\beta = 0.1$ with learning rate $10^{-5}$. Values depend on how the log-prob is aggregated: Tülu 3 uses *length-normalized* DPO (average token log-prob instead of the sum), where the log-ratios are per-token and much smaller, so it uses $\beta = 5$ with learning rate $5 \times 10^{-7}$ (8B). DPO learning rates are typically 10× or more below SFT learning rates.
+The DPO paper used $\beta = 0.1$ for dialogue (with learning rate $10^{-6}$, batch 64) and $\beta = 0.5$ for TL;DR summarization; Llama 3 uses $\beta = 0.1$ with learning rate $10^{-5}$. Values depend on how the log-prob is aggregated: Tülu 3 uses *length-normalized* DPO (average token log-prob instead of the sum), where the log-ratios are per-token and much smaller, so it uses $\beta = 5$ with learning rate $5 \times 10^{-7}$ (8B). DPO learning rates are usually well below SFT ones (Tülu 3 8B: $5 \times 10^{-6}$ for SFT, $5 \times 10^{-7}$ for DPO), though Llama 3 used $10^{-5}$ for both.
 
 Monitor during training: the loss (starts at $\ln 2 = 0.693$ because $\pi_\theta = \pi_{\text{ref}}$ gives $h = 0$), **reward accuracy** (fraction of pairs with $\hat{r}_w > \hat{r}_l$), the **margin** $\hat{r}_w - \hat{r}_l$, and both log-probs separately, to catch likelihood displacement.
 
@@ -353,11 +353,11 @@ Evidence: Xu et al. (2024) found well-tuned PPO beat DPO on every testbed they t
 
 The practical middle ground is **iterative DPO**: alternate between sampling from the current policy, labeling pairs (best and worst of $K$ samples by a reward model or judge), and a DPO round on the new pairs. Each round is offline inside, but the data stays on-policy across rounds.
 
-- **Llama 2 / Llama 3.** Llama 2 ran five RLHF rounds (rejection sampling plus PPO) on over 1.4M Meta comparisons; Llama 3 ran six rounds of reward modeling, rejection-sampling SFT and DPO, collecting new annotations on the latest model each round.
+- **Llama 2 / Llama 3.** Llama 2 trained five RLHF versions (rejection-sampling fine-tuning only up to V4, then PPO on top of it) on over 1.4M Meta comparisons; Llama 3 ran six rounds of reward modeling, rejection-sampling SFT and DPO, collecting new annotations on the latest model each round.
 - **Self-Rewarding LMs** (Yuan et al. 2024) let the model judge its own samples in each round.
-- **Tülu 3** builds on-policy pairs by sampling from its own SFT model and other models, rated by GPT-4o (272,898 pairs in the 8B mix).
+- **Tülu 3** builds on-policy pairs by sampling from its own SFT model and other models, rated by GPT-4o (272,898 pairs in the released 8B preference mixture).
 - **Iterative RPO** (Pang et al. 2024) applies iterative DPO with an NLL term to math chain-of-thought, using answer correctness as the label.
-- **Delta learning** (OLMo 3, 2025) inverts the usual intuition: chosen from a strong model (Qwen3-32B), rejected from a much weaker one (Qwen3-0.6B). Neither response is the policy's own, but the *contrast* is clear and capability-relevant, and it gave gains where more SFT on the chosen responses "outright hurts". OLMo 3 also found DPO-then-RLVR beat SFT-then-RLVR.
+- **Delta learning** (Geng et al. 2025, used in OLMo 3, Nov 2025) inverts the usual intuition: chosen from a strong model (Qwen3-32B), rejected from a much weaker one (Qwen3-0.6B). Neither response is the policy's own, but the *contrast* is clear and capability-relevant, and it gave gains where more SFT on the chosen responses "outright hurts". OLMo 3 also found DPO-then-RLVR beat SFT-then-RLVR.
 
 Once data is fully online and labeled by a scorer, you are doing RL.
 
@@ -402,8 +402,8 @@ for best-of-$n$ sampling and RL respectively ($\alpha, \beta$ here are fitted co
 Over-optimizing for helpfulness and correctness quietly trades away behavior no reward measured. Sandoval (arXiv 2612.00274, Nov 2026) traced Tülu 3 8B through its stages. Harmful-prompt refusal: 91.5% after SFT, 74.7% after DPO, 68.1% after RLVR. Harmful answers rose from 5.0% to 15.6%.
 
 - Refusal lost: $91.5 - 68.1 = 23.4$ points, of which DPO caused $91.5 - 74.7 = 16.8$ (72%) and RLVR $74.7 - 68.1 = 6.6$ (28%).
-- One steering vector along the SFT model's refusal direction recovered 91.6% of the lost refusal ($pprox 21.4$ points) but added 11.8 points of over-refusal on benign prompts.
-- Fine-tuning on just ten refusal examples recovered 38.4% ($pprox 9.0$ points) at a cost of only 0.9 points of over-refusal.
+- One steering vector along the SFT model's refusal direction recovered 91.6% of the lost refusal ($\approx 21.4$ points) but added 11.8 points of over-refusal on benign prompts.
+- Fine-tuning on just ten refusal examples recovered 38.4% ($\approx 9.0$ points) at a cost of only 0.9 points of over-refusal.
 
 The rule: **re-run refusal and over-refusal evals after every post-training stage**, not only after SFT; safety is not "done" once the SFT data contains refusals.
 
@@ -426,11 +426,11 @@ Defense is mostly process: hold out a different judge from the one you train on,
 Classic and offline-preference recipes (2022-2025):
 
 - **InstructGPT (OpenAI, 2022).** SFT → 6B RM trained on rankings of 4-9 responses → PPO with $\beta = 0.02$ for 256k episodes, plus a pretraining-mix term. Labelers preferred the 1.3B InstructGPT model's outputs over 175B GPT-3's.
-- **Llama 2 (Meta, 2023).** Over 1.4M Meta comparisons; separate helpfulness and safety RMs with a margin loss; five rounds of rejection sampling + PPO with $\beta = 0.01$ (7B, 13B) and $0.005$ (34B, 70B).
+- **Llama 2 (Meta, 2023).** Over 1.4M Meta comparisons; separate helpfulness and safety RMs with a margin loss; five RLHF versions (rejection sampling, then PPO on top in the last one) with $\beta = 0.01$ (7B, 13B) and $0.005$ (34B, 70B).
 - **Llama 3 (Meta, 2024).** Six rounds of RM → rejection-sampling SFT → DPO; DPO with learning rate $10^{-5}$, $\beta = 0.1$, header and termination tokens masked in the loss, an NLL term (0.2) on chosen responses, model averaging at each stage.
 - **Llama 4 (Meta, 2025).** "Lightweight SFT" → online RL → "lightweight DPO to handle corner cases", because heavy SFT and DPO "can over-constrain the model, restricting exploration during the online RL stage".
 - **Tülu 3 (AI2, 2024).** On-policy pairs judged by GPT-4o, length-normalized DPO with $\beta = 5$, then RLVR (M17).
-- **OLMo 3 (AI2, Dec 2025).** SFT → delta-learning DPO (Qwen3-32B chosen vs Qwen3-0.6B rejected) → RLVR; DPO was the better start for RL.
+- **OLMo 3 (AI2, Nov 2025).** SFT → delta-learning DPO (Qwen3-32B chosen vs Qwen3-0.6B rejected) → RLVR; DPO was the better start for RL.
 - **SmolLM3 (Hugging Face, 2025).** APO on Tülu 3 pairs plus synthetic reasoning pairs (Qwen3-32B chosen, Qwen3-0.6B rejected), then merging to recover long context.
 
 Preferences inside RL (2025-2026):

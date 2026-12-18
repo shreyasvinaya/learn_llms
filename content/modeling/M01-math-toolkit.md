@@ -14,7 +14,7 @@
 ## Watch first
 
 - [Stanford CS336 Language Modeling from Scratch | Spring 2025 | Lec. 2: Pytorch, Resource Accounting](https://www.youtube.com/watch?v=msHyYioAyNE) — Percy Liang, Stanford Online, ~79 min. Watch the tensor, einops and float-format parts (fp32/fp16/bf16/fp8) and the FLOP counting for matmuls.
-- [The spelled-out intro to language modeling: building makemore](https://www.youtube.com/watch?v=PaCmpygFfXo) — Andrej Karpathy, ~117 min. Watch for broadcasting rules in practice, the negative log-likelihood loss and sampling from a categorical distribution with `torch.multinomial`.
+- [The spelled-out intro to language modeling: building makemore](https://www.youtube.com/watch?v=PaCmpygFfXo) — Andrej Karpathy, ~118 min. Watch for broadcasting rules in practice, the negative log-likelihood loss and sampling from a categorical distribution with `torch.multinomial`.
 - [Matrix multiplication as composition | Chapter 4, Essence of linear algebra](https://www.youtube.com/watch?v=XkY2DOUCWMU) — 3Blue1Brown, ~10 min. The geometric picture of what a weight matrix does to a vector.
 - [Cross-entropy: Compression ratios as loss functions | Compression is Intelligence, part 2](https://www.youtube.com/watch?v=GlYgs6v2YfU) — 3Blue1Brown, ~34 min. Why the LLM loss is cross-entropy, and the link between loss in bits and compression.
 - [Intuitively Understanding the KL Divergence](https://www.youtube.com/watch?v=SxGYPqCgJWM) — Adian Liusie, ~5 min. A short picture of KL as an expected log-ratio and why it is not symmetric.
@@ -206,7 +206,7 @@ We almost always need $\log p_i$, not $p_i$:
 
 $$\log p_i = z_i - \log \sum_j e^{z_j} = z_i - \mathrm{LSE}(z) .$$
 
-$\mathrm{LSE}$ is the logsumexp function. Computing it naively overflows: in fp32, $e^{x}$ is infinite once $x > 88.7$ (because the fp32 max is $3.4 \times 10^{38}$ and $\ln(3.4 \times 10^{38}) \approx 88.7$); in fp16 already at $x > 11.09$. Logits of 30-100 are normal in LLMs. The fix is the max-subtraction identity. With $m = \max_j z_j$:
+$\mathrm{LSE}$ is the logsumexp function. Computing it naively overflows: in fp32, $e^{x}$ is infinite once $x > 88.7$ (because the fp32 max is $3.4 \times 10^{38}$ and $\ln(3.4 \times 10^{38}) \approx 88.7$); in fp16 already at $x > 11.09$. LLM logits in the tens are common, and they drift higher when training is unstable. The fix is the max-subtraction identity. With $m = \max_j z_j$:
 
 $$\mathrm{LSE}(z) = m + \log \sum_j e^{z_j - m} .$$
 
@@ -221,7 +221,7 @@ def log_softmax(z: torch.Tensor) -> torch.Tensor:
 
 z = torch.tensor([1000.0, 999.0, 0.0])
 print(torch.log(torch.softmax(z, -1)))   # tensor([-0.3133, -1.3133, -inf]): log(0) for the small one
-print(log_softmax(z))                    # tensor([-0.3133, -1.3133, -1000.3133]): finite
+print(log_softmax(z))                    # tensor([-3.1323e-01, -1.3132e+00, -1.0003e+03]): finite
 print(torch.log(torch.exp(z).sum()))     # tensor(inf): the naive LSE overflows
 ```
 
@@ -331,7 +331,7 @@ Why bf16 won for training. fp16 has more precision than bf16 (10 vs 7 mantissa b
 
 Where bf16's precision is not enough: accumulating many small numbers. Matmul hardware accumulates bf16 products in fp32 internally. Weights are updated in fp32 "master weights" because updates are tiny relative to the weights (worked example below). Reductions such as the loss sum, softmax normalizer and norm statistics are done in fp32.
 
-One place where precision beats range: RL fine-tuning. There the trainer must recompute the log-probabilities that the inference engine (vLLM, SGLang) computed when it sampled. Different kernels round differently, and with only 7 mantissa bits the two bf16 results can disagree by enough to bias the policy gradient. Qi et al. ("Defeating the Training-Inference Mismatch via FP16", Oct 2025) switched RL fine-tuning back to fp16 and reported that this "virtually eliminates" the mismatch and stabilizes training. It works because a pretrained model's values already sit in a safe range; the range problem that killed fp16 is mostly a from-scratch pretraining problem. The rule to keep: pick the format by asking whether your failure mode is range (pretraining) or rounding (comparing two computations of the same number).
+One place where precision beats range: RL fine-tuning. There the trainer must recompute the log-probabilities that the inference engine (vLLM, SGLang) computed when it sampled. Different kernels round differently, and with only 7 mantissa bits the two bf16 results can disagree by enough to bias the policy gradient. Qi et al. ("Defeating the Training-Inference Mismatch via FP16", Oct 2025) switched RL fine-tuning back to fp16 and reported that this "effectively eliminates" the mismatch and stabilizes training. It works because a pretrained model's values already sit in a safe range; the range problem that killed fp16 is mostly a from-scratch pretraining problem. The rule to keep: pick the format by asking whether your failure mode is range (pretraining) or rounding (comparing two computations of the same number).
 
 ### fp8: E4M3 and E5M2
 
@@ -349,7 +349,7 @@ The trend since 2024 is "small blocks, each with its own scale". Per-tensor fp8 
 - DeepSeek-V3 (Dec 2024) used E4M3 for all fp8 tensors, with one scale per $1 \times 128$ tile of activations and per $128 \times 128$ block of weights, and promoted partial sums to fp32 every 128 elements of the inner dimension.
 - The OCP Microscaling (MX) formats (Rouhani et al., 2023) define blocks of 32 elements sharing one 8-bit power-of-two scale (E8M0: 8 exponent bits, no sign, no mantissa), with elements in fp8 (MXFP8), fp6 or fp4 (MXFP4). Blackwell GPUs support these in hardware. A power-of-two scale is cheap: multiplying by it only shifts the exponent, so it adds no rounding error.
 - NVFP4 (NVIDIA) uses blocks of 16 fp4 values with an E4M3 scale, plus one fp32 scale per tensor. The E4M3 block scale is finer and more precise than MXFP4's power-of-two, at $4 + 8/16 = 4.5$ bits per value.
-- DeepSeek-V3.1 (Aug 2025) switched its fp8 scales to the power-of-two "UE8M0" format, so its fp8 checkpoints line up with the MX formats of the next hardware generation.
+- DeepSeek-V3.1 (Aug 2025) switched its fp8 scales to the power-of-two "UE8M0" format, so its fp8 checkpoints line up with the MX microscaling formats.
 
 An fp4 E2M1 element can only represent the magnitudes $\{0, 0.5, 1, 1.5, 2, 3, 4, 6\}$; the block scale does all the work of placing those 8 levels where the data is. Effective storage for MXFP4 is $4 + 8/32 = 4.25$ bits per value.
 
@@ -357,7 +357,7 @@ Scales can also be nested. DeepSeek-V4 (Apr 2026) stores routed-expert weights a
 
 ### Quantization-aware training
 
-There are two ways to get a 4-bit model. Post-training quantization (PTQ) rounds a finished bf16 model to fp4; the model never saw the rounding and can lose quality. Quantization-aware training (QAT) runs the forward pass with weights rounded to the target format during training (here, during post-training), while the optimizer still updates a high-precision copy. The gradient passes through the rounding as if it were the identity (the "straight-through estimator"), so the weights learn to sit where rounding hurts little. By 2026 QAT of expert weights is the norm for large reasoning MoEs: DeepSeek-V4 (MXFP4 experts), Kimi K3 (Jul 2026: MXFP4 weights and MXFP8 activations from SFT onward), and Kimi K2 Thinking and GLM-5 (INT4). A bonus for RL: if rollouts and training use the same quantized weights, one source of the train-inference mismatch above disappears (Kimi K3 states this explicitly).
+There are two ways to get a 4-bit model. Post-training quantization (PTQ) rounds a finished bf16 model to fp4; the model never saw the rounding and can lose quality. Quantization-aware training (QAT) runs the forward pass with weights rounded to the target format during training (here, during post-training), while the optimizer still updates a high-precision copy. The gradient passes through the rounding as if it were the identity (the "straight-through estimator"), so the weights learn to sit where rounding hurts little. By 2026 low-bit QAT, mostly of the expert weights, is common for large reasoning MoEs: DeepSeek-V4 (MXFP4 experts), Kimi K3 (Jul 2026: MXFP4 expert weights and MXFP8 activations from SFT onward), and Kimi K2 Thinking and GLM-5 (INT4). A bonus for RL: if rollouts and training use the same quantized weights, one source of the train-inference mismatch above disappears (Kimi K3 states this explicitly).
 
 ### Worked example: memory and precision for a 32B model
 
@@ -366,7 +366,7 @@ Weights only, for the 32.8B-parameter Qwen3-32B:
 | Format | Bytes/param | Weight memory |
 |---|---|---|
 | fp32 | 4 | 131 GB (122 GiB) |
-| bf16 | 2 | 65.5 GB (61.0 GiB) |
+| bf16 | 2 | 65.6 GB (61.1 GiB) |
 | fp8 | 1 | 32.8 GB (30.5 GiB) |
 | MXFP4 | 0.53 | 17.4 GB (16.2 GiB) |
 
@@ -385,13 +385,13 @@ print(torch.tensor(70000.).half())        # tensor(inf, dtype=torch.float16): ov
 
 ## How frontier labs do it
 
-- bf16 is the default compute format for dense pretraining (for example Llama 3 and OLMo 2, both 2024), with fp32 master weights, accumulation and reductions as standard mixed-precision practice; released checkpoints such as Qwen3-32B ship `torch_dtype: bfloat16`.
+- bf16 is the default compute format for dense pretraining (for example Llama 3, 2024, whose paper reports its utilization as BF16 MFU), with fp32 master weights, accumulation and reductions as standard mixed-precision practice; released checkpoints such as Qwen3-32B ship `torch_dtype: bfloat16`.
 - DeepSeek-V3 (arXiv 2412.19437, Dec 2024) was the first widely documented fp8 pretraining of a frontier-scale model: E4M3 on all fp8 tensors (not E5M2 for gradients, as earlier hybrid recipes did), fine-grained $1 \times 128$ / $128 \times 128$ scaling, fp32 accumulation promotion every 128 elements. It kept the embedding, output head, MoE gating, normalization and attention operators in bf16/fp32, stored AdamW moments in bf16, and reported a relative loss error vs a bf16 baseline that stayed below 0.25%.
 - Meta reported pretraining Llama 4 Behemoth in FP8 on 32K GPUs at 390 TFLOPs/GPU (Llama 4 announcement, April 2025).
 - gpt-oss (OpenAI, Aug 2025) shipped its MoE weights, over 90% of all parameters, quantized to MXFP4 at 4.25 bits per parameter, which is what lets gpt-oss-120b (116.8B total parameters) fit on one 80 GB GPU.
 - DeepSeek-V3.1 (Aug 2025) trained with power-of-two UE8M0 scales for fp8 weights and activations, for compatibility with microscaling formats ([model card](https://huggingface.co/deepseek-ai/DeepSeek-V3.1)).
-- NVIDIA reported pretraining a 12B hybrid Mamba-Transformer on 10T tokens in NVFP4 (arXiv 2509.25149, Sep 2025), using random Hadamard transforms, 2D weight quantization, stochastic rounding and keeping some layers in higher precision. It then became production practice: Nemotron 3 Super (120B total / 12B active, Apr 2026, [arXiv 2604.12374](https://arxiv.org/abs/2604.12374)) was pretrained on 25T tokens in NVFP4, with BF16 kept for the final 15% of layers, the attention (QKV and output) projections, the MTP layers and the latent MoE projections, and MXFP8 for the Mamba output projection. That exception list is the practical lesson: 4-bit everywhere except the few layers whose errors compound.
-- DeepSeek-V4 (Apr 2026, [arXiv 2606.19348](https://arxiv.org/abs/2606.19348)) applies fp4 (MXFP4) QAT to routed-expert weights and its sparse-attention indexer, nested inside fp8 blocks, and stores its KV cache in fp8 except the RoPE dimensions (bf16). Kimi K3 (Jul 2026, [arXiv 2607.24653](https://arxiv.org/abs/2607.24653)) does QAT with MXFP4 weights and MXFP8 activations through SFT and RL, using the same scheme for rollouts so training and inference agree.
+- NVIDIA reported pretraining a 12B hybrid Mamba-Transformer on 10T tokens in NVFP4 (arXiv 2509.25149, Sep 2025), using random Hadamard transforms, 2D weight quantization, stochastic rounding and keeping some layers in higher precision. It then became production practice: Nemotron 3 Super (120B total / 12B active, Mar 2026; report Apr 2026, [arXiv 2604.12374](https://arxiv.org/abs/2604.12374)) was pretrained on 25T tokens in NVFP4, with BF16 kept for the final 15% of the network, the attention (QKV and output) projections, the MTP layers, the latent MoE projections and the embeddings, and MXFP8 for the Mamba output projection. That exception list is the practical lesson: 4-bit everywhere except the few layers whose errors compound.
+- DeepSeek-V4 (Apr 2026, [arXiv 2606.19348](https://arxiv.org/abs/2606.19348)) applies fp4 (MXFP4) QAT to routed-expert weights and its sparse-attention indexer, nested inside fp8 blocks, and stores its KV cache in fp8 except the RoPE dimensions (bf16). Kimi K3 (Jul 2026, [arXiv 2607.24653](https://arxiv.org/abs/2607.24653)) does QAT with MXFP4 expert weights and MXFP8 activations through SFT and RL, using the same scheme for rollouts so training and inference agree.
 - For RL fine-tuning, the precision-vs-range trade has been re-examined: fp16 instead of bf16 removes most of the train-inference log-probability mismatch ([arXiv 2510.26788](https://arxiv.org/abs/2510.26788), Oct 2025). See M17.
 - Softmax/loss numerics: all major stacks compute cross-entropy with fused, chunked log-softmax in fp32 and use online (running-max) softmax in attention kernels; OLMo 2 (arXiv 2501.00656) adds z-loss on $\log Z$ for stability.
 

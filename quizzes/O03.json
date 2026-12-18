@@ -222,7 +222,7 @@
         {
           "text": "V4 replaced RL with offline DPO on human preference pairs",
           "correct": false,
-          "why": "None of the large 2026 open reports uses offline DPO as a main stage. V4 handles preferences with a generative reward model inside RL."
+          "why": "The V4 report does not use offline DPO. It handles preferences with a generative reward model (the actor itself, judging with rubrics) inside RL."
         },
         {
           "text": "V4 trains domain specialists (SFT then GRPO) and distills more than ten of them into one student by on-policy distillation with a full-vocabulary reverse KL",
@@ -273,7 +273,7 @@
         {
           "text": "Thinking always on, with no way to turn it off",
           "correct": false,
-          "why": "Every major 2026 model exposes a control (non-think mode, `reasoning_effort`, or `enable_thinking`), because users need cheap answers for easy queries."
+          "why": "The 2026 models in this lesson all expose a control (non-think mode, `reasoning_effort`, or effort levels), because users need cheap answers for easy queries."
         },
         {
           "text": "Thinking moved out of the model into a separate verifier model",
@@ -358,7 +358,7 @@
         {
           "text": "Full attention is cheaper than linear attention at long context",
           "correct": false,
-          "why": "It is the opposite: full attention costs $O(L^2)$ compute and a KV cache that grows with $L$. MiniMax accepted that cost for quality, and later moved to sparse attention (MSA2) to reduce it."
+          "why": "It is the opposite: full attention costs $O(L^2)$ compute and a KV cache that grows with $L$. MiniMax accepted that cost for quality, and later moved to sparse attention (MSA in M3, MSA2 in M4) to reduce it."
         },
         {
           "text": "Linear attention cannot be trained with MoE layers",
@@ -371,7 +371,7 @@
           "why": "M2 used 29.2T tokens, a typical 2026 count. The decision came from evaluation results, not token efficiency."
         }
       ],
-      "explanation": "Short-context benchmarks hide long-context and agentic losses. MiniMax's later answer (MSA2) was sparse attention designed for GPU arithmetic intensity, not a return to linear attention.",
+      "explanation": "Short-context benchmarks hide long-context and agentic losses. MiniMax's later answer was block-sparse attention (MSA in M3, then MSA2 in M4, designed for GPU arithmetic intensity), not a return to linear attention.",
       "ref": "MiniMax: M1, M2 and the return to full attention"
     },
     {
@@ -398,7 +398,7 @@
         {
           "text": "General categories of training data and the knowledge cutoff",
           "correct": true,
-          "why": "Correct. Cards list data categories (public web, licensed, opted-in user data, synthetic data) and processing steps, plus a cutoff date, but no token counts or mixes."
+          "why": "Correct. Cards list data categories (public web, public and private datasets, opted-in user data, synthetic data) and processing steps, plus a cutoff date, but no token counts or mixes."
         },
         {
           "text": "The RL algorithm and its hyperparameters",
@@ -413,7 +413,7 @@
       "id": "O03-q15",
       "type": "mcq",
       "difficulty": 1,
-      "prompt": "Why is Meta's Muse Glimmer 30B (October 2026) singled out as the closest published blueprint for this guide's target?",
+      "prompt": "Why is Meta's Muse Glimmer 30B (August 2026) singled out as the closest published blueprint for this guide's target?",
       "options": [
         {
           "text": "It is a 1T-parameter MoE that can be pruned to 30B",

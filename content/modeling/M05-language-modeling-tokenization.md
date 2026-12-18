@@ -186,7 +186,7 @@ Properties to remember:
 
 ### Byte-level BPE
 
-Running BPE on Unicode characters has a problem: there are about 150,000 assigned code points, so either the base vocabulary is huge or rare characters become `<UNK>`. GPT-2 (2019) instead ran BPE on **UTF-8 bytes**: the base vocabulary is exactly 256 byte values, every string is representable, and there is no unknown token. Merges then build up multi-byte characters, then common words. GPT-2 had 50,257 tokens: 256 bytes, 50,000 merges and one end-of-text token.
+Running BPE on Unicode characters has a problem: there are about 160,000 characters (159,801 graphic and format characters in Unicode 17.0), so either the base vocabulary is huge or rare characters become `<UNK>`. GPT-2 (2019) instead ran BPE on **UTF-8 bytes**: the base vocabulary is exactly 256 byte values, every string is representable, and there is no unknown token. Merges then build up multi-byte characters, then common words. GPT-2 had 50,257 tokens: 256 bytes, 50,000 merges and one end-of-text token.
 
 Here is a minimal byte-level BPE trainer and encoder (you build the full version in lab L02):
 
@@ -261,7 +261,7 @@ Two details matter. Words are counted once with a frequency (`Counter`), not loo
 
 The **Unigram** language model tokenizer (Kudo, 2018) works top-down. Start with a large candidate vocabulary (for example all frequent substrings). Model a string's probability as the product of independent token probabilities, $p(\mathbf{s}) = \prod_i p(s_i)$, fit the $p(s_i)$ with EM over all possible segmentations, then repeatedly delete the tokens whose removal hurts the corpus likelihood least, until the target size is reached. Encoding picks the most probable segmentation with the Viterbi algorithm. Because it defines a distribution over segmentations, you can also *sample* segmentations during training (**subword regularization**), which makes models more robust to segmentation noise.
 
-**SentencePiece** (Kudo and Richardson, 2018) is a library, not an algorithm: it implements both BPE and Unigram, treats the input as a raw stream (whitespace becomes the visible symbol `▁`, so no language-specific pre-splitting is needed), and supports **byte fallback** (characters outside the vocabulary are encoded as their UTF-8 bytes). Llama 1 and 2 used SentencePiece BPE with 32k tokens, split all numbers into single digits and used byte fallback; Gemma 3 (2025) and Gemma 4 (July 2026) use the Gemini SentencePiece tokenizer with split digits, preserved whitespace and byte-level encodings, with a 262k vocabulary.
+**SentencePiece** (Kudo and Richardson, 2018) is a library, not an algorithm: it implements both BPE and Unigram, treats the input as a raw stream (whitespace becomes the visible symbol `▁`, so no language-specific pre-splitting is needed), and supports **byte fallback** (characters outside the vocabulary are encoded as their UTF-8 bytes). Llama 1 and 2 used SentencePiece BPE with 32k tokens, split all numbers into single digits and used byte fallback; Gemma 3 (2025) and Gemma 4 (April 2026) use the Gemini SentencePiece tokenizer with split digits, preserved whitespace and byte-level encodings, with a 262k vocabulary.
 
 | Algorithm | Direction | Merge/selection criterion | Encode | Used by (examples) |
 |---|---|---|---|---|
@@ -274,7 +274,7 @@ The **Unigram** language model tokenizer (Kudo, 2018) works top-down. Start with
 
 ### Pre-tokenization regex
 
-Raw BPE over a byte stream would happily merge across word and category boundaries: `dog.`, `dog!` and `dog?` would each become separate tokens, wasting vocabulary on punctuation combinations. GPT-2 introduced a **pre-tokenization** step: a regex first splits text into chunks, and merges are never allowed to cross chunk boundaries. GPT-2's pattern (from OpenAI's `tiktoken`) is
+Raw BPE over a byte stream would happily merge across word and category boundaries: `dog.`, `dog!` and `dog?` would each become separate tokens, wasting vocabulary on punctuation combinations. GPT-2 introduced a **pre-tokenization** step: a regex first splits text into chunks, and merges are never allowed to cross chunk boundaries. GPT-2's pattern (from GPT-2's `encoder.py`) is
 
 ```text
 's|'t|'re|'ve|'m|'ll|'d| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+
@@ -298,7 +298,7 @@ The important changes: contractions are case-insensitive; **numbers are split in
 - Chat roles and turns for post-training (M15): e.g. `<|im_start|>`/`<|im_end|>` in Qwen, `<|start_header_id|>` in Llama 3, the harmony-format tokens in gpt-oss's `o200k_harmony` (201,088 tokens in total).
 - Fill-in-the-middle markers for code (`<|fim_prefix|>`, `<|fim_middle|>`, `<|fim_suffix|>`), tool-call and "thinking" delimiters, and reserved unused ids for later.
 
-Two rules. First, reserve generously before pretraining: adding ids later means resizing the embedding and output matrices, and new rows start untrained. Llama 3 reserved 256 special ids, which is why its vocabulary is 128,256 rather than 128,000. Second, user text must never be able to produce a special token: if the string "<|im_end|>" typed by a user encodes to the real control token, that is a prompt-injection hole. Tokenizer libraries therefore encode special-token strings as plain text by default, or make it explicit (`tiktoken` raises an error unless you pass `allowed_special`). Because a wrong chat template silently hurts a model, Qwen4 (December 2026) ships its chat format as Python code (`encoding_qwen4.py`) on top of the unchanged Qwen3.5 vocabulary, and keeps a Jinja template only for backward compatibility.
+Two rules. First, reserve generously before pretraining: adding ids later means resizing the embedding and output matrices, and new rows start untrained. Llama 3 reserved 256 special ids, which is why its vocabulary is 128,256 rather than 128,000. Second, user text must never be able to produce a special token: if the string "<|im_end|>" typed by a user encodes to the real control token, that is a prompt-injection hole. Libraries differ here. `tiktoken` raises an error unless you pass `allowed_special`. Hugging Face `transformers` parses special-token strings in the input by default (`split_special_tokens=False`), so you must escape user text or set `split_special_tokens=True`. Qwen4 (December 2026) takes this to its conclusion: it ships its chat format as Python code (`encoding_qwen4.py`) on top of the unchanged Qwen3.5 vocabulary, and keeps a Jinja template only for backward compatibility, warning that the template gives the same text but can give different token ids, because the Python implementation separates control tokens from regular tokens at the id level.
 
 ### Vocabulary size trade-offs
 
@@ -338,7 +338,7 @@ The tokenizer is trained on a sample (typically a few to tens of GB of text) of 
 - Compression (bytes per token) on held-out data per language and per domain (web, code, math).
 - Fertility (tokens per word) per language, against a reference tokenizer.
 - Token frequency in the actual pretraining data: tokens that never or almost never occur are glitch-token candidates; remove them or retrain.
-- The same tokenizer files everywhere: pretraining, post-training and serving. OLMo 2 had to retrain its first instruct models because their `tokenizer.json` had lost the base model's pre-tokenization logic. Diff the files; do not trust the class name.
+- The same tokenizer files everywhere: pretraining, post-training and serving. OLMo 2 had to retrain its first instruct models because the base model's custom pre-tokenization logic (behind a stock `GPT2Tokenizer` class) was lost during their post-training. Diff the files; do not trust the class name.
 
 ## Tokenizer pitfalls
 
@@ -368,7 +368,7 @@ Code is whitespace-heavy. Tokenizers that do not merge runs of spaces (GPT-2's w
 
 The fix is in tokenizer training: put enough non-English data in the tokenizer's training sample and give it enough vocabulary. Llama 3 added 28k tokens for non-English languages to a 100k `tiktoken` base and reported better compression and downstream results with no impact on English tokenization.
 
-The pre-tokenization regex matters as much as the vocabulary. In Unicode, the vowel signs and the virama of Devanagari, Tamil and other Indic scripts are *combining marks* (category `\p{M}`), not letters (`\p{L}`). Qwen3's letter rule `[^\r\n\p{L}\p{N}]?\p{L}+` therefore cuts "विशाल" into three pre-tokens at its marks, and no merge can ever join them. Qwen3.5 (February 2026) changed the rule to `[\p{L}\p{M}]+` and grew the vocabulary from 151,669 to about 248k entries (248,320 embedding rows). Measured with the released tokenizer files on one sentence each: Hindi went from 52 to 21 tokens (139 bytes), Tamil from 66 to 28 (156 bytes), and English stayed at 12. The larger vocabulary helps, but without the regex change no vocabulary size could have merged across the marks.
+The pre-tokenization regex matters as much as the vocabulary. In Unicode, the vowel signs and the virama of Devanagari, Tamil and other Indic scripts are *combining marks* (category `\p{M}`), not letters (`\p{L}`). Qwen3's letter rule `[^\r\n\p{L}\p{N}]?\p{L}+` therefore cuts "विशाल" into three pre-tokens at its marks, and no merge can ever join them. Qwen3.5 (February 2026) changed the rule to `[\p{L}\p{M}]+` and grew the vocabulary from 151,669 to about 248k entries (248,320 embedding rows). Measured with the released tokenizer files on one sentence each: the Hindi "भारत एक विशाल देश है जिसमें कई भाषाएँ बोली जाती हैं।" (136 bytes) went from 52 to 21 tokens, a Tamil sentence with the same meaning (150 bytes) from 63 to 26, and an English one stayed at 12. The larger vocabulary helps, but without the regex change no vocabulary size could have merged across the marks.
 
 ### Glitch tokens and under-trained tokens
 
@@ -388,7 +388,7 @@ The **Byte Latent Transformer** (BLT; Pagnoni et al., Meta, December 2024) has t
 2. **Entropy patching**: a new patch starts wherever the next byte is hard to predict — where $H(x_i)$ exceeds a global threshold, or jumps relative to the previous byte. The first bytes of a word are high-entropy; the rest of the word is predictable and joins the same patch.
 3. A lightweight **local encoder** (byte transformer plus cross-attention, with hashed byte n-gram embeddings) pools the bytes of each patch into one vector; a large **latent (global) transformer** runs over the patch vectors; a lightweight **local decoder** turns patch vectors back into next-byte predictions.
 
-The big transformer runs once per patch, not once per byte, so its cost depends on the average patch size, which you can tune. Predictable text gets long patches (little compute), surprising text gets short ones. In FLOP-controlled scaling experiments up to 8B parameters and 4T training bytes, BLT matched Llama 3-style BPE models in BPB and reported up to 50% fewer inference FLOPs, with better robustness to noisy input and character-level tasks.
+The big transformer runs once per patch, not once per byte, so its cost depends on the average patch size, which you can tune. Predictable text gets long patches (little compute), surprising text gets short ones. In FLOP-controlled scaling experiments up to 8B parameters and 4T training bytes, BLT matched Llama 3-style BPE models in BPB and reported that it can trade minor losses in evaluation metrics for up to 50% fewer inference FLOPs, with better robustness to noisy input and character-level tasks.
 
 ### Dynamic chunking (H-Net)
 
@@ -403,8 +403,8 @@ Trained on 100B tokens of FineWeb-Edu at compute matched to GPT-3-Large/XL-sized
 
 ### Where byte-level models stand, December 2026
 
-- **Scale.** From-scratch, compute-controlled comparisons stop at about 8B parameters (BLT; Aleph Alpha's hierarchical autoregressive transformer, HAT, at 7B). The largest public tokenizer-free model is a *conversion*: in July 2025 Aleph Alpha released a 70B HAT whose 80-layer backbone was initialized from Llama 3.1 70B, with new byte encoder and decoder layers trained on about 118B words. Its chunks are words found by a fixed Unicode word-splitting rule, not learned boundaries.
-- **Decoding speed** is the practical blocker: the local decoder still emits one byte per step. Fast BLT (Meta and Stanford, May 2026) adds a block-wise diffusion objective so that BLT can emit several bytes per step, and reports an estimated memory-bandwidth cost more than 50% below BLT.
+- **Scale.** From-scratch comparisons against tokenizer baselines stop at about 8B parameters (BLT, FLOP-controlled; Aleph Alpha's hierarchical autoregressive transformer, HAT, at 7B). The largest public tokenizer-free model is a *conversion*: in July 2025 Aleph Alpha released a 70B HAT whose 80-layer backbone was initialized from Llama 3.1 70B, with new byte encoder and decoder layers trained on about 118B words. Its chunks are words found by a fixed Unicode word-splitting rule, not learned boundaries.
+- **Decoding speed** is the practical blocker: the local decoder still emits one byte per step. Fast BLT (Meta, Stanford and the University of Washington, May 2026) adds a block-wise diffusion objective so that BLT can emit several bytes per step, and reports an estimated memory-bandwidth cost more than 50% below BLT.
 - **No frontier adoption.** Every open frontier-class model you would compare against (Llama, Qwen3.5/Qwen4, DeepSeek-V4, Kimi, Gemma 4, gpt-oss, OLMo) still uses a byte-level BPE or SentencePiece tokenizer with 100k-262k entries.
 
 For your first 30-40B model, use a well-tested BPE tokenizer and report BPB so you can compare to anything later.
@@ -420,7 +420,7 @@ For your first 30-40B model, use a well-tested BPE tokenizer and report BPB so y
 | DeepSeek-V4 (Apr 2026) | V3 tokenizer | 128K (129,280 rows) | a few new special tokens for context construction; V3's token splitting and fill-in-the-middle kept; 3-digit number groups |
 | Qwen3 (2025) | byte-level BPE | 151,669 (embedding 151,936 rows) | same tokenizer family since Qwen 1; single digits; 119 languages |
 | Qwen3.5 / 3.6 / Qwen4 (Feb-Dec 2026) | byte-level BPE | ~248k (248,320 rows) | combining marks joined to letters in the regex; 201 languages and dialects; Qwen4 adds a separate 10M-entry n-gram embedding table (M11) |
-| Gemma 3 (2025), Gemma 4 (Jul 2026) | SentencePiece | 262k | split digits, preserved whitespace, byte-level encodings; shared with Gemini |
+| Gemma 3 (2025), Gemma 4 (Apr 2026) | SentencePiece | 262k | split digits, preserved whitespace, byte-level encodings; shared with Gemini |
 | gpt-oss (Aug 2025) | `o200k_harmony` byte-level BPE | 201,088 | `o200k` (GPT-4o) plus harmony chat-format tokens |
 | Kimi K2 (2025) | not described in the report | 163,840 embedding rows in the released config | an example of a ~160k vocabulary at 1T total parameters |
 

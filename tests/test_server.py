@@ -3,8 +3,9 @@ import subprocess
 import threading
 import urllib.error
 import urllib.request
+from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 import pytest
 
@@ -14,7 +15,7 @@ FIXTURES = Path(__file__).parent / "fixtures"
 
 
 @pytest.fixture
-def base_url():
+def base_url() -> Iterator[str]:
     srv = server.make_server(FIXTURES, "127.0.0.1", 0)
     thread = threading.Thread(target=srv.serve_forever, daemon=True)
     thread.start()
@@ -44,11 +45,11 @@ def post(url: str, body: Any, ctype: str = "application/json") -> tuple[int, dic
 class FakeRun:
     """Stands in for subprocess.run and records the command."""
 
-    def __init__(self, stdout: str = "", returncode: int = 0, exc: Exception | None = None):
+    def __init__(self, stdout: str = "", returncode: int = 0, exc: Exception | None = None) -> None:
         self.stdout, self.returncode, self.exc = stdout, returncode, exc
         self.calls: list[dict] = []
 
-    def __call__(self, cmd, **kwargs):
+    def __call__(self, cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
         self.calls.append({"cmd": cmd, **kwargs})
         if self.exc:
             raise self.exc
@@ -67,7 +68,7 @@ GRADE = {
 
 
 @pytest.fixture
-def claude_ok(monkeypatch):
+def claude_ok(monkeypatch: pytest.MonkeyPatch) -> Callable[[dict], FakeRun]:
     monkeypatch.setattr(server.shutil, "which", lambda name: "/usr/bin/claude")
 
     def install(payload: dict) -> FakeRun:
@@ -81,12 +82,12 @@ def claude_ok(monkeypatch):
 # --- static serving -------------------------------------------------------------------
 
 
-def test_root_serves_index(base_url):
+def test_root_serves_index(base_url: str) -> None:
     status, ctype, body = get(base_url + "/")
     assert status == 200 and ctype.startswith("text/html") and b"fixture" in body
 
 
-def test_static_types(base_url):
+def test_static_types(base_url: str) -> None:
     status, ctype, body = get(base_url + "/content/core/T01-attention.md")
     assert status == 200 and ctype == "text/markdown; charset=utf-8"
     assert get(base_url + "/curriculum.json")[1].startswith("application/json")
@@ -108,11 +109,11 @@ def test_static_types(base_url):
         "/web/missing.js",
     ],
 )
-def test_blocked_paths(base_url, path):
+def test_blocked_paths(base_url: str, path: str) -> None:
     assert get(base_url + path)[0] == 404
 
 
-def test_resolve_static_blocks_traversal():
+def test_resolve_static_blocks_traversal() -> None:
     assert server.resolve_static(FIXTURES, "/../secret.txt") is None
     assert server.resolve_static(FIXTURES, "/content/../secret.txt") is None
     assert server.resolve_static(FIXTURES, "/web/index.html") is not None
@@ -121,7 +122,7 @@ def test_resolve_static_blocks_traversal():
 # --- section extraction and prompts ---------------------------------------------------
 
 
-def test_extract_section_stops_at_same_level_and_skips_code():
+def test_extract_section_stops_at_same_level_and_skips_code() -> None:
     md = (FIXTURES / "content/core/T01-attention.md").read_text()
     sec = server.extract_section(md, "Scaled dot-product attention")
     assert sec.startswith("## Scaled dot-product attention")
@@ -131,12 +132,12 @@ def test_extract_section_stops_at_same_level_and_skips_code():
     assert sub.startswith("### Why scale") and sub.endswith("```")
 
 
-def test_lesson_markdown_and_missing_lesson():
+def test_lesson_markdown_and_missing_lesson() -> None:
     assert server.lesson_markdown(FIXTURES, "T01").startswith("# T01")
     assert server.lesson_markdown(FIXTURES, "Z99") == ""
 
 
-def test_grade_prompt_contains_rubric_reference_section_answer():
+def test_grade_prompt_contains_rubric_reference_section_answer() -> None:
     q = server.load_question(FIXTURES, "T01", "T01-q03")
     section = server.ref_section(FIXTURES, "T01", q)
     prompt = server.build_grade_prompt("T01", q, "MY ANSWER", section)
@@ -147,7 +148,7 @@ def test_grade_prompt_contains_rubric_reference_section_answer():
     assert "<student_answer>\nMY ANSWER\n</student_answer>" in prompt
 
 
-def test_ask_prompt_includes_options_and_history():
+def test_ask_prompt_includes_options_and_history() -> None:
     q = server.load_question(FIXTURES, "T01", "T01-q01")
     prompt = server.build_ask_prompt(
         "T01", q, "$d_k$", "still lost", [{"role": "assistant", "content": "earlier"}], "SEC"
@@ -156,7 +157,7 @@ def test_ask_prompt_includes_options_and_history():
     assert "Tutor: earlier" in prompt and "still lost" in prompt and "SEC" in prompt
 
 
-def test_load_question_errors():
+def test_load_question_errors() -> None:
     with pytest.raises(server.BadRequestError):
         server.load_question(FIXTURES, "../x", "q")
     with pytest.raises(server.BadRequestError):
@@ -168,7 +169,9 @@ def test_load_question_errors():
 # --- API ------------------------------------------------------------------------------
 
 
-def test_grade_happy_path(base_url, claude_ok, monkeypatch):
+def test_grade_happy_path(
+    base_url: str, claude_ok: Callable[[dict], FakeRun], monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setenv("LLM_GUIDE_MODEL", "haiku")
     fake = claude_ok(
         {"type": "result", "is_error": False, "result": "", "structured_output": GRADE}
@@ -193,7 +196,9 @@ def test_grade_happy_path(base_url, claude_ok, monkeypatch):
     )
 
 
-def test_grade_rejects_non_free_and_bad_input(base_url, claude_ok):
+def test_grade_rejects_non_free_and_bad_input(
+    base_url: str, claude_ok: Callable[[dict], FakeRun]
+) -> None:
     claude_ok({"is_error": False, "structured_output": GRADE})
     url = base_url + "/api/grade"
     assert post(url, {"lesson": "T01", "question_id": "T01-q01", "answer": "x"})[0] == 400
@@ -206,7 +211,7 @@ def test_grade_rejects_non_free_and_bad_input(base_url, claude_ok):
     assert post(base_url + "/api/nope", {})[0] == 404
 
 
-def test_ask_happy_path(base_url, claude_ok):
+def test_ask_happy_path(base_url: str, claude_ok: Callable[[dict], FakeRun]) -> None:
     fake = claude_ok({"type": "result", "is_error": False, "result": "Think of **variance**."})
     status, body = post(
         base_url + "/api/ask",
@@ -224,7 +229,7 @@ def test_ask_happy_path(base_url, claude_ok):
     assert "You divided by $d_k$" in cmd[2] and "I still do not get it" in cmd[2]
 
 
-def test_cli_missing_gives_503(base_url, monkeypatch):
+def test_cli_missing_gives_503(base_url: str, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(server.shutil, "which", lambda name: None)
     status, body = post(
         base_url + "/api/grade", {"lesson": "T01", "question_id": "T01-q03", "answer": "x"}
@@ -241,7 +246,7 @@ def test_cli_missing_gives_503(base_url, monkeypatch):
         FakeRun(stdout=json.dumps({"is_error": False, "result": "no structured output"})),
     ],
 )
-def test_cli_errors_give_502(base_url, monkeypatch, fake):
+def test_cli_errors_give_502(base_url: str, monkeypatch: pytest.MonkeyPatch, fake: FakeRun) -> None:
     monkeypatch.setattr(server.shutil, "which", lambda name: "/usr/bin/claude")
     monkeypatch.setattr(server.subprocess, "run", fake)
     status, body = post(
@@ -252,8 +257,10 @@ def test_cli_errors_give_502(base_url, monkeypatch, fake):
     assert get(base_url + "/")[0] == 200
 
 
-def test_unexpected_error_gives_500_and_server_survives(base_url, monkeypatch):
-    def explode(root, payload):
+def test_unexpected_error_gives_500_and_server_survives(
+    base_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def explode(root: Path, payload: dict[str, Any]) -> NoReturn:
         raise RuntimeError("kaboom")
 
     monkeypatch.setattr(server, "grade", explode)

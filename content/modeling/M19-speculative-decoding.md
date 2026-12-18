@@ -63,7 +63,7 @@ After each round, both models' KV caches must be **rolled back** past the reject
 
 ### Greedy verification
 
-With greedy decoding (temperature 0), the rule is simple: accept draft $d_i$ if it equals $\arg\max p_i$; at the first mismatch, output $\arg\max p_i$ instead and stop. If all $\gamma$ match, also output $\arg\max p_{\gamma+1}$. Every output token is the target's own argmax given the tokens before it, so the output is **identical** to greedy decoding with the target alone. Lab L06's first test checks exactly this.
+With greedy decoding (temperature 0), the rule is simple: accept draft $d_i$ if it equals $\arg\max p_i$; at the first mismatch, output $\arg\max p_i$ instead and stop. If all $\gamma$ match, also output $\arg\max p_{\gamma+1}$. Every output token is the target's own argmax given the tokens before it, so the output is **identical** to greedy decoding with the target alone. A test in Lab L06 checks exactly this.
 
 ### Speculative sampling
 
@@ -119,7 +119,7 @@ $$
 
 So each emitted token has exactly the target's distribution given the tokens before it. By induction over positions (each later position conditions on the tokens actually emitted, and the bonus token is sampled from $p$ directly), the whole sequence has the target's distribution. The method is **lossless**: not "close", the same distribution. The drafter only affects speed.
 
-Two practical caveats. First, losslessness holds "up to hardware numerical precision" (vLLM's wording): verifying 5 tokens at once uses different kernel shapes than 5 single steps, so logits differ in the last bits. Second, it requires $p$ and $q$ to be the exact distributions used for sampling, after the same temperature, top-p and other filters; applying them inconsistently breaks the guarantee.
+Two practical caveats. First, losslessness holds only "up to the precision limits of hardware numerics" (vLLM's wording): verifying 5 tokens at once uses different kernel shapes than 5 single steps, so logits differ in the last bits. Second, it requires $p$ and $q$ to be the exact distributions used for sampling, after the same temperature, top-p and other filters; applying them inconsistently breaks the guarantee.
 
 **Worked example.** Vocabulary of 3 tokens. Target $p = (0.5, 0.3, 0.2)$, drafter $q = (0.2, 0.6, 0.2)$.
 
@@ -220,7 +220,7 @@ Medusa-1 trains only the heads on a frozen target (reported over 2.2x speedup); 
 1. **Drop feature prediction.** The feature-regression loss constrained the drafter; EAGLE-3 predicts tokens directly.
 2. **Multi-layer feature fusion.** Instead of only the top-layer feature, it concatenates low-, middle- and high-level features from the target and projects them back to the hidden size with a linear layer.
 
-Without the feature loss, the drafter's later steps no longer get target-like inputs, so EAGLE-3 uses **training-time test**: during training it feeds the drafter its own outputs, simulating multi-step drafting (implemented with adjusted attention masks). With these changes the speedup keeps growing as drafter training data grows. Reported: up to 6.5x, about 1.4x over EAGLE-2, and 1.38x throughput at batch 64 in SGLang. Both vLLM and SGLang support it, and SGLang's docs recommend it as the default for speed and quality.
+Without the feature loss, the drafter's later steps no longer get target-like inputs, so EAGLE-3 uses **training-time test**: during training it feeds the drafter its own outputs, simulating multi-step drafting (implemented with adjusted attention masks). With these changes the speedup keeps growing as drafter training data grows. Reported: up to 6.5x, about 1.4x over EAGLE-2, and 1.38x throughput at batch 64 in SGLang. Both vLLM and SGLang support it, and SGLang's docs recommend it for the best speed/quality trade-off.
 
 ### Multi-token prediction heads (DeepSeek-V3)
 
@@ -257,7 +257,7 @@ Since 2025, shipping MTP layers as drafters is the norm, and labs have found way
 
 - **DeepSeek-V4** (Apr 2026) keeps V3's MTP configuration (one module); "MTP-1" is the production baseline that DeepSeek's later drafters are measured against.
 - **GLM-4.5** (Jul 2025) added an MoE layer as its MTP layer; **GLM-5** (Feb 2026) trains **3 MTP layers that share parameters**, keeping the drafter's memory at DeepSeek-V3's level while giving longer accepted lengths than DeepSeek-V3.2 at 4 speculative steps.
-- **Nemotron 3 Super** (NVIDIA, Apr 2026) trains 2 shared-weight MTP layers so one head can be applied recursively for long drafts. At draft length 7 it reports a mean acceptance length of 3.45 tokens per verification step, against 2.70 for DeepSeek-R1 and 3.33 for Qwen3-Next on the same benchmark.
+- **Nemotron 3 Super** (NVIDIA, Mar 2026) trains 2 shared-weight MTP layers so one head can be applied recursively for long drafts. At draft length 7 it reports a mean acceptance length of 3.45 tokens per verification step, against 2.70 for DeepSeek-R1 and 3.33 for Qwen3-Next on the same benchmark.
 - **Kimi K3** (Jul 2026) pretrains one MTP layer, then **fine-tunes it into an EAGLE-3-style drafter** with the target frozen: fused features from three depths, training-time test unrolled 7 steps, and a loss equal to $-\log \alpha$ (the negative log of the acceptance rate) instead of a KL divergence to the target.
 
 For your own 30-40B model, an MTP layer is a cheap decision at pretraining time that gives you a good drafter (pretraining side: M12); you can still upgrade it to an EAGLE-3-style drafter later.
@@ -363,7 +363,7 @@ python3 -m sglang.launch_server --model meta-llama/Meta-Llama-3.1-8B-Instruct \
   --speculative-num-steps 3 --speculative-eagle-topk 4 --speculative-num-draft-tokens 16
 ```
 
-vLLM's `method` values (December 2026) include `draft_model`, `ngram`, `suffix`, `eagle3`, `mtp`, `dflash` and `dspark`, plus **adaptive verification** (`enable_adaptive_verification`, which sizes verification per request from estimated acceptance) and dynamic speculation for workloads with fluctuating load such as RL rollouts. SGLang's include EAGLE-2, EAGLE-3, MTP, DFlash, a standalone draft model and n-gram; its three tree knobs are draft depth (`num-steps`), branching (`eagle-topk`) and the total number of tokens verified per round (`num-draft-tokens`).
+vLLM's `method` values (December 2026) include `draft_model`, `ngram`, `suffix`, `eagle3`, `mtp`, `dflash` and `dspark`, plus **adaptive verification** (`enable_adaptive_verification`, which sizes verification per request from estimated acceptance) and dynamic speculation for workloads with fluctuating load such as RL rollouts. SGLang's include EAGLE-2, EAGLE-3, MTP, DFlash, DSpark, a standalone draft model and n-gram; its three tree knobs are draft depth (`num-steps`), branching (`eagle-topk`) and the total number of tokens verified per round (`num-draft-tokens`).
 
 Practical notes:
 
@@ -383,7 +383,7 @@ Speculation converts spare compute into fewer sequential steps. It fails when th
 | 1-32 | 9.8 ms | 9.8 ms (memory-bound) | 3.36x |
 | 64 | 9.8 ms | 10.6 ms ($64 \times 5 = 320$ tokens, just past the ridge) | 3.10x |
 | 128 | 9.8 ms | 21.2 ms | 1.55x |
-| 256 | 9.8 ms | 42.4 ms | **0.78x (slower)** |
+| 256 | 9.8 ms | 42.4 ms | **0.77x (slower)** |
 
 For example at $B = 128$: $2 \times 32.8 \times 10^9 \times 128 \times 5 / 1.978 \times 10^{15} = 21.2$ ms. The rejected drafts are pure wasted compute at that point. This is why engines adapt or disable speculation under load, and why its main value is **latency at low to moderate load**, not peak throughput.
 
@@ -404,7 +404,7 @@ For example at $B = 128$: $2 \times 32.8 \times 10^9 \times 128 \times 5 / 1.978
 - **DeepSeek-V4 (Apr 2026) and DSpark (Jul 2026)**: V4 keeps the MTP-1 module as the serving baseline; DSpark's semi-autoregressive drafter with confidence-scheduled verification raised per-user speed by 60-85% over MTP-1 at matched throughput in production ([arXiv 2607.05147](https://arxiv.org/abs/2607.05147)).
 - **Qwen3-Next (Sep 2025) and Qwen3.5 (2026)**: ship native MTP layers used for speculative decoding in vLLM and SGLang.
 - **GLM-4.5 (Jul 2025) and GLM-5 (Feb 2026, Zhipu)**: an MoE layer as the MTP layer in GLM-4.5 (vLLM's GLM recipe recommends 1 speculative token for best throughput); 3 parameter-shared MTP layers in GLM-5, which also uses MTP to cut tail latency of RL rollouts ([arXiv 2602.15763](https://arxiv.org/abs/2602.15763)).
-- **Nemotron 3 Super (NVIDIA, Apr 2026)**: 2 shared-weight MTP layers, mean acceptance length 3.45 at draft length 7 ([arXiv 2604.12374](https://arxiv.org/abs/2604.12374)).
+- **Nemotron 3 Super (NVIDIA, Mar 2026)**: 2 shared-weight MTP layers, mean acceptance length 3.45 at draft length 7 ([arXiv 2604.12374](https://arxiv.org/abs/2604.12374)).
 - **Kimi K3 (Moonshot, Jul 2026)**: MTP layer fine-tuned into an EAGLE-3-style drafter, trained with the same MXFP4 QAT setup as the served model ([arXiv 2607.24653](https://arxiv.org/abs/2607.24653)).
 - **Open drafters for dense models**: EAGLE-3 checkpoints are published for Llama 3.x and other popular models (`eagle3` in vLLM, `EAGLE3` in SGLang); DFlash block-diffusion drafters (`dflash` in both engines) report larger speedups than EAGLE-3. Treat the numbers as reported and re-measure on your workload.
 - **Model-free drafting for agents**: n-gram and suffix decoding (Snowflake's ArcticInference) exploit the heavy repetition of agentic and coding workloads.

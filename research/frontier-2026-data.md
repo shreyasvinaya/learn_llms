@@ -15,7 +15,7 @@ Rules used here:
 ### 1.1 DeepSeek line
 
 **DeepSeek-R1 (Nature 2025; arXiv v2 2026).** RL prompt set by domain: math 26K, code 17K competition problems plus 8K bug-fixing problems, STEM 22K, logic 15K, general 66K. The paper says some web pages in the base-model crawl "contain a significant number of OpenAI-model-generated answers", and that the pre-training cooldown used only naturally occurring crawled data (no intentional OpenAI synthetic data).
-Why it matters: the first frontier report to give an RLVR prompt budget by domain (about 154K prompts in total) and to admit that web crawls now contain model outputs.
+Why it matters: a frontier report that gives an RLVR prompt budget by domain (about 146K prompts in Table 4, or about 154K if the 8K bug-fixing problems are counted on top) and admits that web crawls now contain model outputs.
 Source: https://arxiv.org/abs/2501.12948
 **Update lessons: D12** add the R1 prompt table as the reference RL prompt budget. **D03/D05** add "AI-generated text already in the crawl" as a filtering concern.
 
@@ -29,14 +29,14 @@ Why it matters: the most detailed public recipe for synthesizing agentic RL envi
 Source: https://arxiv.org/abs/2512.02556
 **Update lessons: D12** add the V3.2 environment table and the F2P/P2P acceptance rule as the canonical SWE-environment recipe. **D09** add the DSA continued-pretraining budget (about 945B tokens at 128K). **O03** use V3.2 as the "agentic RL at >10% of pretraining compute" example.
 
-**DeepSeek-V4 preview (2026): V4-Pro 1.6T total / 49B active, V4-Flash 284B / 13B, 1M context.** Data: V4-Flash trained on 32T tokens, V4-Pro on 33T. Starts from V3 data; filters "batched auto-generated and templated content" from web data to reduce model-collapse risk; emphasis on long documents (scientific papers, technical reports); larger multilingual corpus; agentic coding data added in mid-training. Tokenizer stays at 128K vocab with a few new special tokens; token-splitting and FIM kept from V3. **Sample-level attention masking** across packed documents (V3 did not use it). Sequence length schedule 4K -> 16K -> 64K -> 1M; batch size up to 75.5M tokens (Flash) and 94.4M (Pro); dense attention for the first 1T tokens before sparse attention. Post-training: per-domain expert models (SFT then GRPO RL), then one student trained by on-policy distillation (reverse KL) from "more than ten teacher models"; a generative reward model trained on rubric-guided RL data with "a minimal set of diverse human annotations". Sandbox platform DSec runs "hundreds of thousands of concurrent sandbox instances" with four substrates (function call, container, microVM, full VM). Not disclosed: mix proportions, SFT size, number of RL environments, decontamination procedure.
+**DeepSeek-V4 preview (Apr 2026): V4-Pro 1.6T total / 49B active, V4-Flash 284B / 13B, 1M context.** Data: V4-Flash trained on 32T tokens, V4-Pro on 33T. Starts from V3 data; filters "batched auto-generated and templated content" from web data to reduce model-collapse risk; emphasis on long documents (scientific papers, technical reports); larger multilingual corpus; agentic coding data added in mid-training. Tokenizer stays at 128K vocab with a few new special tokens; token-splitting and FIM kept from V3. **Sample-level attention masking** across packed documents (V3 did not use it). Sequence length schedule 4K -> 16K -> 64K -> 1M; batch size up to 75.5M tokens (Flash) and 94.4M (Pro); Flash uses dense attention for the first 1T tokens and switches to sparse attention at 64K (Pro has a longer dense stage). Post-training: per-domain expert models (SFT then GRPO RL), then one student trained by on-policy distillation (reverse KL) from "more than ten teacher models"; a generative reward model trained on rubric-guided RL data with "a minimal set of diverse human annotations". Sandbox platform DSec runs "hundreds of thousands of concurrent sandbox instances" with four substrates (function call, container, microVM, full VM). Not disclosed: mix proportions, SFT size, number of RL environments, decontamination procedure.
 Why it matters: (1) model-generated web text is now filtered explicitly; (2) document masking is back in a top open recipe; (3) context grows inside pretraining, not only in a late phase; (4) sandbox scale for agentic RL is now hundreds of thousands of concurrent instances.
 Source: https://arxiv.org/abs/2606.19348
 **Update lessons: D03/D05** add "remove templated and batched auto-generated pages" as a 2026 filter. **D09** add V4's 4K->16K->64K->1M schedule and the switch to sample-level masking. **D12/D14** add DSec as the scale reference for sandbox infra. **O03** add V4 as the current end of the DeepSeek line.
 
-**DeepSeek-V4.1-Flash (Sep 2026).** Multimodal MoE, 552B backbone parameters, 16B active in decoding; "pretrained on a multimodal corpus comprising 45T tokens"; uses the Engram conditional-memory module. Composition not given on the abstract page.
+**DeepSeek-V4.1-Flash (Sep 2026).** Multimodal MoE, 552B backbone parameters, 16B active in decoding; "pretrained on a multimodal corpus comprising 45T tokens"; uses the Engram conditional-memory module (196B Engram parameters). Data: final corpus is text-only and multimodal data at a 7:1 token ratio; text curation filters "model-generated content with limited information gain", including outputs from less capable models and low-quality machine-translated text, which the paper treats as "implicit duplication"; multimodal data (image-text pairs, interleaved web/PDF data scored with SmolVLM, domain-specific OCR/grounding data) is kept in native form with no large-scale synthesis. Exact mix proportions not given.
 Source: https://arxiv.org/abs/2609.19969
-**Update lessons: O03** one line: the DeepSeek line went natively multimodal at 45T tokens.
+**Update lessons: O03** one line: the DeepSeek line went natively multimodal at 45T tokens. **D03/D05** add "filter low-information model-generated and machine-translated text" next to V4's templated-content filter.
 
 **Papers released around V4 (architecture, cited here for O03 completeness only).** mHC, manifold-constrained hyper-connections (Dec 2025): https://arxiv.org/abs/2512.24880. Engram, conditional memory via N-gram lookup (Jan 2026): https://arxiv.org/abs/2601.07372. DeepSeek-OCR (Oct 2025) and DeepSeek-OCR 2 (Jan 2026) are in section 3.
 
@@ -61,8 +61,11 @@ Source: https://www.alibabagroup.com/en-US/document-1960233590314762240
 Source: https://arxiv.org/abs/2604.15804
 **Update lessons: O03** note the 250K vocabulary jump.
 
-**Qwen3.8-Omni (Sep 2026).** Abstract says the MoE is inherited from "Qwen3.8-Next", 1M context. No data numbers on the abstract page. **No primary source found** for a Qwen3.6 or Qwen3.8 text-model technical report; do not describe them beyond this line.
+**Qwen3.8-Omni-Flash (Sep 2026).** LLM initialized from Qwen3.8-Next; 256K native context in pretraining, extended to 1M after post-training. General pretraining stage "approximately 2.5 trillion tokens": text 1.1T, audio 0.7T, image 0.35T, video 0.15T, video-audio 0.3T (the listed parts sum to 2.6T; the paper does not reconcile this). Tokenizer: the Qwen3.8-Next byte-level BPE, about 250K vocabulary.
 Source: https://arxiv.org/abs/2609.25611
+
+**Qwen3.8-Next architecture paper (Aug 2026).** Qwen3.8-Flash-Next: 125B total / 6B active MoE plus 51B n-gram embedding parameters held off the accelerator; Gated DeltaNet with one full-attention layer in every four (replaced by Qwen Sparse Attention in continued pretraining). Trained on 1/3 the tokens of the previous-generation 397B-A17B flagship; no absolute token count or data mix. **No primary source found** for a Qwen3.6 technical report or a Qwen3.8 data report; do not describe them beyond this.
+Source: https://arxiv.org/abs/2608.30320
 
 ### 1.3 Kimi (Moonshot) line
 
@@ -70,11 +73,11 @@ Source: https://arxiv.org/abs/2609.25611
 Source: https://arxiv.org/abs/2507.20534
 **Update lessons: D08** keep the SimpleQA table as the core evidence that rephrasing beats repetition. **D12** add the tool-synthesis numbers.
 
-**Kimi K2.5 (Feb 2026).** Joint pretraining on "approximately 15 trillion mixed visual and text tokens" on top of K2; text recipe adds unique tokens, more code weight, and a cap on maximum epochs per source. Constant vision:text ratio through training; ablation (10:90, 20:80, 50:50) found early fusion with a lower vision ratio better at a fixed budget. Long-context stage 32K -> 256K with mid-training data (500B -> 200B tokens per Table 3).
+**Kimi K2.5 (Jan 2026; report Feb 2026).** Joint pretraining on "approximately 15 trillion mixed visual and text tokens" on top of K2; text recipe adds unique tokens, more code weight, and a cap on maximum epochs per source. Constant vision:text ratio through training; ablation (10:90, 20:80, 50:50) found early fusion with a lower vision ratio better at a fixed budget. Long-context stage 32K -> 256K with mid-training data (500B -> 200B tokens per Table 3).
 Source: https://arxiv.org/abs/2602.02276
 **Update lessons: D07** add "cap epochs per source" as an explicit mixing control. **O03** note early-fusion multimodal pretraining.
 
-**Kimi K3 (Jul 2026).** 2.8T total / 104B active. Four text domains (web, code, math, knowledge) plus a vision corpus; knowledge and math rephrased with the K2 method; each domain filtered by rules, classifier scores and dedup; long-context data synthesized by permuting and concatenating multimodal documents. Pretraining at 8K then 64K; cooldown grows 256K -> 1M in four stages with long data upsampled. Nine expert models (3 domains x 3 reasoning-effort levels). Agentic tasks from a self-evolving knowledge graph and mock apps; rollouts with "up to thousands of tool calls". Not disclosed in the text read: total pretraining tokens, RL environment counts, decontamination.
+**Kimi K3 (Jul 2026).** 2.8T total / 104B active. Four text domains (web, code, math, knowledge) plus a vision corpus; knowledge and math rephrased with the K2 method; each domain filtered by rules, classifier scores and dedup; long-context data synthesized by permuting and concatenating multimodal documents. Four-stage context curriculum: 8K then 64K in pretraining, 256K then 1M in cooldown, with long data upsampled. Nine expert models (3 domains x 3 reasoning-effort levels). Agentic tasks from a self-evolving knowledge graph and mock apps; rollouts "often over hundreds or thousands of tool calls". Not disclosed in the text read: total pretraining tokens, RL environment counts, decontamination.
 Source: https://arxiv.org/abs/2607.24653
 **Update lessons: D09** add K3 as the "1M context reached in cooldown" example.
 
@@ -83,10 +86,10 @@ Source: https://arxiv.org/abs/2510.26692
 
 ### 1.4 Zhipu GLM
 
-**GLM-4.5 (Aug 2025).** 355B / 32B active, multi-stage pretraining on 23T tokens.
+**GLM-4.5 (Jul 2025; report Aug 2025).** 355B / 32B active, multi-stage pretraining on 23T tokens.
 Source: https://arxiv.org/abs/2508.06471
 
-**GLM-5 (Feb 2026).** Text says base training "began with a massive 27 trillion token corpus" and Section 2 gives a total of 28.5T tokens (not reconciled in the paper). Web: DCLM-style sentence-embedding classifier plus a "World Knowledge" classifier to recover value from medium-low-quality text. Code: 28% more fuzzy-deduplicated unique tokens than GLM-4.5; fixed Software Heritage metadata; classifiers for low-resource languages (Scala, Swift, Lua). Math/science: LLM-scored, chunk-and-aggregate scoring for long documents, and explicit exclusion of synthetic, AI-generated or templated data. Mid-training context stages: 32K (1T tokens), 128K (500B), 200K (50B); about 10M issue-PR pairs yielding about 160B unique tokens of SWE data; small share of MRCR-like data at 200K. DSA adaptation: 20B tokens (vs 943.7B for DeepSeek-V3.2). Post-training: "over 10k verifiable environments" for SWE in 9 languages (RepoLaunch builds them), "thousands" of terminal environments with >90% Docker build accuracy.
+**GLM-5 (Feb 2026).** 744B parameters. Base training "began with a massive 27 trillion token corpus"; Section 2 gives 28.5T tokens as the total "for all the training stages" of the base model, consistent with 27T of pretraining plus about 1.55T of mid-training (1T + 500B + 50B, below). Web: DCLM-style sentence-embedding classifier plus a "World Knowledge" classifier to recover value from medium-low-quality text. Code: 28% more fuzzy-deduplicated unique tokens than GLM-4.5; fixed Software Heritage metadata; classifiers for low-resource languages (Scala, Swift, Lua). Math/science: LLM-scored, chunk-and-aggregate scoring for long documents, and explicit exclusion of synthetic, AI-generated or templated data. Mid-training context stages: 32K (1T tokens), 128K (500B), 200K (50B); about 10M issue-PR pairs yielding about 160B unique tokens of SWE data; small share of MRCR-like data at 200K. DSA adaptation: 20B tokens (vs 943.7B for DeepSeek-V3.2). Post-training: "over 10k verifiable environments" for SWE in 9 languages (RepoLaunch builds them), "thousands" of terminal environments with >90% Docker build accuracy.
 Source: https://arxiv.org/abs/2602.15763
 **Update lessons: D05** add the "World Knowledge" classifier idea. **D06** add the 28% unique-code gain and low-resource-language classifiers. **D09** add the 1T/500B/50B context ladder. **D12** add GLM-5's 10K+ SWE environments.
 
@@ -105,7 +108,7 @@ Source: https://arxiv.org/abs/2605.26494
 Sources: https://arxiv.org/abs/2512.20848 and https://huggingface.co/datasets/nvidia/Nemotron-CC-v2.1 (dataset card: 2,544.8B tokens total, of which 2,122.8B medium-high-quality synthetic; models trained on it may fall under Qwen, DeepSeek and Phi-4 licences because those models generated parts of it)
 **Update lessons: D08** add v2.1 as the largest open rephrased corpus and its licence inheritance note. **D09** add the 512K+4K mixed-length recipe and the 20/1/79 blend. **D12** add the Nano 3 RL task table as an open multi-environment budget.
 
-**Nemotron 3 Super 120B-A12B (Apr 2026).** 25T tokens, pretrained in NVFP4, 1M context; datasets and checkpoints released.
+**Nemotron 3 Super 120B-A12B (Mar 2026; report Apr 2026).** 25T tokens, pretrained in NVFP4, 1M context; datasets and checkpoints released.
 Source: https://arxiv.org/abs/2604.12374
 
 **Nemotron 3 Ultra 550B-A55B (Jun 2026).** 20T text tokens, 1M context, SFT + RL + multi-teacher on-policy distillation (MOPD); training data and recipe released.
@@ -132,9 +135,9 @@ Source: https://huggingface.co/blog/smollm3
 **Gemma 3 (Mar 2025).** Tokens: 27B 14T, 12B 12T, 4B 4T, 1B 2T. 262K-entry SentencePiece vocabulary. Eval-set decontamination, quality reweighting. Distillation from 256 sampled teacher logits per token.
 Source: https://arxiv.org/abs/2503.19786
 
-**Gemma 4 (Jul 2026).** Dense 2.3B (E2B), 4.5B (E4B), 12B, 31B and MoE 26B-A4B. Data: web, code, images, audio (small models), cutoff January 2025, same 262K tokenizer, benchmark decontamination, recitation and safety filtering. **Token count not disclosed.**
+**Gemma 4 (Apr 2026; report Jul 2026).** Dense 2.3B (E2B), 4.5B (E4B), 12B, 31B and MoE 26B-A4B (3.8B active). Data: web, code, images, audio (E2B, E4B and 12B), cutoff January 2025, same 262K tokenizer, benchmark decontamination, recitation and safety filtering. **Token count not disclosed.**
 Source: https://arxiv.org/abs/2607.02770
-**Update lessons: D05** use Gemma 3 as the "logit distillation needs the teacher's top-k logits" example.
+**Update lessons: D05** use Gemma 3 as the "logit distillation needs teacher logits" example (256 logits sampled per token, weighted by teacher probabilities; not top-k).
 
 ### 1.10 Meta Llama 4 (Apr 2025)
 
@@ -150,10 +153,10 @@ Source: https://arxiv.org/abs/2508.10925
 
 ### 1.12 Mistral
 
-**Magistral (Jun 2025).** RL from Mistral's own models only (no distilled traces from other labs); RL on text only kept or improved multimodal, instruction-following and function-calling skills. Data counts not on the abstract page.
+**Magistral (Jun 2025).** RL from Mistral's own models only (no distilled traces from other labs); RL on text only kept or improved multimodal, instruction-following and function-calling skills. Math RL data: about 699K noisy problems -> 501K after format filtering -> 38K after two-stage difficulty filtering (16 samples per problem; drop never-solved and easy ones; drop items where the majority answer disagrees with the "ground truth"); code: 35K problems.
 Source: https://arxiv.org/abs/2506.10910
 
-**Ministral 3 (Jan 2026).** 3B/8B/14B from Mistral Small 3.1 by "Cascade Distillation" (iterative pruning + distillation). Token count not on the abstract page.
+**Ministral 3 (Jan 2026).** 3B/8B/14B from Mistral Small 3.1 by "Cascade Distillation" (iterative pruning + distillation from the 24B parent); trained on "between 1 and 3 trillion tokens", vs 36T for Qwen3 and 15T for Llama 3.
 Source: https://arxiv.org/abs/2601.08584
 
 ### 1.13 Closed labs: what the cards say
@@ -179,7 +182,7 @@ Source: https://arxiv.org/abs/2506.14111
 **Common Pile v0.1 (Jun 2025).** 8 TB of public-domain and openly licensed text from 30 sources; Comma v0.1 7B models trained on 1T and 2T tokens.
 Source: https://arxiv.org/abs/2506.05209
 
-**Common Corpus (Pleias; ICLR 2026).** About 2T tokens, only uncopyrighted or permissively licensed material, per-document licence field.
+**Common Corpus (Pleias; ICLR 2026).** About 2T tokens, only uncopyrighted or openly licensed material; metadata records source URL and licence for "the vast majority of the corpus".
 Source: https://arxiv.org/abs/2506.01732
 **Update lessons: D02** list Common Pile and Common Corpus as the two open-licence corpora and say they are about 2T tokens at most, an order below a 30-40B model's need.
 
@@ -187,12 +190,12 @@ Source: https://arxiv.org/abs/2506.01732
 Source: https://arxiv.org/abs/2607.00890
 **Update lessons: D06** add machine-translated pretraining data as a real 2026 option for mid/low-resource languages (with the caveat that culture-specific tasks still need native data).
 
-**EU AI Act training-data summary template (24 Jul 2025).** Article 53(1)(d) requires general-purpose model providers to publish a summary of training content using the Commission template. Obligation applies from 2 Aug 2025; models already on the market have until 2 Aug 2027.
-Source: https://digital-strategy.ec.europa.eu/en/news/commission-presents-template-general-purpose-ai-model-providers-summarise-data-used-train-their
+**EU AI Act training-data summary template (24 Jul 2025).** Article 53(1)(d) requires general-purpose model providers to publish a summary of training content using the Commission template. Obligation applies from 2 Aug 2025; AI Office enforcement from 2 Aug 2026; models placed on the market before 2 Aug 2025 have until 2 Aug 2027.
+Sources: https://digital-strategy.ec.europa.eu/en/news/commission-presents-template-general-purpose-ai-model-providers-summarise-data-used-train-their and https://digital-strategy.ec.europa.eu/en/faqs/template-general-purpose-ai-model-providers-summarise-their-training-content
 **Update lessons: D02/D14** add: if you release in the EU, keep provenance good enough to fill this template.
 
-**Bartz v. Anthropic settlement.** About $1.5B for about 482,460 books downloaded from pirate libraries (about $3,000 per book) and destruction of the files; earlier ruling held training on lawfully acquired books was fair use but left the piracy claims for trial. Final approval reported in 2026.
-Source: https://news.bloomberglaw.com/ip-law/anthropic-authors-1-5-billion-deal-receives-final-approval
+**Bartz v. Anthropic settlement.** $1.5B for the 482,460 works on the Works List, downloaded from pirate libraries (estimated about $3,000 per work before costs and fees); Anthropic must destroy the files torrented from Library Genesis and Pirate Library Mirror. Final approval granted 20 Jul 2026 (N.D. Cal., Judge Araceli Martínez-Olguín). The earlier June 2025 fair-use order (Judge Alsup) held training on lawfully acquired books was fair use but left the piracy claims for trial (reported by Bloomberg Law).
+Sources: https://storage.courtlistener.com/recap/gov.uscourts.cand.434709/gov.uscourts.cand.434709.680.0_5.pdf (order granting final approval) and https://news.bloomberglaw.com/ip-law/anthropic-authors-1-5-billion-deal-receives-final-approval
 **Update lessons: D02** add as the key 2025-2026 case: how you acquire data matters as much as how you use it.
 
 ---
@@ -225,7 +228,7 @@ Lab usage: Qwen3 used Qwen2.5-VL on PDFs (1.2); OLMo 3 got 805B tokens (13.6% of
 Source: https://arxiv.org/abs/2612.02061
 **Update lessons: D05** add as the newest point on the "keep more tokens" axis after Nemotron-CC. **D03** note that LLM extraction now competes with trafilatura/resiliparse.
 
-Other 2025-2026 filter changes from section 1: DeepSeek-V4 removes templated and batched auto-generated pages; GLM-5 excludes synthetic/templated text from math-science data and adds a world-knowledge classifier; OLMo 3 uses chat-style positives (OpenHermes, UltraChat, WildChat) for its fastText classifier; GPT-5, Gemini 3 and gpt-oss cards confirm PII and hazard classifiers.
+Other 2025-2026 filter changes from section 1: DeepSeek-V4 removes templated and batched auto-generated pages; GLM-5 excludes synthetic/templated text from math-science data and adds a world-knowledge classifier; OLMo 3 uses instruction/chat-style positives (OpenHermes-2.5, ELI5, UltraChat, WildChat) for its fastText classifier; DeepSeek-V4.1-Flash drops low-information model-generated and machine-translated text; the GPT-5 card confirms PII reduction and safety classifiers, the Gemini 3 Pro card safety and quality filtering, and gpt-oss reuses GPT-4o's CBRN filters.
 **Update lessons: D05** add a "2026 filter checklist": quality classifier, topic classifier, AI-generated/template filter, PII, hazard (CBRN) filter, benchmark decon.
 
 ---
@@ -282,7 +285,7 @@ Long-context schedules disclosed (section 1):
 | DeepSeek-V4 | 4K -> 16K -> 64K -> 1M inside 32-33T pretraining; sample-level masking |
 | Qwen3 | hundreds of billions at 32K; 75% 16-32K docs, 25% 4-16K |
 | GLM-5 | 1T at 32K, 500B at 128K, 50B at 200K |
-| Kimi K3 | 8K -> 64K in pretraining; 256K -> 1M in four cooldown stages |
+| Kimi K3 | four-stage curriculum: 8K -> 64K in pretraining, 256K -> 1M in cooldown |
 | Nemotron 3 Nano | 121B tokens, mixed 512K + 4K sequences; 20% doc QA, 1% synthetic retrieval |
 | OLMo 3 | Longmino 50-100B tokens from a 640B pool of >8K-token docs; 65K |
 | SmolLM3 | 2 x 50B tokens to 64K; YaRN to 128K |
@@ -327,8 +330,8 @@ Source: https://arxiv.org/abs/2602.10090
 
 **Environment hubs.**
 - Prime Intellect Environments Hub with the `verifiers` library (environments as versioned Python packages; used by prime-rl): https://github.com/PrimeIntellect-ai/verifiers
-- OpenEnv (Meta-PyTorch + Hugging Face, Oct 2025; committee-governed from June 2026): https://huggingface.co/blog/openenv
-- NVIDIA NeMo Gym (environments and datasets used for Nemotron 3 training): https://github.com/NVIDIA-NeMo/Gym
+- OpenEnv (Meta-PyTorch + Hugging Face, Oct 2025; coordinated by a multi-company committee from June 2026): https://huggingface.co/blog/openenv and https://huggingface.co/blog/openenv-agentic-rl
+- NVIDIA NeMo Gym (RL environment framework used for Nemotron 3 Nano RL, per its report): https://github.com/NVIDIA-NeMo/Gym
 
 Lab scale (section 1): DeepSeek-V3.2 about 85K tasks and 1,827 synthesized environments; GLM-5 10K+ SWE environments; Kimi K2 23K+ tools; DeepSeek-V4 hundreds of thousands of concurrent sandboxes.
 **Update lessons: D12** restructure around "environment = tasks + harness + verifier"; add the hubs as where to get them; add the V3.2/GLM-5 acceptance rules (gold patch passes, no regressions; pass@k > 0 to drop impossible tasks).
@@ -340,7 +343,7 @@ Lab scale (section 1): DeepSeek-V3.2 about 85K tasks and 1,827 synthesized envir
 **"Reasoning or Memorization?" (Jul 2025; AAAI 2026).** Qwen2.5 is contaminated on common math benchmarks, so RL gains from random or wrong rewards on MATH-500/AMC/AIME are unreliable; on the clean RandomCalculation generator only accurate rewards help.
 Source: https://arxiv.org/abs/2507.10532
 
-Practice: OLMo 3 `decon` (sampled n-grams + cluster expansion, remove all splits of each benchmark); Gemma 3/4 decontaminate eval sets from pretraining; Qwen3 filters responses overlapping validation items; DeepSeek-R1 references an n-gram decontamination appendix (method details not read); DeepSeek-V4, Kimi K3, GLM-5, MiniMax-M2 report no procedure in the text read.
+Practice: OLMo 3 `decon` (sampled n-grams + cluster expansion, remove all splits of each benchmark); Gemma 3/4 decontaminate eval sets from pretraining; Qwen3 filters responses overlapping validation items; DeepSeek-R1 removes any pretraining text segment with a 10-gram match to evaluation questions or solutions (about six million potential pretraining texts removed in math alone) and applies the same n-gram filter to its math SFT data and RL prompts (taken only from pre-2023 competitions), while admitting n-grams cannot catch paraphrases; DeepSeek-V4, Kimi K3, GLM-5, MiniMax-M2 report no procedure in the text read.
 **Update lessons: D13** add the RLVR contamination paper as the main 2025 warning; add decon as the open tool; add "test on several model families before trusting an RL gain".
 
 ---
@@ -360,12 +363,12 @@ Practice: OLMo 3 `decon` (sampled n-grams + cluster expansion, remove all splits
 ## 14. Not verified or not found
 
 - Qwen3.5 text-model technical report with a token count: no primary source found (only the release post and Qwen3.5-Omni report).
-- Qwen3.6 / Qwen3.8 text-model reports: no primary source found. "Qwen3.8-Next" is named only in the Qwen3.8-Omni abstract.
+- Qwen3.6 technical report and any Qwen3.8 data report: no primary source found. Qwen3.8-Next has only an architecture paper (arXiv 2608.30320) with relative, not absolute, token counts.
 - Kimi K3 total pretraining tokens: not found in the parts of the paper read.
 - Gemma 4 token counts and mix: not disclosed.
-- GLM-5: 27T vs 28.5T tokens is not reconciled in the paper.
+- GLM-5: 27T is the pretraining corpus and 28.5T the total for all base-model stages; the paper gives no explicit sum, so treat the 1.55T mid-training gap as our arithmetic.
 - DeepSeek-V4 decontamination, mix proportions and RL environment counts: not disclosed in the text read.
-- MiniMax M2.5 standalone report: no primary source found.
+- MiniMax M2.5 standalone report: no primary source found (the M2-series report, arXiv 2605.26494, covers M2 through M2.7; its pretraining numbers are for M2).
 - Mistral Large 3: no technical report found; only the release post.
 
 ---

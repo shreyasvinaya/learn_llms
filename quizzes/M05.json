@@ -158,7 +158,7 @@
       "prompt": "What is the main reason GPT-2 and most later LLMs run BPE on UTF-8 bytes rather than on Unicode characters?",
       "options": [
         {
-          "text": "With a 256-symbol base vocabulary, every possible string is encodable, so there is never an unknown token, without spending vocabulary on ~150k code points.",
+          "text": "With a 256-symbol base vocabulary, every possible string is encodable, so there is never an unknown token, without spending vocabulary on ~160k Unicode characters.",
           "correct": true,
           "why": "Correct. Bytes cover everything; merges then build multi-byte characters and words as frequency justifies."
         },
@@ -457,7 +457,7 @@
         {
           "text": "Combining marks are deleted during pre-tokenization, so there is less text to encode.",
           "correct": false,
-          "why": "Pre-tokenization only splits text, it never deletes anything; decode(encode(s)) must still equal s. The byte count (139) is the same for both tokenizers."
+          "why": "Pre-tokenization only splits text, it never deletes anything; decode(encode(s)) must still equal s. The byte count (136) is the same for both tokenizers."
         }
       ],
       "explanation": "BPE merges operate inside pre-tokens only. In Unicode, Indic vowel signs and the virama are combining marks (`\\p{M}`), not letters (`\\p{L}`), so Qwen3's `\\p{L}+` broke words at each mark. Qwen3.5 adds `\\p{M}` to the letter class, so a whole word is one pre-token and frequent words can become single tokens; together with the larger vocabulary that cut the Hindi sentence from 52 to 21 tokens. English has no combining marks, so it was unaffected."

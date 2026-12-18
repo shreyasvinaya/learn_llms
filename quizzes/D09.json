@@ -73,15 +73,11 @@
       "common_errors": [
         {
           "value": 6.26,
-          "why": "This is the share of pairs that stay inside a document (what document masking keeps), not the share that crosses documents. The question asks for 1 minus this."
+          "why": "This is the share of pairs that stay inside a document (what document masking keeps, close to 1/k = 1/16), not the share that crosses documents. The question asks for 1 minus this."
         },
         {
           "value": 50,
           "why": "50% is the share of the full s x s matrix removed by the causal mask. It is not related to document boundaries."
-        },
-        {
-          "value": 6.25,
-          "why": "1/k = 1/16 is the within-document share for large documents. The cross-document share is 1 - 1/k, about 93.7%."
         }
       ],
       "explanation": "Causal pairs: s(s+1)/2 = 8192 x 8193 / 2 = 33,558,528. Within-document pairs: 16 x 512 x 513 / 2 = 2,101,248. Cross-document share = 1 - 2,101,248 / 33,558,528 = 93.74%, close to the approximation 1 - 1/k = 1 - 1/16 = 93.75%. Without document masking, almost all of the attention in this row connects unrelated documents."
@@ -319,7 +315,7 @@
         {
           "text": "Annealing does nothing for models above 8B, so skip mid-training for a 32B model.",
           "correct": false,
-          "why": "Every 2024-2026 recipe at 32B and above (Qwen3, OLMo 3 32B, DeepSeek-V3/V4, GLM-5) still has a quality anneal or mid-training phase. Smaller gains on one benchmark do not mean no gains overall."
+          "why": "Published 2025-2026 recipes at 32B and above (Qwen3, OLMo 3 32B, DeepSeek-V4, GLM-5) still have a quality anneal or mid-training phase. Smaller gains on one benchmark do not mean no gains overall."
         },
         {
           "text": "The 8B gains were caused by contamination, so annealing results are never trustworthy.",
@@ -354,7 +350,7 @@
         {
           "text": "It raises the risk of benchmark contamination, because instruction datasets often contain benchmark training splits or near-copies of test items.",
           "correct": true,
-          "why": "Correct. OLMo 3's decontamination found complete GSM8K leakage in one source; decontaminate against all benchmark splits before you use the data."
+          "why": "Correct. OLMo 3's decontamination found complete GSM8K leakage in its candidate data; decontaminate against all benchmark splits before you use the data."
         },
         {
           "text": "It has no effect on base-model behavior, because the base model is evaluated with few-shot prompts.",
@@ -364,7 +360,7 @@
         {
           "text": "The chat format used for instruction data in mid-training should match the post-training chat format.",
           "correct": true,
-          "why": "Correct. Two different formats give the model two conventions; SmolLM3 used the same ChatML format for its reasoning mid-training as for SFT."
+          "why": "Correct. Two different formats give the model two conventions; SmolLM3 used the ChatML chat format for its reasoning mid-training data."
         },
         {
           "text": "It replaces SFT, so a model with reasoning mid-training needs no post-training.",

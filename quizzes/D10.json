@@ -148,7 +148,7 @@
           "why": "The facts-vs-format issue is about responses stating facts the base model does not know, regardless of difficulty. Llama 4's pruning targeted easy prompts because they add little and restrict RL exploration."
         }
       ],
-      "explanation": "When RL follows SFT, SFT's job is format and a good start, not maximum imitation. Llama 4 pruned 50% of easy SFT data (95% for Behemoth); s1 and Qwen3 also drop prompts the model already solves. Keep SFT small, hard and diverse."
+      "explanation": "When RL follows SFT, SFT's job is format and a good start, not maximum imitation. Llama 4 pruned more than 50% of its SFT data as easy (95% for Behemoth); s1 and Qwen3 also drop prompts the model already solves. Keep SFT small, hard and diverse."
     },
     {
       "id": "D10-q06",

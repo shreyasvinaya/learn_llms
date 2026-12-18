@@ -36,7 +36,7 @@ LAB_TARGET=exercise uv run pytest tests/labs/test_l15_decontamination.py -q   # 
 ## Stretch goals
 
 - Choose `n` per benchmark as GPT-3 did: the 5th percentile of item length in tokens, clamped to [8, 13].
-- Instead of dropping whole documents, cut out each matched span plus 200 characters on each side (GPT-3 style) and keep the rest.
+- Instead of dropping whole documents, do what GPT-3 did (Appendix C): remove each matched 13-gram together with a 200-character window around it, discard pieces shorter than 200 characters, and drop the document only if it splits into more than 10 pieces.
 - Go the other way: label benchmark items "clean" or "dirty" from the report, then compare model accuracy on the two subsets (Llama 2 style).
 - Replace the Python `dict` index with a Bloom filter of n-gram hashes and measure memory use for 100k items.
 - Think about paraphrased and translated leaks: n-gram overlap misses them. What would catch them, and at what cost?

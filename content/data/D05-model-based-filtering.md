@@ -17,7 +17,7 @@
 - [Stanford CS336 Language Modeling from Scratch | Spring 2025 | Lecture 13: Data 1](https://www.youtube.com/watch?v=WePxmeXU1xg) — Stanford Online (Percy Liang), ~79 min. Watch for the history of pretraining datasets (C4, CCNet, RefinedWeb, Dolma, DCLM, Nemotron-CC) and how each one's filtering choices shaped the next.
 - [Stanford CS336 Language Modeling from Scratch | Spring 2025 | Lecture 14: Data 2](https://www.youtube.com/watch?v=9Cd0THLS1t0) — Stanford Online (Percy Liang), ~79 min. Watch the filtering section: KenLM and fastText as the two cheap workhorses, the general "target vs raw" selection framing, and toxicity filtering.
 - [Deep Dive into LLMs like ChatGPT](https://www.youtube.com/watch?v=7xTGNNLPyMI) — Andrej Karpathy, ~3 h 31 min. Watch only the first ~15 minutes: a walk through the FineWeb pipeline (URL filtering, extraction, language filtering, PII removal) with real example documents.
-- [Stanford CS25: V4 I Behind the Scenes of LLM Pre-training: StarCoder Use Case](https://www.youtube.com/watch?v=jm2hyJLFfN8) — Loubna Ben Allal (Hugging Face), ~62 min. Watch for how a team that built FineWeb-Edu and StarCoder thinks about filtering ablations, PII redaction and opt-outs.
+- [Stanford CS25: V4 I Behind the Scenes of LLM Pre-training: StarCoder Use Case](https://www.youtube.com/watch?v=jm2hyJLFfN8) — Stanford Online (speaker Loubna Ben Allal, Hugging Face), ~62 min. Watch for how a team that built FineWeb-Edu and StarCoder thinks about filtering ablations, PII redaction and opt-outs.
 
 ## Why model-based filtering
 
@@ -25,7 +25,7 @@
 
 Heuristic filters (D03) are rules on surface statistics: fraction of lines ending in punctuation, mean word length, repeated n-grams, symbol ratios. They remove obvious junk (menus, spam keyword lists, error logs) cheaply and with high precision. They cannot answer the question you really care about: *will training on this page make the model better at the things I want?* A grammatical, well-formatted page about celebrity gossip and a grammatical, well-formatted explanation of the Krebs cycle look the same to a heuristic.
 
-A model-based filter learns a score $s(x)$ for a document $x$ from examples of what "good" looks like. Three families exist, in increasing cost and increasing power:
+A model-based filter learns a score $s(x)$ for a document $x$ from examples of what "good" looks like. Four families exist, in increasing cost and increasing power:
 
 1. **Reference-domain likelihood**: train a language model on a trusted corpus (Wikipedia) and score pages by how likely that model finds them (CCNet, 2019).
 2. **Binary classifiers**: train a cheap classifier to separate a curated positive set from random web text (GPT-3's filter, DCLM's fastText, 2024).
@@ -47,7 +47,7 @@ Two quantities fall out of any rule and must be checked against your training bu
 
 For a 32B model, the compute-optimal Chinchilla budget is about $20 \times 32 \times 10^9 = 640\text{B}$ tokens (see O01), but 2025-2026 models of this size are trained far past that, on 15-36T tokens (Qwen3 used 36T for all sizes). A filter that leaves 1T unique tokens is fine for a 640B-token run and a problem for a 15T-token run, because repetition beyond about 4 epochs stops paying (see D07).
 
-One useful mental model: a quality classifier estimates how much a document looks like the **target distribution** (the positives) instead of the **raw distribution** (the web). Importance resampling methods such as DSIR make this explicit by sampling with weight $p_{\text{target}}(x) / p_{\text{raw}}(x)$. A binary classifier trained on balanced positives and negatives outputs $P(\text{pos} \mid x)$, and the odds $P(\text{pos} \mid x) / P(\text{neg} \mid x)$ are exactly that density ratio. So "keep the top 10% by classifier score" means "keep the 10% of the web that most over-represents the target relative to the web". Choose the target and you choose what the model learns.
+One useful mental model: a quality classifier estimates how much a document looks like the **target distribution** (the positives) instead of the **raw distribution** (the web). Importance resampling methods such as DSIR make this explicit by sampling with weight $p_{\text{target}}(x) / p_{\text{raw}}(x)$. A binary classifier trained on balanced positives and negatives outputs $P(\text{pos} \mid x)$, and, if the classifier is well calibrated, the odds $P(\text{pos} \mid x) / P(\text{neg} \mid x)$ equal that density ratio. So "keep the top 10% by classifier score" means "keep the 10% of the web that most over-represents the target relative to the web". Choose the target and you choose what the model learns.
 
 ## Perplexity filtering with KenLM (CCNet)
 
@@ -76,9 +76,9 @@ CCNet (Wenzek et al., 2019, Facebook AI) was the first widely used Common Crawl 
 1. Deduplicates paragraphs by hashing (the first 64 bits of the SHA-1 of each normalized paragraph).
 2. Identifies the language with the fastText language-ID model (176 languages) and keeps pages whose top-language score is above 0.5.
 3. Trains a SentencePiece tokenizer and a **5-gram Kneser-Ney KenLM model on Wikipedia** in that language (48 languages released).
-4. Scores every paragraph's perplexity and splits each language into three equal-size parts, **head, middle and tail**, by perplexity terciles. Thresholds are set per language because, for example, the English model was trained on 534 MB of Wikipedia text and the Gujarati model on 12 MB, so their perplexity scales differ.
+4. Scores every paragraph's perplexity and splits each language into three equal-size parts, **head, middle and tail**, by perplexity terciles. Thresholds are set per language because, for example, the English model was trained on 534M of Wikipedia text and the Gujarati model on only 12M (the paper gives no unit), so their perplexity scales differ.
 
-CCNet itself did not delete the tail; it labeled it. Users chose. The head gave clearly better word embeddings and BERT models than the tail. Later datasets used the labels as filters: LLaMA 1 (2023) used CCNet with a linear classifier on top, RedPajama-V2 ships CCNet perplexity as a quality signal, and Nemotron-CC (2024) still applies a KenLM perplexity filter to its low-quality buckets.
+CCNet itself did not delete the tail; it labeled it. Users chose. fastText word embeddings trained on the head beat those trained on the middle and tail, and BERT-base models trained on head data beat ones trained on Wikipedia. Later datasets used the labels as filters: LLaMA 1 (2023) used CCNet with a linear classifier on top, RedPajama-V2 ships CCNet perplexity as a quality signal, and Nemotron-CC (2024) still applies a KenLM perplexity filter to its low-quality buckets.
 
 A minimal scoring loop, with the `kenlm` Python bindings:
 
@@ -202,7 +202,7 @@ Running a 70B model over 15T tokens is out of the question (see the worked examp
 - **Decision**: round the prediction, keep pages scoring **3 or higher**. As a binary classifier at threshold 3 it reaches **F1 = 82%** on the held-out set.
 - **Result**: **FineWeb-Edu, 1.3T tokens** out of FineWeb's 15T (about 8.7%). A 5.4T-token variant with threshold 2 was released too. In their 1.71B-parameter, 350B-token ablations, MMLU went from 33% to 37% and ARC from 46% to 57%.
 
-This "LLM labels a sample, small model labels everything" pattern is now standard. Llama 3 (2024) used fastText and RoBERTa-based classifiers trained on Llama 2 predictions, with DistilRoBERTa for per-document scores, and separate classifiers for code and math/reasoning pages. Qwen3 (2025) describes a multilingual annotation system that labeled over 30T tokens by educational value, field, domain and safety, and then chose the mixture at the *instance* level with small proxy models. SmolLM2's FineMath and Stack-Edu (D06) are the same recipe for math and code.
+This "LLM labels a sample, small model labels everything" pattern is now standard. Llama 3 (2024) used a fastText classifier ("would Wikipedia reference this?") plus RoBERTa-based classifiers trained on Llama 2 predictions, with DistilRoBERTa for per-document scores, and separate classifiers for code and math/reasoning pages. Qwen3 (2025) describes a multilingual annotation system that labeled over 30T tokens by educational value, field, domain and safety, and then chose the mixture at the *instance* level with small proxy models. SmolLM2's FineMath and Stack-Edu (D06) are the same recipe for math and code.
 
 Two design choices matter more than the architecture:
 
@@ -226,7 +226,7 @@ DCLM and FineWeb-Edu both throw away about 90% of their input. For a 7B model tr
 
 The fix is to *keep more tokens without lowering average quality much*. Nemotron-CC did four things:
 
-1. **Better extraction**: switching from Trafilatura to jusText gave 57% more high-quality tokens before heuristic filtering (28.6% more after it) (D03).
+1. **Better extraction**: switching from Trafilatura to jusText gave 28.6% more high-quality tokens after the same heuristic filtering; also skipping the heuristic filters raised the gain to 57.4% (D03).
 2. **An ensemble of classifiers** instead of one.
 3. **Fewer heuristic filters on high-quality data**: heuristics had removed 18% of the tokens the classifiers rated highest.
 4. **Synthetic rephrasing** of low-quality pages (to clean them) and high-quality pages (to get new variants), see D08.
@@ -263,7 +263,7 @@ Practical rule for a 30-40B model on 15T+ tokens: score everything with 2-3 diff
 
 **Label once, filter later.** Instead of one keep/drop score, attach several labels to every document and choose subsets later by querying the labels. Qwen3 (May 2025) labeled over 30T tokens by educational value, field, domain and safety. **Essential-Web v1.0** (June 2025) labeled 24T tokens with a 12-category taxonomy (topic, format, complexity, quality) using a 0.5B-parameter annotator distilled from Qwen2.5-32B-Instruct. Simple label queries then gave domain sets that beat specialized ones (STEM +24.5%, web code +14.3%, medical +8.6% relative), though not for math (-8.0%). OLMo 3's 24 topics × 20 quality tiers is the same pattern. GLM-5 (February 2026) adds a different axis: next to a DCLM-style classifier on sentence embeddings, a **"World Knowledge" classifier**, tuned on Wikipedia entries and LLM labels, recovers factual content from medium-low-quality pages that a style-based classifier would drop.
 
-**Generative Curation (GC-LLM).** Ryan et al. (December 2026) replace both the HTML extractor and the filter with an LLM prompted by a natural-language specification of useful training data. On a fixed Common Crawl pool it kept **13.5x the tokens of DCLM and 1.3x those of Nemotron-CC**, and 157M-2.9B models trained on it reached up to 12.9% lower bits per byte than both. Running an LLM on every page is too expensive, so they distill it into a cascade: fastText, then a 26M-parameter transformer, then a 68M-parameter BERT, which agrees with the LLM on 94.6% of decisions. The released **Atlantic-CC** has 17.1T tokens. It is the FineWeb-Edu pattern (expensive judge on a sample, cheap model on everything) applied to extraction plus filtering, and the newest evidence that "keep the top 10%" throws away too much for long runs. Evidence so far is at small model scale (up to 2.9B); treat it as a strong candidate, not a settled default.
+**Generative Curation (GC-LLM).** Ryan et al. (December 2026) replace both the HTML extractor and the filter with an LLM prompted by a natural-language specification of useful training data. On a fixed Common Crawl pool it kept **13.5x the tokens of DCLM and 1.3x those of Nemotron-CC**, and 157M-2.9B models trained on it reached up to 12.9% lower bits per byte than both. Running an LLM on every page is too expensive, so they distill it into a cascade: fastText, then a 26M-parameter transformer, then a 68M-parameter BERT. The cascade agrees with the LLM on 94.6% of decisions. The released **Atlantic-CC** has 17.1T tokens. It is the FineWeb-Edu pattern (expensive judge on a sample, cheap model on everything) applied to extraction plus filtering, and the newest evidence that "keep the top 10%" throws away too much for long runs. Evidence so far is at small model scale (up to 2.9B); treat it as a strong candidate, not a settled default.
 
 ## Toxicity, NSFW and PII
 
@@ -273,9 +273,9 @@ Safety filtering happens at three granularities, from cheapest to most expensive
 
 - **Domain and URL**: drop pages from known adult, malware or hate domains. FineWeb uses the **UT1 blocklist** (a French university-maintained list of adult and other categories) plus a check for adult words in the URL. Llama 3 removes domains ranked harmful under Meta's safety standards and domains known to have adult content.
 - **Word lists**: C4 dropped any page containing a single word from a public list of "bad words". Llama 3 uses "dirty word" counts to catch adult sites missing from blocklists. Word lists are high-recall and low-precision (see bias below).
-- **Classifiers**: Dolma (Ai2, 2024) trained fastText classifiers on the **Jigsaw Toxic Comments** dataset for "hate" and "NSFW", ran them on every sentence and removed sentences above a threshold. Its "High" threshold ($\tau = 0.4$) removed 5.5-7.3% of content; its "Low" threshold ($\tau = 0.0004$) removed 29-35%. The aggressive setting actually gave slightly better downstream scores, but Dolma used the High threshold to keep enough tokens.
+- **Classifiers**: Dolma (Ai2, 2024) trained fastText classifiers on the **Jigsaw Toxic Comments** dataset for "hate" and "NSFW", ran them on every sentence and removed sentences above a threshold. Its "High" threshold ($\tau = 0.4$) removed 5.5-7.3% of content; its "Low" threshold ($\tau = 0.0004$) removed 29-35%. The aggressive setting generally gave better downstream scores, but Dolma used the High threshold to keep enough tokens.
 
-Toxicity filtering has a known trade-off. Longpre et al. (2023, "A Pretrainer's Guide to Training Data", 28 models of 1.5B parameters) found that removing toxic text reduces toxic generations but also hurts the model's ability to *recognize* toxicity, and costs some general performance. Li et al. (ICML 2025, "When Bad Data Leads to Good Models") pretrained OLMo-1B models with varying shares of toxic data and found that more toxic data made the toxicity concept more linearly separable inside the model, so post-training or inference-time steering removed toxicity *more* cleanly. The 2025 consensus: remove the worst (CSAM, explicit sexual content, extreme hate) and keep enough of the rest for the model to understand it; handle behavior in post-training (M15-M16).
+Toxicity filtering has a known trade-off. Longpre et al. (2023, "A Pretrainer's Guide to Training Data", 28 models of 1.5B parameters) found that removing toxic text reduces toxic generations but also hurts the model's ability to *recognize* toxicity, and costs some general performance. Li et al. (ICML 2025, "When Bad Data Leads to Good Models") pretrained OLMo-1B models with varying shares of toxic data and found that more toxic data made the toxicity concept more linearly separable inside the model, so post-training or inference-time steering removed toxicity *more* cleanly. A common 2025 position: remove the worst (CSAM, explicit sexual content, extreme hate) and keep enough of the rest for the model to understand it; handle behavior in post-training (M15-M16).
 
 ### PII detection and redaction
 
@@ -285,7 +285,7 @@ At trillion-token scale nearly everyone uses **regular expressions** for high-pr
 
 - Dolma detects emails, IP addresses and phone numbers with regexes. Documents with 5 or fewer PII spans get each span replaced by a placeholder token (`|||EMAIL_ADDRESS|||`, and so on; 0.02% of documents); documents with more are removed (0.001%). Ablations found no measurable effect on model quality from either choice, because so little text is affected.
 - FineWeb anonymizes email addresses and public IP addresses with regexes in its release.
-- For code, StarCoder2 trained a dedicated NER model, **StarPII**, to find names, emails, keys, passwords, IPs and usernames in code, issues and PRs, and Dolma used the `detect-secrets` library for API keys.
+- For code, StarCoder (2023) trained a dedicated NER model, **StarPII**, to find names, emails, keys, passwords, IPs and usernames; StarCoder2 (2024) reused it on source code, issues, pull requests and StackOverflow. Dolma used the `detect-secrets` library for API keys.
 
 ```python
 import re
@@ -315,7 +315,7 @@ A newer category is filtering text that gives serious uplift for weapons of mass
 Filters are trained on someone's idea of quality, and that idea is not neutral.
 
 - **Word lists**: Dodge et al. (2021) audited C4 and found that its bad-word blocklist removed documents in African American English and Hispanic-aligned English at much higher rates (42% and 32%) than White-aligned English (6.2%), and disproportionately removed text about LGBTQ+ identities.
-- **Classifiers**: Gururangan et al. (2022) ran GPT-3's quality filter (positives: Wikipedia, books, WebText) on U.S. high-school newspaper articles. Articles from larger schools and from wealthier, more educated, urban ZIP codes were more likely to be rated "high quality"; the score did not track factuality or literary awards.
+- **Classifiers**: Gururangan et al. (2022) ran GPT-3's quality filter (positives: Wikipedia, books, WebText) on U.S. high-school newspaper articles. Articles from larger schools and from wealthier, more educated, urban ZIP codes were more likely to be rated "high quality"; the score did not track factuality or literary acclaim.
 - **Perplexity**: a Wikipedia reference model penalizes dialects and registers under-represented in Wikipedia, and its thresholds differ across languages.
 
 What to do about it: audit what each filter removes (sample rejected documents by topic, dialect, language and domain, not only accepted ones); use several reference sets and ensembles; prefer soft weights over hard cutoffs; and evaluate the model on the populations and tasks you care about, not only MMLU.
@@ -328,7 +328,7 @@ What to do about it: audit what each filter removes (sample rejected documents b
 - **Poison survives post-training.** Zhang et al. (2024) pretrained 600M-7B models; poisoning 0.1% of the data was enough for 3 of 4 attack goals to persist through SFT and DPO, and a denial-of-service backdoor worked at 0.001%.
 - **The number of poison documents needed is roughly constant, not a fraction.** Souly et al. (Anthropic, UK AISI and Turing Institute, 2025) pretrained 600M-13B models on Chinchilla-optimal data (6B-260B tokens) and found that about **250 poisoned documents** implanted a backdoor at every size, even though the largest model saw over 20 times more clean data.
 
-Worked example. Assume each poisoned document is about 1,000 tokens. In a 260B-token run, 250 documents are $250{,}000 / 2.6 \times 10^{11} \approx 10^{-6}$, about 0.0001% of training tokens. In a 32B model's 15T-token run, the same 250 documents are about $1.7 \times 10^{-8}$ of the data. If the constant-count result holds at this scale, no fraction-based filter tuned to "catch the noisy 1%" will notice them.
+Worked example. The paper's poisoned documents average about 1,680 tokens, so 250 of them are about 420,000 tokens. In a 260B-token run, that is $420{,}000 / 2.6 \times 10^{11} \approx 1.6 \times 10^{-6}$, about 0.00016% of training tokens. In a 32B model's 15T-token run, the same 250 documents are about $2.8 \times 10^{-8}$ of the data. If the constant-count result holds at this scale, no fraction-based filter tuned to "catch the noisy 1%" will notice them.
 
 ### Defenses
 
@@ -373,12 +373,12 @@ What is superseded: a single top-10% classifier cut (DCLM-Baseline, 2024) is sti
 - **Nemotron-CC (NVIDIA, 2024)**: 3-classifier max-of-buckets ensemble, heuristics skipped on high-quality data, rephrasing; 6.3T tokens with 4.4T unique real.
 - **Qwen3 (Alibaba, May 2025)**: over 30T tokens labeled by educational value, field, domain and safety; mixture chosen per instance with proxy-model ablations.
 - **OLMo 3 (Ai2, November 2025)**: fastText quality classifier (OH-2.5, ELI5, UltraChat, WildChat positives) plus a topic classifier; 24 × 20 buckets; quality-aware upsampling up to 7x → 5.9T-token Dolma 3 Mix.
-- **Kimi K2 (Moonshot, 2025)**: rephrased high-quality knowledge text instead of filtering harder (D08).
+- **Kimi K2 (Moonshot, 2025)**: rephrased high-quality knowledge and math text to get more learning signal per token instead of repeating it for more epochs (D08).
 - **gpt-oss (OpenAI, August 2025)**: reused GPT-4o's CBRN pretraining filters ([model card](https://arxiv.org/abs/2508.10925)).
 - **GLM-5 (Zhipu, February 2026)**: DCLM-style sentence-embedding classifier plus a "World Knowledge" classifier; math/science data LLM-scored with synthetic, AI-generated and templated text excluded ([report](https://arxiv.org/abs/2602.15763)).
 - **DeepSeek-V4 (April 2026)**: 32T (Flash) and 33T (Pro) tokens; web filtering removes batched auto-generated and templated content to reduce model-collapse risk ([report](https://arxiv.org/abs/2606.19348)).
 - **Generative Curation (December 2026)**: LLM curator distilled into a fastText → 26M → 68M cascade; 13.5x DCLM's tokens from the same pool; Atlantic-CC, 17.1T tokens ([paper](https://arxiv.org/abs/2612.02061)).
-- **Closed labs** (GPT-5, Gemini 3 and Claude model cards) confirm the same building blocks, including deduplication, quality and safety classifiers and PII filtering, but publish no numbers.
+- **Closed labs** confirm the same building blocks but publish no numbers: the Gemini 3 Pro model card lists deduplication, safety filtering and quality filtering; the GPT-5 system card mentions quality filtering, safety classifiers and filtering to reduce personal information; Claude model cards mention deduplication and classification.
 
 ## Common mistakes and misconceptions
 
@@ -391,6 +391,16 @@ What is superseded: a single top-10% classifier cut (DCLM-Baseline, 2024) is sti
 - "Poisoning needs a fixed fraction of the data, so bigger datasets dilute it." → About 250 documents sufficed from 600M to 13B parameters; the absolute count matters, not the fraction.
 - "A filter is neutral; it just removes junk." → Word lists and quality classifiers remove dialects, minority-identity text and lower-income sources at higher rates. Audit what you remove.
 - "A fluent page is a good page, so LLM-generated web text passes for free." → Batched, templated generated pages are a 2026 filtering target (DeepSeek-V4, GLM-5); fluency is exactly why style-based classifiers let them through.
+
+## Lab
+
+**L13 · Heuristic Cleaning and PII Redaction** (`labs/l13_cleaning/`). The lab is shared with D03. It builds the cheap rule-based stage that runs before the model-based filters in this lesson. From this lesson it uses the PII part: step 6 writes regexes that redact e-mail addresses, IPv4 addresses and phone numbers, and the tests also check cases that must not be redacted.
+
+```bash
+uv run pytest tests/labs/test_l13_cleaning.py                       # reference solution
+LAB_TARGET=exercise uv run pytest tests/labs/test_l13_cleaning.py   # your attempt
+```
+
 
 ## Read more
 

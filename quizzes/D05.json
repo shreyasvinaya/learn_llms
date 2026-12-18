@@ -29,7 +29,7 @@
           "why": "This mixes up two separate filters. The fastText classifier does not use KenLM perplexity, and DCLM found the classifier beat perplexity filtering (30.2 vs 29.0 CORE at 1B)."
         }
       ],
-      "explanation": "A binary classifier estimates how much a page looks like the positives versus random web text, so choosing positives chooses the target distribution. DCLM compared targets with controlled training runs; OH-2.5 + ELI5 (clear, question-answering explanations) selected the 10% of Common Crawl that trained the best 7B model."
+      "explanation": "A binary classifier estimates how much a page looks like the positives versus random web text, so choosing positives chooses the target distribution. DCLM compared targets with controlled training runs; OH-2.5 + ELI5 (clear, question-answering explanations) selected the top 10% of heuristically filtered Common Crawl, which trained the best 7B model."
     },
     {
       "id": "D05-q02",
@@ -68,7 +68,7 @@
           "why": "CCNet tokenizes every language with its own SentencePiece model and computes per-token perplexity the same way. The issue is the reference model, not the unit."
         },
         {
-          "text": "Each language's KenLM model is trained on a different-size Wikipedia (534 MB for English vs 12 MB for Gujarati), so perplexity scales are not comparable across languages.",
+          "text": "Each language's KenLM model is trained on a different-size Wikipedia (534M of text for English vs 12M for Gujarati), so perplexity scales are not comparable across languages.",
           "correct": true,
           "why": "Correct. A small reference corpus gives a model that finds everything surprising; the CCNet authors attribute the differing distributions to Wikipedia size, not to the languages having less quality text."
         },
@@ -83,7 +83,7 @@
           "why": "An engineering constraint would not justify different numeric thresholds. Separate models are trained per language, but the reason for per-language cutoffs is that their perplexity scales differ."
         }
       ],
-      "explanation": "Perplexity is relative to the reference model. A Gujarati 5-gram trained on 12 MB and an English 5-gram trained on 534 MB put text on different scales, so CCNet sets terciles per language. The same logic applies to any score whose scale depends on its training data, including per-language quality classifiers (see D06's FineWeb2)."
+      "explanation": "Perplexity is relative to the reference model. A Gujarati 5-gram trained on 12M of text and an English 5-gram trained on 534M put text on different scales, so CCNet sets terciles per language. The same logic applies to any score whose scale depends on its training data, including per-language quality classifiers (see D06's FineWeb2)."
     },
     {
       "id": "D05-q04",
@@ -305,7 +305,7 @@
         {
           "text": "Use a secrets scanner (e.g. detect-secrets) or a dedicated model on code to catch API keys and passwords.",
           "correct": true,
-          "why": "Correct. Code has its own PII types (keys, tokens, passwords); Dolma used detect-secrets and StarCoder2 trained StarPII."
+          "why": "Correct. Code has its own PII types (keys, tokens, passwords); Dolma used detect-secrets; StarCoder trained StarPII and StarCoder2 reused it."
         },
         {
           "text": "Skip PII handling, because deduplication already removes any string that could be memorized.",
@@ -365,7 +365,7 @@
         {
           "text": "An attacker might need only a few hundred documents, about $10^{-8}$ of the data, so fraction-based quality filters will not catch them; you need provenance, dedup, anomaly detection and behavioral tests.",
           "correct": true,
-          "why": "Correct. 250 documents of ~1,000 tokens are about $1.7 \\times 10^{-8}$ of 15T tokens, far below any noise level a quality filter is tuned for."
+          "why": "Correct. 250 documents of ~1,680 tokens (the paper's average) are about $2.8 \\times 10^{-8}$ of 15T tokens, far below any noise level a quality filter is tuned for."
         },
         {
           "text": "Only models above 13B are vulnerable, because smaller models cannot memorize triggers.",
@@ -412,7 +412,7 @@
       "difficulty": 2,
       "ref": "Every quality filter encodes a notion of whose text is \"good\"",
       "prompt": "Explain how a quality filter can introduce social bias into pretraining data, with two concrete published examples, and describe how you would audit your own filter before using it.",
-      "reference_answer": "A quality filter is trained on someone's idea of good text (a word list, a reference corpus like Wikipedia/books, or an LLM rubric), and it removes text that differs from that idea, not just junk. Example 1: Dodge et al. (2021) found C4's bad-word blocklist removed African American English documents at 42% and Hispanic-aligned English at 32% versus 6.2% for White-aligned English, and removed a lot of non-offensive text about LGBTQ+ identities. Example 2: Gururangan et al. (2022) found GPT-3's quality classifier rated high-school newspaper articles from larger, wealthier, more educated and urban areas as higher quality, and its score did not track factuality or awards. Perplexity filters against Wikipedia similarly penalize dialects and informal registers. Audit: sample the *rejected* documents, not only the kept ones; tag them by topic, dialect, language, region and domain (with topic classifiers or dialect identifiers); compare removal rates across groups; check whether removed pages are actually harmful or just non-standard; try alternative or ensemble reference sets and soft weighting instead of hard cutoffs; and evaluate the trained proxy model on tasks and populations you care about, not only MMLU.",
+      "reference_answer": "A quality filter is trained on someone's idea of good text (a word list, a reference corpus like Wikipedia/books, or an LLM rubric), and it removes text that differs from that idea, not just junk. Example 1: Dodge et al. (2021) found C4's bad-word blocklist removed African American English documents at 42% and Hispanic-aligned English at 32% versus 6.2% for White-aligned English, and removed a lot of non-offensive text about LGBTQ+ identities. Example 2: Gururangan et al. (2022) found GPT-3's quality classifier rated high-school newspaper articles from larger, wealthier, more educated and urban areas as higher quality, and its score did not track factuality or literary acclaim. Perplexity filters against Wikipedia similarly penalize dialects and informal registers. Audit: sample the *rejected* documents, not only the kept ones; tag them by topic, dialect, language, region and domain (with topic classifiers or dialect identifiers); compare removal rates across groups; check whether removed pages are actually harmful or just non-standard; try alternative or ensemble reference sets and soft weighting instead of hard cutoffs; and evaluate the trained proxy model on tasks and populations you care about, not only MMLU.",
       "rubric": [
         "Explains the mechanism: the filter encodes a target notion of quality, so it removes text that is different, not only text that is bad.",
         "Gives the C4 blocklist example with the dialect / identity finding (numbers optional but direction correct).",

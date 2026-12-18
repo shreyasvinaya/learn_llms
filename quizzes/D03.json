@@ -89,7 +89,7 @@
           "why": "Diversity matters, but a higher quality fraction is not bad in itself. The point is the absolute count of high-quality tokens: 127B vs 80B, +57.4%."
         }
       ],
-      "explanation": "Extraction is a precision/recall trade-off. Precision-oriented settings remove boilerplate and some real content. For a 30-40B model trained on 15-20T+ tokens, the binding constraint is the number of unique good tokens. Nemotron-CC therefore maximized recall (+57.4% high-quality tokens) and let model-based quality buckets decide the mixture."
+      "explanation": "Extraction is a precision/recall trade-off. Precision-oriented settings remove boilerplate and some real content. For a 30-40B model trained on 10-20T tokens, the binding constraint is the number of unique good tokens. Nemotron-CC therefore maximized recall (+57.4% high-quality tokens) and let model-based quality buckets decide the mixture."
     },
     {
       "id": "D03-q04",
@@ -288,7 +288,7 @@
         {
           "text": "Keep the domain blocked; false positives are harmless because the web is huge.",
           "correct": false,
-          "why": "Removing a large platform removes many good, diverse pages. At 15-20T token targets, unnecessary loss of good tokens is a real cost; RefinedWeb called out exactly this false-positive pattern."
+          "why": "Removing a large platform removes many good, diverse pages. At 10-20T token targets, unnecessary loss of good tokens is a real cost; RefinedWeb called out exactly this false-positive pattern."
         },
         {
           "text": "Remove URL filtering and rely on a bad-word list over page text.",
@@ -373,7 +373,7 @@
         {
           "text": "Pick A because removing more data always means higher quality per token.",
           "correct": false,
-          "why": "Quality per token is what the ablation measures; it is not guaranteed by removing more. And yield matters: a 32B model needs 15-20T tokens."
+          "why": "Quality per token is what the ablation measures; it is not guaranteed by removing more. And yield matters: a 32B model needs 10-20T tokens."
         }
       ],
       "explanation": "FineWeb's recipe: same model, same hyperparameters, same number of training tokens randomly sampled from each data version, two seeds with different data subsets and initializations, and benchmarks selected for low seed variance and monotonic improvement. Report token yield next to the score, because a filter that wins at equal tokens may still force data repetition at full scale."

@@ -26,7 +26,7 @@
         {
           "text": "Preference tuning uses a larger learning rate, so it moves the model further.",
           "correct": false,
-          "why": "The opposite is usually true: DPO learning rates are typically 10× or more below SFT ones. Moving further is not the same as moving toward better behavior."
+          "why": "The opposite is usually true: DPO learning rates are usually well below SFT ones (Tülu 3 8B uses 10× lower). Moving further is not the same as moving toward better behavior."
         }
       ],
       "explanation": "SFT can only imitate demonstrations, so its quality is capped by the writer, and it has no negative signal. Preference data compares outputs (often the model's own), gives negative signal on the rejected answer, and needs only a judgment, which is easier than production."

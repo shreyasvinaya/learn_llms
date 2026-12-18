@@ -314,7 +314,7 @@
           "why": "That costs thousands of times more per ablation and lets you run only a handful. The point of small proxies is to run many cheap experiments; fix the metric, not the scale."
         }
       ],
-      "explanation": "Pick evals that move at small scale: cloze-format multiple choice, continuous likelihood metrics, benchmarks like HellaSwag and ARC that rise early. DataDecide: a single 150M-parameter ranking predicted the best corpus at 1B about 80% of the time.",
+      "explanation": "Pick evals that move at small scale: cloze-format multiple choice, continuous likelihood metrics, benchmarks like HellaSwag and ARC that rise early. DataDecide: a ranking from single 150M-parameter runs got about 80% of pairwise corpus comparisons right at 1B.",
       "ref": "Which signals to trust at small scale"
     },
     {
@@ -386,7 +386,7 @@
         {
           "text": "Lower the overall math weight, add synthetic and rephrased math, and put more of the math in a late stage",
           "correct": true,
-          "why": "Right. This brings epochs back under ~4 while keeping math strong where it matters most, as SmolLM3 did by raising math from 3% to 13% only in the final stage."
+          "why": "Right. This brings epochs back under ~4 while keeping math strong where it matters most, as SmolLM3 did by raising math from 3% to 10% and then 13% only in its last ~3T tokens."
         },
         {
           "text": "Keep 7 epochs; repetition is free",

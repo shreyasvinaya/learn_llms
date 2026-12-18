@@ -269,7 +269,7 @@
     {
       "id": "M01-q10",
       "type": "mcq",
-      "difficulty": 2,
+      "difficulty": 1,
       "prompt": "bf16 has fewer mantissa bits than fp16 (7 vs 10). Why did bf16, not fp16, become the default for LLM training?",
       "options": [
         {

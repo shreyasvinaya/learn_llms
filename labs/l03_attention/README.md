@@ -9,9 +9,15 @@ position embeddings (RoPE). Your attention must match
 
 ## Read first
 
-- **M06** — attention and the transformer block
+- **M06** — attention from scratch: scaled dot-product attention, causal mask, multi-head attention
 - **M08** — positional encodings and RoPE
-- **M09** — MHA, MQA, GQA and the KV cache
+- **M09** — MQA, GQA and the KV cache
+
+The lab spans three lessons. After **M06**, do steps 1, 2, 3 and 6 (`causal_mask`,
+`scaled_dot_product_attention`, `repeat_kv` and `MultiHeadAttention.forward`):
+`forward` calls `repeat_kv` on every path (it is the identity when
+`n_kv_heads == n_heads`), and the MHA test uses `rope=False`. After **M08**, do
+steps 4-5 (RoPE). After **M09**, the GQA tests need nothing new.
 
 ## Files
 
@@ -43,6 +49,8 @@ position embeddings (RoPE). Your attention must match
 uv run pytest tests/labs/test_l03_attention.py -q                       # reference
 LAB_TARGET=exercise uv run pytest tests/labs/test_l03_attention.py -q   # your attempt
 LAB_TARGET=exercise uv run pytest tests/labs/test_l03_attention.py -q -k rope   # one group
+# only the M06 parts:
+LAB_TARGET=exercise uv run pytest tests/labs/test_l03_attention.py -q -k "causal_mask or sdpa or repeat_kv or mha_matches"
 ```
 
 ## What the tests check

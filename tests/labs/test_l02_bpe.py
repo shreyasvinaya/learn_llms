@@ -104,7 +104,7 @@ def test_vocab_size_validation() -> None:
         impl.ByteBPETokenizer().train("abc", vocab_size=255)
 
 
-def test_vocab_structure(trained) -> None:
+def test_vocab_structure(trained: "impl.ByteBPETokenizer") -> None:
     assert len(trained.merges) == 400 - 256
     assert sorted(trained.merges.values()) == list(range(256, 400))
     assert trained.special_tokens == {"<|endoftext|>": 400, "<|pad|>": 401}
@@ -114,7 +114,7 @@ def test_vocab_structure(trained) -> None:
         assert trained.vocab[new_id] == trained.vocab[a] + trained.vocab[b]
 
 
-def test_merges_stay_inside_chunks(trained) -> None:
+def test_merges_stay_inside_chunks(trained: "impl.ByteBPETokenizer") -> None:
     for new_id in trained.merges.values():
         text = trained.vocab[new_id].decode("utf-8", errors="replace")
         # GPT-2 chunks carry at most one leading space (or are pure whitespace).
@@ -156,7 +156,7 @@ def test_first_merge_is_most_frequent_pair() -> None:
 # ---- encoding / decoding ----
 
 
-def reference_encode(tok, text: str) -> list[int]:
+def reference_encode(tok: "impl.ByteBPETokenizer", text: str) -> list[int]:
     """Apply every merge, in training order, to each chunk."""
     out: list[int] = []
     for chunk in impl.pretokenize(text):
@@ -175,7 +175,7 @@ def reference_encode(tok, text: str) -> list[int]:
     return out
 
 
-def test_encode_matches_rank_order_reference(trained) -> None:
+def test_encode_matches_rank_order_reference(trained: "impl.ByteBPETokenizer") -> None:
     for text in (HELD_OUT, "lowest newest widest tokenizer", "東京の数据模型 😀🚀!!"):
         assert trained.encode(text) == reference_encode(trained, text)
 
@@ -203,14 +203,14 @@ def test_encode_uses_rank_not_position() -> None:
         "x_y-z 1234567 's'",
     ],
 )
-def test_roundtrip(trained, text: str) -> None:
+def test_roundtrip(trained: "impl.ByteBPETokenizer", text: str) -> None:
     assert trained.decode(trained.encode(text)) == text
     untrained = impl.ByteBPETokenizer()
     assert untrained.encode(text) == list(text.encode("utf-8"))
     assert untrained.decode(untrained.encode(text)) == text
 
 
-def test_roundtrip_corpus(trained) -> None:
+def test_roundtrip_corpus(trained: "impl.ByteBPETokenizer") -> None:
     assert trained.decode(trained.encode(HELD_OUT)) == HELD_OUT
     assert all(0 <= i < 400 for i in trained.encode(HELD_OUT))
 
@@ -221,10 +221,10 @@ def test_decode_multibyte_and_invalid() -> None:
     assert tok.decode([0xC3]) == "\ufffd"
 
 
-def test_special_tokens(trained) -> None:
+def test_special_tokens(trained: "impl.ByteBPETokenizer") -> None:
     eot, pad = 400, 401
     text = "hello<|endoftext|><|pad|>world<|endoftext|>"
-    ids = trained.encode(text)
+    ids = trained.encode(text, allowed_special=True)
     assert ids.count(eot) == 2 and ids.count(pad) == 1
     assert ids[-1] == eot
     assert ids[: ids.index(eot)] == trained.encode("hello")
@@ -233,11 +233,13 @@ def test_special_tokens(trained) -> None:
     plain = trained.encode(text, allowed_special=False)
     assert eot not in plain and pad not in plain
     assert trained.decode(plain) == text
+    assert trained.encode(text) == plain  # safe default: specials are plain text
 
 
 def test_special_tokens_longest_match_first() -> None:
     tok = impl.ByteBPETokenizer(special_tokens=["<|a|>", "<|a|>b"])
-    assert tok.encode("<|a|>b<|a|>") == [tok.special_tokens["<|a|>b"], tok.special_tokens["<|a|>"]]
+    ids = tok.encode("<|a|>b<|a|>", allowed_special=True)
+    assert ids == [tok.special_tokens["<|a|>b"], tok.special_tokens["<|a|>"]]
 
 
 # ---- compression ----

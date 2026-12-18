@@ -109,7 +109,7 @@ def test_dpo_batch_mean_and_ref_symmetry() -> None:
 
 
 def test_dpo_gradient_formula() -> None:
-    """Rafailov et al. eq. 8: grad weight is beta * sigmoid(r_rejected - r_chosen)."""
+    """Rafailov et al., Section 4 (unnumbered): grad weight = beta * sigmoid(r_rej - r_chosen)."""
     torch.manual_seed(4)
     b, beta = 5, 0.7
     pc = torch.randn(b, dtype=torch.float64, requires_grad=True)

@@ -299,7 +299,7 @@
           "why": "Checkpointing is a pure compute-for-memory trade. Nothing is cached except the checkpoints; everything else is recomputed, which costs one extra forward."
         }
       ],
-      "explanation": "Full recomputation: 1 (forward) + 1 (recompute) + 2 (backward) = 4 vs 3, so about +33% FLOPs. Selective recomputation recomputes only cheap, memory-heavy ops (softmax, norms, activations) and costs a few percent.",
+      "explanation": "Full recomputation: 1 (forward) + 1 (recompute) + 2 (backward) = 4 vs 3, so about +33% FLOPs. Selective recomputation recomputes only cheap, memory-heavy ops (in Korthikanti et al., the attention scores and softmax; other stacks add norms and activations) and costs a few percent.",
       "ref": "Gradient checkpointing"
     },
     {

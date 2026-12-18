@@ -9,8 +9,10 @@ from torch import nn  # noqa: E402
 
 def _randomize_b(layer: nn.Module, seed: int = 1) -> None:
     g = torch.Generator().manual_seed(seed)
+    lora_b = layer.lora_B
+    assert isinstance(lora_b, torch.Tensor)
     with torch.no_grad():
-        layer.lora_B.copy_(torch.randn(layer.lora_B.shape, generator=g))
+        lora_b.copy_(torch.randn(lora_b.shape, generator=g))
 
 
 class Block(nn.Module):

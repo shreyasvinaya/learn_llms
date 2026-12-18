@@ -123,7 +123,7 @@ print(doremi_step(alpha, proxy, ref))      # math, the domain with the most exce
 
 Results: with a 280M proxy and reference, DoReMi weights on The Pile let an 8B model reach the baseline's downstream accuracy in 2.6 times fewer steps and improved average few-shot accuracy by 6.5 points. Most of the weight moved to Pile-CC (filtered Common Crawl): from 0.112 to 0.606.
 
-Limits you should know. The weights depend on the proxy: in the same paper, a 1B proxy put most weight on OpenWebText2 instead of Pile-CC and gave a weaker 8B model (the authors attribute this to Group DRO optimizing worse at larger scale). The objective is perplexity relative to a reference, not your downstream tasks. And it needs two training runs per mixture search.
+Limits you should know. The weights depend on the proxy: in the same paper, a 1B proxy put its largest weight on OpenWebText2 (0.33) instead of Pile-CC and gave a weaker 8B model than the 280M proxy did (the authors hypothesize that Group DRO optimizes worse at larger proxy scale). The objective is perplexity relative to a reference, not your downstream tasks. And it needs two training runs per mixture search.
 
 ### RegMix: mixture as regression
 
@@ -173,7 +173,7 @@ To predict a large model, they nest three fits: (1) a power law in training step
 
 Recent work refines these methods.
 
-- **The optimum moves with scale.** AutoScale (Kang et al., 2024) found that mixtures that win at small budgets often lose their advantage at larger ones ("domain importance shifts with training scale") and extrapolates the optimum across budgets. Shukor et al. (2025, Apple) fit scaling laws with the domain weights as an explicit input, $L(N, D, h)$, so the optimal $h$ can be solved for any $(N, D)$. Intuition: a bigger model or a longer run extracts more from hard, information-dense domains, so their optimal weight tends to grow.
+- **The optimum moves with scale.** AutoScale (Kang et al., 2024) found that mixtures that win at small budgets often lose their advantage at larger ones ("domain importance shifts with training scale") and extrapolates the optimum across budgets. Its direction is not the obvious one: as the token budget grew, sources with standardized formats that are usually called "high quality" (Wikipedia, arXiv) gave diminishing returns, while diverse web text (CommonCrawl, C4) kept lowering loss and took a larger share. Shukor et al. (2025, Apple) fit scaling laws with the domain weights as an explicit input, $L(N, D, h)$, so the optimal $h$ can be solved for any $(N, D)$. Do not guess which way the weights move with scale; fit it.
 - **Data constraints must be in the optimization.** OLMo 3 (Ai2, 2025) ran a "swarm" of 30M-parameter proxies, each trained on 3B tokens, with mixtures sampled from a Dirichlet around the natural distribution, about 5 times as many runs as domains. They fit one regression per task from weights to bits-per-byte, then minimized average predicted bits-per-byte under a 6T-token budget *and* caps on how many times any domain may repeat (about 4-7 times). The 24 web topics from WebOrganizer were mixed this way.
 - **Domains change during the project, so reuse old mixes.** Real pipelines add, split and fix sources for months. [Olmix](https://arxiv.org/abs/2602.12237) (Chen et al., Ai2, ICML 2026), the method behind OLMo 3, handles this with *conditional mixing*: freeze the already optimized mix, treat it as one virtual domain, and run a new, much smaller swarm over that virtual domain plus only the new or changed domains. Over five domain-set updates this matched full recomputation with 74% less compute. OLMo 3 built its final mix in three such rounds (web topics, then programming languages inside a fixed 25% code share, then PDF topics that arrived late).
 - **Label once, mix by labels.** The 2025-2026 pattern is to tag every document once with topic and quality labels and define domains as label buckets, not as raw sources. OLMo 3 crossed 24 WebOrganizer topics with 20 quality buckets (480 subsets); Qwen3 labeled over 30T tokens for educational value, field, domain and safety and optimized the mixture at the instance level with small proxy models; Essential-Web v1.0 (2025) released 24T tokens with such labels. Re-mixing then means changing a metadata filter, not re-running a pipeline.
@@ -190,7 +190,7 @@ So proxies work, with about one wrong call in five. Design your process so a wro
 
 ### The pitfalls
 
-1. **Rank flips with scale.** The best mixture at 30M parameters is not always the best at 32B (AutoScale; DoReMi's own 280M vs 1B proxy disagreement). Hard domains (math, code, dense science) are under-valued by tiny models that cannot yet learn them.
+1. **Rank flips with scale.** The best mixture at 30M parameters is not always the best at 32B (AutoScale; DoReMi's own 280M vs 1B proxy disagreement). The shift can go either way: a tiny model may under-value a hard domain it cannot yet learn, and AutoScale found that "clean" sources such as Wikipedia lose value as the token budget grows.
 2. **Noisy, saturated or flat benchmarks.** A 150M model scores near chance on MMLU (25% for 4 options). Differences of 0.5 points are noise. Use bits-per-byte or answer log-likelihood on held-out sets, and check seed variance by running 2-3 seeds of the baseline.
 3. **Wrong token horizon.** A proxy trained on 3B tokens sees each source once; your 12T run repeats some of them 4-6 times. A proxy cannot feel repetition damage, so it will always say "more of the best data." Model repetition explicitly (caps, or the effective-data formula).
 4. **Learning-rate schedule confounds.** Data seen during learning-rate decay has an outsized effect on the final model (next sections). Two proxies with different schedules, or a proxy evaluated mid-decay, can rank mixtures differently from the final run.
@@ -213,7 +213,7 @@ Budget a few percent of total compute for this. It is the cheapest insurance in 
 
 ### Data-constrained scaling laws
 
-Chinchilla-style laws (M12) assume every token is fresh. When you must repeat, how much is a repeated token worth? Muennighoff et al. (2023) ran about 400 models up to 9B parameters and 900B tokens, repeating data for up to hundreds of epochs. Their headline: with up to **about 4 epochs**, loss is nearly the same as with unique data at the same compute; beyond that, extra epochs are worth less and less, and eventually nothing.
+Chinchilla-style laws (M12) assume every token is fresh. When you must repeat, how much is a repeated token worth? Muennighoff et al. (2023) trained more than 400 models from 10M to 9B parameters on up to 900B tokens, repeating data for up to 1,500 epochs. Their headline: with up to **about 4 epochs**, loss is nearly the same as with unique data at the same compute; beyond that, extra epochs are worth less and less, and eventually nothing.
 
 They model this with **effective data** $D'$. Let $U_D$ be the unique tokens and $R_D$ the number of *repetitions* (epochs minus 1). Assume each additional repetition is worth a fraction $(1 - \delta)$ of the previous one. Summing the geometric series gives
 
@@ -221,7 +221,7 @@ $$
 D' = U_D + U_D R_D^* \left(1 - e^{-R_D / R_D^*}\right),
 $$
 
-where $R_D^*$ is a fitted constant, about 15.4. Derivation sketch: the $r$-th repetition is worth $U_D (1-\delta)^r$, so $D' = U_D \sum_{r=0}^{R_D} (1-\delta)^r$. Write $(1-\delta)^r \approx e^{-r/R_D^*}$ and replace the sum over repetitions by an integral: $U_D + U_D \int_0^{R_D} e^{-r/R_D^*} dr = U_D + U_D R_D^*(1 - e^{-R_D/R_D^*})$.
+where $R_D^*$ is a fitted constant, about 15.4. Derivation sketch (the paper's appendix): the first pass is worth $U_D$ and the $r$-th repetition $U_D (1-\delta)^r$, so $D' = U_D + U_D \sum_{r=1}^{R_D} (1-\delta)^r = U_D + U_D \frac{1-\delta}{\delta}\big(1 - (1-\delta)^{R_D}\big)$ by the geometric series. Define $R_D^* = (1-\delta)/\delta$; for small $\delta$, $1/R_D^* \approx \delta$ and $(1-\delta)^{R_D} \approx e^{-\delta R_D} \approx e^{-R_D/R_D^*}$, which gives the formula above. The fit $R_D^* \approx 15.4$ means $\delta \approx 0.06$: each repetition is worth about 6% less than the one before.
 
 Read the formula two ways:
 
@@ -279,10 +279,10 @@ mixture_report({"web": 0.65, "code": 0.18, "math": 0.07, "multi": 0.10},
 
 Modern runs use a warmup-stable-decay (WSD) or cosine learning-rate schedule (M12). During the high-LR stable phase, the model moves fast but noisily; during the decay to a small LR, the noise falls and the model settles into the minimum of the loss for the data it is currently seeing. A simple picture: with a large learning rate, the weights bounce around a valley of the loss at a height set by the gradient noise; lowering the LR lets them descend into the valley, and *the valley you descend into is the one shaped by the data in the decay phase*. So data seen during decay has an outsized effect on the final model.
 
-This is why every 2024-2026 frontier recipe has at least two data stages:
+This is why every 2024-2026 recipe in this lesson has at least two data stages:
 
 1. **Stable phase (most tokens):** a broad, diverse mixture that teaches language and world knowledge.
-2. **Annealing or mid-training phase:** the LR decays to near zero while the mixture shifts to the best data: top-quality web, math, code, instruction-like and reasoning data. Its length varies widely: about 6% of tokens for Nemotron 3 Nano, 5-10% of FLOPs for OLMo 2, about 14% for Qwen3's reasoning stage (5T of 36T), and 32% for MiniMax-M2 (table below). Blakeney et al. found 10-20% best in their 7B study.
+2. **Annealing or mid-training phase:** the LR decays to near zero while the mixture shifts to the best data: top-quality web, math, code, instruction-like and reasoning data. Its length varies widely: the high-quality data phase is the last 6% of tokens for Nemotron 3 Nano (inside an LR decay over the last 20%), 5-10% of FLOPs for OLMo 2, about 14% for Qwen3's reasoning stage (5T of 36T), and 32% for MiniMax-M2 (table below). Blakeney et al. found 10-20% best in their 7B study.
 
 MiniCPM (2024) popularized the WSD schedule for small models, partly because a stable phase lets you branch off several decays with different data. Blakeney et al. (Databricks, 2024) measured the effect cleanly: on a 7B model trained for 1T tokens, upsampling domain data during the last 10-20% of training improved MMLU by up to 6.90 points, GSM8K by up to 8.26 and HumanEval by up to 6.17 over the base mixture. Mid-training as a whole, including long-context extension, is the topic of M14 and D09; here we focus on the mixture.
 
@@ -326,13 +326,13 @@ Recent reports differ in detail but share one shape. The table lists what each d
 |---|---|---|---|
 | [Qwen3](https://arxiv.org/abs/2505.09388) (Alibaba, May 2025) | 36T, 119 languages | S1: over 30T general at 4K context; S2: about 5T with more STEM, code, reasoning and synthetic data and a faster LR decay; S3: hundreds of billions of tokens at 32K | Over 30T tokens labeled (educational value, field, domain, safety); instance-level mixture tuned with small proxy models |
 | SmolLM3 (Hugging Face, Jul 2025) | 11.2T | 0-8T, 8-10T, then 10-11.1T decay; code + math rise from 15% to 37% | Best versions of a source (FineMath4+) held back for later stages |
-| [OLMo 3](https://arxiv.org/abs/2512.13961) (Ai2, Nov 2025) | 5.93T, then 100B mid-training (Dolmino), then 50-100B long-context (Longmino) | Separate pretraining, mid-training and long-context mixes | Swarm + conditional mixing over 480 topic x quality buckets; quality-aware upsampling capped at 7x; mid-training sources chosen by microanneals |
-| [Nemotron 3 Nano](https://arxiv.org/abs/2512.20848) (NVIDIA, Dec 2025) | 25T | Phase 1: 23.5T diverse data; Phase 2: 1.5T high-quality data, switching at 94% of training | A clean two-phase "broad, then best" schedule |
+| [OLMo 3](https://arxiv.org/abs/2512.13961) (Ai2, Nov 2025) | Dolma 3 Mix of 5.93T (the 32B run stopped at 5.5T), then 100B mid-training (Dolmino), then 50-100B long-context (Longmino) | Separate pretraining, mid-training and long-context mixes | Swarm + conditional mixing over the 24 web topics (and code, PDFs); quality-aware upsampling over 20 quality tiers per topic (480 buckets), capped at 7x; mid-training sources chosen by microanneals |
+| [Nemotron 3 Nano](https://arxiv.org/abs/2512.20848) (NVIDIA, Dec 2025) | 25T | Phase 1: 23.5T diverse data; Phase 2: 1.5T high-quality data, switching at 94% of training; WSD with LR decay over the last 20% (5T) | A clean two-phase "broad, then best" schedule; the data switch need not coincide with the start of LR decay |
 | [Kimi K2.5](https://arxiv.org/abs/2602.02276) (Moonshot, Feb 2026) | about 15T vision-text tokens on top of Kimi K2 | Constant vision:text ratio through training | Text recipe adds unique tokens, raises code weight and caps the maximum epochs per data source |
 | [MiniMax-M2](https://arxiv.org/abs/2605.26494) (MiniMax, May 2026) | 29.2T | 19.9T at constant LR, then a 9.3T decay phase (32% of tokens) that includes long-context data | Code, math and STEM upsampled well above their natural share |
-| [DeepSeek-V4](https://arxiv.org/abs/2606.19348) (DeepSeek, 2026) | 32T (Flash), 33T (Pro) | Proportions not disclosed; agentic coding data added in mid-training | Templated and batched auto-generated web pages filtered out; more long documents (papers, reports) |
+| [DeepSeek-V4](https://arxiv.org/abs/2606.19348) (DeepSeek, Apr 2026, preview) | 32T (Flash), 33T (Pro) | Proportions not disclosed; agentic coding data added in mid-training | Templated and batched auto-generated web pages filtered out; more long documents (papers, reports) |
 
-The 2026 consensus in one line: **label everything, mix by labels with proxy-model search under per-source epoch caps, then anneal on upsampled high-quality data.** What still varies is the decay length, from about 6% (Nemotron 3 Nano) to 32% (MiniMax-M2) of tokens; with WSD you can test several by branching from one stable-phase checkpoint.
+The 2026 consensus in one line: **label everything, mix by labels with proxy-model search under per-source epoch caps, then anneal on upsampled high-quality data.** What still varies is the length of the final phase: Nemotron 3 Nano gives its high-quality data the last 6% of tokens (and decays the LR over the last 20%), while MiniMax-M2 decays over 32% of tokens; with WSD you can test several lengths by branching from one stable-phase checkpoint.
 
 ### Worked example: a stage plan for 32B
 
@@ -348,7 +348,7 @@ Check the epoch arithmetic across *all* stages: math at 20% of 1T is 200B tokens
 
 ### Classic curricula: mostly no gain
 
-**Curriculum learning** (Bengio et al., 2009) orders examples from easy to hard. It is intuitive (humans learn this way) and it fails surprisingly often for LLM pretraining. Campos (2021) tried several linguistically motivated curricula and found "no compelling evidence" that they improve language model training. Three reasons:
+**Curriculum learning** (Bengio et al., 2009) orders examples from easy to hard. It is intuitive (humans learn this way) and it fails surprisingly often for LLM pretraining. Campos (2021) tried several linguistically motivated curricula and wrote: "we do not find compelling evidence that curriculum learning methods improve language model training." Three reasons:
 
 - **The model is not a student with a fixed attention span.** A large model learns many skills in parallel from shuffled data; "easy first" only delays exposure to the hard data the model can already start learning.
 - **"Difficulty" is hard to define.** Perplexity under a small model, length, reading level and classifier quality scores disagree. Low-perplexity text is often boilerplate.
@@ -379,7 +379,7 @@ See also the table in "Schedules compared (2025-2026)". The points to copy, olde
 - **Kimi K2 (Moonshot, 2025):** rephrased high-quality data instead of raw repetition to stretch scarce tokens (D08). **Kimi K2.5 (2026)** makes "controlling maximum epochs per data source" an explicit recipe item.
 - **Qwen3 (2025) and Qwen3-Next (September 2025):** Qwen3 mixes at the instance level from labels on over 30T tokens; Qwen3-Next trained on a uniformly sampled 15T subset of that 36T corpus. A labeled, mixed corpus can be reused for a new architecture by subsampling, which keeps its proportions.
 - **OLMo 3 (Ai2, November 2025):** the most complete open recipe: 30M-parameter swarm with per-task bits-per-byte regressions, repetition caps of about 4-7 in the optimizer, conditional mixing (Olmix) as sources changed, 480 topic x quality buckets with quality-aware upsampling, and microanneals for the 100B-token mid-training mix.
-- **Nemotron 3 Nano (NVIDIA, December 2025) and MiniMax-M2 (2026):** the two ends of decay length, about 6% and 32% of tokens.
+- **Nemotron 3 Nano (NVIDIA, December 2025) and MiniMax-M2 (released October 2025, report May 2026):** the two ends of final-phase length: Nemotron switches to high-quality data for the last 6% of 25T tokens (LR decay over the last 20%); MiniMax-M2 spends 9.3T of 29.2T tokens (32%) in its decay phase.
 
 ## Common mistakes and misconceptions
 
@@ -387,7 +387,7 @@ See also the table in "Schedules compared (2025-2026)". The points to copy, olde
 - **"The mixture optimizer found the best mixture, so use it as is."** → Unconstrained optimizers pile weight onto the best domain. Always add per-source epoch caps from $U_k$ and the token budget.
 - **"A small-scale win will hold at 32B."** → About one in five pairwise calls flips even from 150M to 1B (DataDecide), and optimal weights shift with scale. Confirm at a larger scale and keep a held-out eval suite.
 - **"Never repeat data."** → Up to about 4 epochs is nearly as good as fresh data, and high-quality or synthetic data can be repeated more (OLMo 3 caps at 7, Phi-4 used 13.8 on synthetic). Repeating good data often beats adding bad data.
-- **"Repetition is free, so repeat the best data 30 times."** → Effective data saturates at about $16.4\,U_D$; at 40 epochs a token is worth about 38% of a fresh one, and memorization rises.
+- **"Repetition is free, so repeat the best data 30 times."** → Effective data saturates at about $16.4\,U_D$; at 40 epochs the average token seen is worth about 38% of a fresh one (the 40th pass itself only about 8%), and memorization rises.
 - **"Sort data from easy to hard and the model learns faster."** → Fine-grained curricula rarely help LLMs, and quality-ascending order fights LR decay. What works is coarse stages plus an annealing phase, or a milder decay with checkpoint averaging.
 - **"Annealing on benchmark-like data is a free win."** → Gains shrink with scale (negligible at 405B for Llama 3) and annealing on benchmark training sets risks contamination. Decontaminate and measure on held-out tasks.
 - **"Evaluate a 10B-token dataset by adding it to a 1T-token run."** → Its effect is invisible at that dilution. Use a microanneal: a partially trained checkpoint, LR decayed to zero, the candidate at about 30% weight.

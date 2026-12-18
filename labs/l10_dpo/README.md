@@ -9,7 +9,7 @@ Build the core of offline preference optimization by hand:
 - conservative DPO (label smoothing),
 - the Bradley-Terry reward-model loss used in RLHF, with the Llama 2 margin option.
 
-The tests check hand-computed values, the DPO gradient formula (paper eq. 8), finite differences, and how `β` sets the loss, the gradient and how far the policy moves from the reference.
+The tests check hand-computed values, the DPO gradient formula (paper Section 4, "What does the DPO update do?"), finite differences, and how `β` sets the loss, the gradient and how far the policy moves from the reference.
 
 ## Read first
 

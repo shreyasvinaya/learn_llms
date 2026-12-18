@@ -28,7 +28,7 @@
         {
           "text": "It trained one student by on-policy distillation from all the specialists",
           "correct": true,
-          "why": "Right. The student generates its own text, every specialist scores each token, and the student minimizes a weighted reverse KL to the specialists' next-token distributions. This replaced the mixed RL stage of V3.2."
+          "why": "Right. The student generates its own text, every specialist scores each token, and the student minimizes a weighted reverse KL to the specialists' next-token distributions. The V4 report says this replaced the mixed RL stage of V3.2."
         },
         {
           "text": "It averaged the specialists' weights into one model (model souping)",
@@ -146,7 +146,7 @@
         {
           "text": "37B, because each token only passes through the active experts, so FLOPs scale with active parameters",
           "correct": true,
-          "why": "Right. In an MoE each token is routed to a few experts; the other experts do no arithmetic for that token. $6 \\times 37B \\times 14.8T \\approx 3.3 \\times 10^{24}$ FLOPs, consistent with the reported 2.664M H800-hours at ~35% MFU."
+          "why": "Right. In an MoE each token is routed to a few experts; the other experts do no arithmetic for that token. $6 \\times 37B \\times 14.8T \\approx 3.3 \\times 10^{24}$ FLOPs, consistent with the reported 2.664M H800-hours at ~35% of the BF16 peak."
         },
         {
           "text": "671B, because all parameters are trained",

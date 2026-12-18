@@ -59,7 +59,7 @@
      "why": "Code tests, instruction constraints and option matching are all verifiable. DeepSeek-R1 even used 22K multiple-choice STEM questions; Kimi's choice is about hackability, not about what a verifier can check."
     }
    ],
-   "explanation": "Guessable prompts give reward for the wrong behavior. Kimi k1.5 excluded multiple-choice, true/false and proof questions, and dropped 'easy-to-hack' prompts that a no-CoT guesser solved within $N = 8$ attempts. Qwen3 used a similar test with Qwen2.5-72B-Instruct and no chain of thought."
+   "explanation": "Guessable prompts give reward for the wrong behavior. Kimi k1.5 excluded multiple-choice, true/false and proof questions, and dropped 'easy-to-hack' prompts that a no-CoT guesser solved within $N = 8$ attempts. Qwen3 used a similar test (Qwen2.5-72B-Instruct with no chain of thought) when it built its cold-start reasoning set."
   },
   {
    "id": "D12-q03",
@@ -316,7 +316,7 @@
      "why": "Build time matters for throughput, but this rule is about the tests' relation to the gold patch, not about speed."
     }
    ],
-   "explanation": "An environment where the gold patch fixes nothing (F2P = 0) cannot reward a real fix, and one where it breaks other tests (P2F > 0) would punish a correct fix. SWE-bench introduced these categories; V3.2 used them to keep 'tens of thousands' of environments in 8 languages."
+   "explanation": "An environment where the gold patch fixes nothing (F2P = 0) cannot reward a real fix, and one where it breaks other tests (P2F > 0) would punish a correct fix. SWE-bench introduced these categories; V3.2 used them to keep 'tens of thousands' of environments in many languages (the paper names 8, from Python to PHP)."
   },
   {
    "id": "D12-q12",

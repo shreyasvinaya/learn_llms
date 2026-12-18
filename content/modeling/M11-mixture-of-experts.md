@@ -163,7 +163,7 @@ DeepSeekMoE (Dai et al., Jan 2024) asked: with 16 experts and top-2 routing, can
 
 The paper's example: $N = 16$ experts with top-2 gives $\binom{16}{2} = 120$ combinations. Splitting each into $m = 4$ gives 64 experts with top-8, and $\binom{64}{8} = 4{,}426{,}165{,}368$ combinations. Each small expert can hold a narrow skill, and a token assembles the exact mix it needs.
 
-This is why every 2025-2026 MoE has many small experts: Qwen3-30B-A3B uses 128 experts of width 768, DeepSeek-V3 uses 256 of width 2048 when its dense layers use 18,432, Kimi K2 384 of width 2048, Qwen3-Next-80B-A3B (Sep 2025) and Qwen3.5-397B-A17B (Feb 2026) 512 with 10 routed per token, and Kimi K3 (Jul 2026) 896 with 16 routed per token. The cost: more, smaller matrix multiplies (harder to run fast) and more routing decisions to communicate.
+This is why most 2025-2026 MoEs have many small experts: Qwen3-30B-A3B uses 128 experts of width 768, DeepSeek-V3 uses 256 of width 2048 when its dense layers use 18,432, Kimi K2 384 of width 2048, Qwen3-Next-80B-A3B (Sep 2025) and Qwen3.5-397B-A17B (Feb 2026) 512 with 10 routed per token, and Kimi K3 (Jul 2026) 896 with 16 routed per token. The cost: more, smaller matrix multiplies (harder to run fast) and more routing decisions to communicate.
 
 There is a limit. Mistral Large 4 (2026) found that going from granularity 4 to 8 cut the FLOPs to a matched perplexity by about 4.3% but slowed training by about 5%, so it kept 4: past a point, finer experts save FLOPs on paper and lose them to overhead.
 
@@ -300,7 +300,7 @@ Fine-grained experts make the problem harder (more destinations per token) and t
 
 ### Latent MoE: shrink what you send
 
-Dispatch bytes scale with $k \cdot d$. **LatentMoE** (NVIDIA Nemotron 3 Super, Apr 2026) shrinks $d$: a shared down-projection maps each token to a latent width $\ell < d$ before dispatch, the routed experts work in that space, and an up-projection after combine maps back. Router and shared expert stay at full width. All-to-all bytes and expert weight reads fall by $d/\ell$, and the savings buy more experts and a larger $k$. Nemotron 3 Super uses $d = 4096$, $\ell = 1024$, 512 experts and top-22; Kimi K3 halves the width (3,584 of 7,168). In the worked example above, $\ell = d/4$ turns 0.70 GB per GPU per layer into 0.18 GB at the same $k$.
+Dispatch bytes scale with $k \cdot d$. **LatentMoE** (NVIDIA Nemotron 3 Super, Mar 2026) shrinks $d$: a shared down-projection maps each token to a latent width $\ell < d$ before dispatch, the routed experts work in that space, and an up-projection after combine maps back. Router and shared expert stay at full width. All-to-all bytes and expert weight reads fall by $d/\ell$, and the savings buy more experts and a larger $k$. Nemotron 3 Super uses $d = 4096$, $\ell = 1024$, 512 experts and top-22; Kimi K3 halves the width (3,584 of 7,168). In the worked example above, $\ell = d/4$ turns 0.70 GB per GPU per layer into 0.18 GB at the same $k$.
 
 ## MoE inference trade-offs
 
@@ -346,14 +346,14 @@ Qwen shipped it: Qwen3.8-Flash-Next (Aug 2026) adds 51B of N-gram tables to a 12
 | Kimi K2 (Jul 2025) | 1.04T | 32B | 61 (1 dense) | 384 / 8 / 1 | sparsity 48, 64 heads, MuonClip |
 | gpt-oss-120b (Aug 2025) | 116.8B | 5.1B | 36 | 128 / 4 / 0 | softmax over top-4, MXFP4 experts |
 | Qwen3.5-397B-A17B (Feb 2026) | 397B | 17B | 60 | 512 / 10 / 1 | hybrid Gated DeltaNet, multimodal |
-| Nemotron 3 Super (Apr 2026) | 120.6B | 12.7B | 88 | 512 / 22 / shared | LatentMoE, hybrid Mamba |
+| Nemotron 3 Super (Mar 2026) | 120.6B | 12.7B | 88 | 512 / 22 / 1 | LatentMoE, hybrid Mamba |
 | DeepSeek-V4-Flash (Apr 2026) | 284B | 13B | 43 | 256 / 6 / 1 | sqrt-softplus, 3 hash-routed layers |
 | DeepSeek-V4-Pro (Apr 2026) | 1.6T | 49B | 61 | 384 / 6 / 1 | same design, FP4 experts |
 | Kimi K3 (Jul 2026) | 2.8T | 104B | 93 | 896 / 16 / 2 | half-width latent MoE |
-| Mistral Large 4 (2026) | ~1T | 49B (52B with embeddings) | n/a | 128 / 4 / 1 | per-EP-group balance loss |
+| Mistral Large 4 (2026) | ~1T | 49B (52B with embeddings) | 72 (1 dense) | 128 / 4 / 1 | per-EP-group balance loss |
 | Qwen4-35B-A3B (Dec 2026) | 35B + 20B N-gram | 3B | 40 | 256 / 8 / 1 | N-gram tables, hybrid attention |
 
-The trend from 2024 to 2026 is clear: more and smaller experts, $E/k$ from 4 (Mixtral) to about 23-64, one shared expert (Qwen and Kimi K3 aside), bias-based or global/EP-group balancing, no token dropping, and FP4 expert weights for serving.
+The trend from 2024 to 2026 is clear: more and smaller experts, $E/k$ from 4 (Mixtral) to about 23-64, one shared expert (Qwen3, gpt-oss and Kimi K3 aside), bias-based or global/EP-group balancing, no token dropping, and FP4 expert weights for serving.
 
 ### Worked comparison
 
@@ -388,11 +388,11 @@ Two 2026 data points sharpen the choice. Qwen ships a 35B-A3B shape at your size
 - **Qwen3 (May 2025)**: 128 experts, 8 active, no shared expert, global-batch balance loss; MoE bases match dense bases with 1/5 of the activated parameters, and Qwen3-30B-A3B is comparable to Qwen3-14B-Base.
 - **Kimi K2 (Jul 2025)**: 1.04T / 32B; a sparsity scaling study found that at fixed active parameters, sparsity 48 needs about 1.69× fewer FLOPs than sparsity 8 to reach the same validation loss; they halved attention heads to 64 to save long-context inference cost; EP16 in training.
 - **gpt-oss (Aug 2025)**: 117B / 5.1B and 21B / 3.6B, top-4, softmax over the selected experts, MoE weights (90%+ of parameters) released in MXFP4 so the 120B fits in 80 GB.
-- **Llama 4 (Apr 2025)**: Meta's first MoE generation; Maverick alternates dense and MoE layers and uses 1 shared + 1 routed expert of 128. Meta reports the 2T-total Behemoth teacher was trained in FP8 on 32K GPUs.
+- **Llama 4 (Apr 2025)**: Meta's first MoE generation; Maverick alternates dense and MoE layers and uses 1 shared + 1 routed expert of 128. Meta reports the nearly-2T-total Behemoth teacher was trained in FP8 on 32K GPUs.
 - **DeepSeek-V4 (Apr 2026)** ([report](https://arxiv.org/abs/2606.19348)): 6 routed + 1 shared; sqrt-softplus scores; hash routing in the first 3 MoE layers instead of dense layers; the V3 balancing recipe unchanged; anticipatory routing after spikes; Muon; 32-33T tokens; routed experts quantization-aware-trained to FP4.
-- **Qwen3.5 to Qwen4 (Feb-Dec 2026)**: shared expert restored, MoE paired with 3:1 Gated DeltaNet hybrid attention (M09), and N-gram tables off the GPU in Qwen4.
+- **Qwen3.5 to Qwen4 (Feb-Dec 2026)**: one shared expert (back since Qwen3-Next), MoE paired with 3:1 Gated DeltaNet hybrid attention (M09), and N-gram tables off the GPU in Qwen4.
 - **Kimi K3 (Jul 2026)** ([report](https://arxiv.org/abs/2607.24653)): 896 routed / 16 active / 2 shared, half-width latent routed path, quantile bias balancing.
-- **NVIDIA Nemotron 3 Super (Apr 2026)** ([report](https://arxiv.org/abs/2604.12374)): LatentMoE, 512 experts top-22 at 1/4 width; hybrid Mamba-attention; NVFP4 pretraining (M12).
+- **NVIDIA Nemotron 3 Super (Mar 2026; report Apr 2026)** ([report](https://arxiv.org/abs/2604.12374)): LatentMoE, 512 experts top-22 at 1/4 width; hybrid Mamba-attention; NVFP4 pretraining (M12).
 - **Mistral Large 4 (2026)** ([model card and report](https://huggingface.co/mistralai/Mistral-Large-4-1T-A52B)): 128 routed + 1 shared, top-4, granularity 4 chosen on wall-clock speed, per-EP-group balance loss.
 - **Open and research**: OLMoE-1B-7B (2024, 7B total / 1B active, fully open with data and logs) is the best small MoE to read code from; Qwen4-35B-A3B (Apache 2.0) is the open MoE closest to your target size.
 

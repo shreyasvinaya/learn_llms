@@ -52,7 +52,7 @@
           "why": "That is GPU-seconds. Divide by 3,600 to get GPU-hours."
         }
       ],
-      "explanation": "$C = 6 \\times 32\\times10^9 \\times 15\\times10^{12} = 2.88\\times10^{24}$ FLOPs. Effective rate per GPU $= 0.4 \\times 989\\times10^{12} = 3.96\\times10^{14}$ FLOP/s. GPU-seconds $= 7.28\\times10^{9}$; GPU-hours $= 2.02\\times10^{6}$. On 1,024 GPUs that is about 82 days; at \\$2/hour about \\$4M, before 20-30% real-world overhead.",
+      "explanation": "$C = 6 \\times 32\\times10^9 \\times 15\\times10^{12} = 2.88\\times10^{24}$ FLOPs. Effective rate per GPU $= 0.4 \\times 989\\times10^{12} = 3.96\\times10^{14}$ FLOP/s. GPU-seconds $= 7.28\\times10^{9}$; GPU-hours $= 2.02\\times10^{6}$. On 1,024 GPUs that is about 82 days; at \\$2/hour about \\$4M, before about 30% or more of real-world overhead (OLMo 3 32B needed about 35% more GPU-hours than its MFU estimate).",
       "ref": "Worked example: a 32B model on 15T tokens"
     },
     {
@@ -304,7 +304,7 @@
       "id": "M12-q11",
       "type": "mcq",
       "difficulty": 2,
-      "prompt": "PaLM and OLMo 2 add a z-loss $10^{-4}(\\log Z)^2$, where $Z = \\sum_j e^{z_j}$ over the output logits. What does it do?",
+      "prompt": "PaLM adds a z-loss $10^{-4}(\\log Z)^2$ (OLMo 2 uses the same term with weight $10^{-5}$), where $Z = \\sum_j e^{z_j}$ over the output logits. What does it do?",
       "options": [
         {
           "text": "It sharpens predictions by making the model more confident",
@@ -447,7 +447,7 @@
       "type": "free",
       "difficulty": 3,
       "prompt": "Three weeks into your 32B run (bf16, AdamW, peak LR $3\\times10^{-4}$, no QK-norm, no z-loss), the gradient norm starts spiking every few thousand steps, and one spike sends the loss from 2.1 to 3.4 and it does not come back. Describe what you would do now, what you would check to find the cause, and what you would have done before the run to prevent it.",
-      "reference_answer": "Now: stop the run, restart from a checkpoint about 100 steps before the spike began, and skip the next few hundred batches (PaLM's restart-and-skip). If spikes keep returning, lower the LR modestly from that point (e.g. 10-30%) and consider resuming with QK-clip-style weight rescaling or by adding a z-loss, accepting a small recipe change mid-run. Diagnosis: look at per-layer gradient norms to find which layers blow up first; check max attention logits per layer (attention logit growth) and the output log-normalizer log Z (output logit divergence); check Adam state (epsilon too large, beta2 too high for sudden gradient changes); check whether the spiking batches contain degenerate data such as long repeated n-grams, but also replay those batches from an earlier checkpoint, because PaLM found spikes are usually not caused by the data alone. Prevention: use QK-norm (or QK-clip for MLA), a z-loss around 1e-4, normal init with std 0.02 and scaled residual projections, no weight decay on embeddings, Adam epsilon 1e-8, gradient clipping at 1.0, adequate warmup; filter repeated n-gram documents; stress-test at small scale by raising the LR 2-4x (Wortsman et al.) and keep only recipes that stay stable; and monitor gradient-norm spike score, max attention logits and log Z with automatic alerts, with frequent asynchronous checkpoints so a rollback costs little.",
+      "reference_answer": "Now: stop the run, restart from a checkpoint about 100 steps before the spike began, and skip the next few hundred batches (PaLM's restart-and-skip). If spikes keep returning, lower the LR modestly from that point (e.g. 10-30%) and consider resuming with QK-clip-style weight rescaling or by adding a z-loss, accepting a small recipe change mid-run. Diagnosis: look at per-layer gradient norms to find which layers blow up first; check max attention logits per layer (attention logit growth) and the output log-normalizer log Z (output logit divergence); check Adam state (epsilon too large, beta2 too high for sudden gradient changes); check whether the spiking batches contain degenerate data such as long repeated n-grams, but also replay those batches from an earlier checkpoint, because PaLM found spikes are usually not caused by the data alone. Prevention: use QK-norm (or QK-clip for MLA), a z-loss (1e-4 in PaLM, 1e-5 in OLMo 2), an initialization tested for stability at small scale (OLMo 2: plain normal init with std 0.02), no weight decay on embeddings, Adam epsilon 1e-8, gradient clipping at 1.0, adequate warmup; filter repeated n-gram documents; stress-test at small scale by raising the LR 2-4x (Wortsman et al.) and keep only recipes that stay stable; and monitor gradient-norm spike score, max attention logits and log Z with automatic alerts, with frequent asynchronous checkpoints so a rollback costs little.",
       "rubric": [
         "Immediate action: roll back to a checkpoint before the spike and skip the surrounding batches (and/or reduce LR if spikes repeat)",
         "Diagnosis covers model-state causes: attention logit growth, output logit / log Z drift, per-layer gradient norms",
@@ -467,7 +467,7 @@
         {
           "text": "Put every parameter, including embeddings, output head and norm gains, on Muon, and keep your AdamW learning-rate and batch-size law",
           "correct": false,
-          "why": "Muon orthogonalizes 2-D hidden matrices; embeddings, the output head, norm gains, routers and gates stay on AdamW in every production recipe. And an LR/batch law fitted for AdamW is not valid for Muon."
+          "why": "Muon orthogonalizes 2-D hidden matrices; embeddings, the output head and norm gains stay on AdamW in the published recipes (DeepSeek-V4, Qwen3.8-Next), and Qwen also keeps routers and output gates on AdamW. And an LR/batch law fitted for AdamW is not valid for Muon."
         },
         {
           "text": "Use Muon for 2-D hidden matrices and AdamW for embeddings, head, norms and gates; scale Muon's update RMS (DeepSeek-V4: 0.18) so AdamW-style LRs are a sane start; then refit LR and batch size on small proxies",

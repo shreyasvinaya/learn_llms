@@ -38,7 +38,7 @@
       "prompt": "Your Megatron-style model stores the attention Q, K and V projections as one fused weight of shape $[3d, d]$. You switch hidden matrices to Muon and orthogonalize the fused gradient as one matrix. What do the 2026 production reports (Qwen, GLM-5, Kimi K3) say is wrong, and what do they do instead?",
       "options": [
         {
-          "text": "Orthogonalizing the fused matrix mixes singular directions of three unrelated operators and computes the RMS scale from the wrong shape; split it (Qwen: into Q, K, V; GLM-5 and Kimi K3: further, per attention head) and orthogonalize each part",
+          "text": "Orthogonalizing the fused matrix mixes singular directions of three unrelated operators and computes the RMS scale from the wrong shape; split it (Qwen, GLM-5 and Kimi K3 all go down to per-attention-head blocks) and orthogonalize each part",
           "correct": true,
           "why": "Correct. Q, K and V are independent linear maps that happen to be stored together. Orthogonalizing them jointly lets the largest one dominate the update direction, and $0.2\\sqrt{\\max(A,B)}$ is computed from $3d$ instead of $d$. Per-head splitting goes further so large-gradient heads do not swamp small ones."
         },
@@ -58,7 +58,7 @@
           "why": "Muon works on any 2D shape: it iterates on the smaller Gram matrix ($XX^\\top$ after transposing if needed). Padding would add fake directions and change the update."
         }
       ],
-      "explanation": "Muon's update depends on the matrix it sees. Fused storage is an implementation detail; the math should see the true operators. Qwen splits fused QKV/SwiGLU/GDN projections before Newton-Schulz and gathers the results back; GLM-5 (Muon Split) and Kimi K3 (Per-Head Muon) orthogonalize per attention head. GLM-5 reports this also kept attention logits stable without clipping.",
+      "explanation": "Muon's update depends on the matrix it sees. Fused storage is an implementation detail; the math should see the true operators. Qwen splits fused QKV/SwiGLU/GDN projections before Newton-Schulz (QKV and GDN at per-head granularity, SwiGLU into gate and up halves) and gathers the results back; GLM-5 (Muon Split) and Kimi K3 (Per-Head Muon) also orthogonalize per attention head. GLM-5 reports this also kept attention logits stable without clipping.",
       "ref": "Muon in production (2026)"
     },
     {
@@ -303,7 +303,7 @@
       "id": "M02-q11",
       "type": "numeric",
       "difficulty": 3,
-      "prompt": "Kimi K2 is an MoE with about 1.0 trillion total and 32B active parameters, trained with Muon. Assume 12 bytes per parameter (bf16 weights 2 + bf16 grads 2 + fp32 master 4 + fp32 momentum 4). How many TB ($10^{12}$ bytes) of weight + gradient + optimizer state does the full model need, summed over all GPUs?",
+      "prompt": "Kimi K2 is an MoE with about 1.0 trillion total (use $1.0\\times10^{12}$) and 32B active parameters, trained with Muon. Assume 12 bytes per parameter (bf16 weights 2 + bf16 grads 2 + fp32 master 4 + fp32 momentum 4). How many TB ($10^{12}$ bytes) of weight + gradient + optimizer state does the full model need, summed over all GPUs?",
       "answer": 12,
       "tolerance": 0.02,
       "unit": "TB",
@@ -480,7 +480,7 @@
       "type": "free",
       "difficulty": 2,
       "prompt": "You are planning a 32B dense model trained on 12T tokens with AdamW. Propose the optimizer hyperparameters, batch-size plan and learning-rate schedule. Justify each choice briefly and say how you would pick the peak learning rate.",
-      "reference_answer": "Optimizer: AdamW with beta1 = 0.9, beta2 = 0.95 (short second-moment window, about 20 steps, reacts to gradient-scale changes and prevents oversized steps), epsilon 1e-8 (a large epsilon damps updates for small-gradient parameters, as OLMo 2 found), decoupled weight decay 0.1 applied only to 2D weight matrices (not norms, biases or embeddings), global gradient-norm clipping at 1.0 with the pre-clip norm logged. Batch: ramp from about 4M tokens up to 16M or more tokens over the first few hundred billion tokens, because the critical batch size grows as the loss falls; 16M tokens gives 12e12 / 16e6 = 750,000 steps. Schedule: linear warmup over about 2,000 steps, then WSD: hold the peak LR constant until about 80-90% of training, then decay (linear or 1-sqrt) to near zero (e.g. 1% of peak) over the last 10-20%, while switching to high-quality and long-context data for mid-training. WSD lets me branch decayed checkpoints for evaluation and scaling-law fits and extend the run if needed. Peak LR: not guessed. Run small-scale sweeps (e.g. 100M-1B proxies) and fit LR (and batch size) as a function of model size and data (scaling-law style, or use muP-style parameterization to transfer), then sanity check against public 30B-class recipes, which sit around 2e-4 to 6e-4 (DeepSeek-V3 2.2e-4, OLMo 2 32B 6e-4). If the batch changes, adjust the LR with the square-root rule as a starting point. Monitor loss, gradient norm and max attention logits for spikes; have checkpoint rollback ready.",
+      "reference_answer": "Optimizer: AdamW with beta1 = 0.9, beta2 = 0.95 (short second-moment window, about 20 steps, reacts to gradient-scale changes and prevents oversized steps), epsilon 1e-8 (a large epsilon damps updates for small-gradient parameters; OLMo 2 lowered it from 1e-5 to allow larger early updates), decoupled weight decay 0.1 applied only to 2D weight matrices (not norms, biases or embeddings), global gradient-norm clipping at 1.0 with the pre-clip norm logged. Batch: ramp from about 4M tokens up to 16M or more tokens over the first few hundred billion tokens, because the critical batch size grows as the loss falls; 16M tokens gives 12e12 / 16e6 = 750,000 steps. Schedule: linear warmup over about 2,000 steps, then WSD: hold the peak LR constant until about 80-90% of training, then decay (linear or 1-sqrt) to near zero (e.g. 1% of peak) over the last 10-20%, while switching to high-quality and long-context data for mid-training. WSD lets me branch decayed checkpoints for evaluation and scaling-law fits and extend the run if needed. Peak LR: not guessed. Run small-scale sweeps (e.g. 100M-1B proxies) and fit LR (and batch size) as a function of model size and data (scaling-law style, or use muP-style parameterization to transfer), then sanity check against public 30B-class recipes, which sit around 2e-4 to 6e-4 (DeepSeek-V3 2.2e-4, OLMo 2 32B 6e-4). If the batch changes, adjust the LR with the square-root rule as a starting point. Monitor loss, gradient norm and max attention logits for spikes; have checkpoint rollback ready.",
       "rubric": [
         "Specifies AdamW with beta2 around 0.95 and weight decay ~0.1 on matrices only, with a reason for beta2",
         "Includes gradient clipping at ~1.0 and warmup",

@@ -3,6 +3,7 @@ from conftest import load_lab
 impl = load_lab("l01_autograd")
 
 import math  # noqa: E402
+from collections.abc import Callable  # noqa: E402
 
 import pytest  # noqa: E402
 import torch  # noqa: E402
@@ -37,7 +38,9 @@ def assert_close(a: float, b: float, tol: float = 1e-9) -> None:
         (lambda v: v.log(), 2.5, math.log(2.5), 0.4),
     ],
 )
-def test_primitive(fn, x: float, y: float, dydx: float) -> None:
+def test_primitive(
+    fn: Callable[["impl.Value"], "impl.Value"], x: float, y: float, dydx: float
+) -> None:
     v = Value(x)
     out = fn(v)
     out.backward()
@@ -215,12 +218,14 @@ def test_mlp_gradients_match_torch() -> None:
     tloss.backward()
 
     assert_close(loss.data, tloss.item())
+    assert w1.grad is not None and b1.grad is not None
+    assert w2.grad is not None and b2.grad is not None
     grads = torch.cat(
         [
-            torch.cat([w1.grad, b1.grad[:, None]], 1).flatten(),  # type: ignore[index]
+            torch.cat([w1.grad, b1.grad[:, None]], 1).flatten(),
             torch.cat([w2.grad, b2.grad[:, None]], 1).flatten(),
         ]
-    )  # type: ignore[index]
+    )
     ours = [p.grad for p in model.parameters()]
     assert ours == pytest.approx(grads.tolist(), rel=1e-9, abs=1e-12)
 

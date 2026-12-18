@@ -16,7 +16,7 @@
 - [Stanford CS336 Language Modeling from Scratch, Spring 2026, Lecture 13: Data (Sources, Datasets)](https://www.youtube.com/watch?v=-qm0ln33G24) — Stanford Online, ~82 min. The best single tour of where pretraining data comes from, from BERT's books and Wikipedia to Common Crawl, C4, The Pile and modern filtered web sets, with the legal questions along the way. (The video has embedding turned off, so open it on YouTube.)
 - [Exploring Common Crawl: The Web's Open Archive | Extract Data Live](https://www.youtube.com/watch?v=f2df6Gxd-Rs) — Extract Summit, ~35 min. Watch for how the crawl is organized, the index, and how to pull only the records you need instead of downloading everything.
 - [Consent in Crisis: The Rapid Decline of the AI Data Commons](https://www.youtube.com/watch?v=F0iGBl-zoAs) — Shayne Longpre, Plamadiso (Platforms, Markets & Digital Society) channel, ~37 min. Watch for the robots.txt and terms-of-service audit and why a corpus that was usable in 2023 may not be in 2026.
-- [FineWeb2: One Pipeline to Scale Them All — Adapting Pre-Training Data Processing to Every Language](https://www.youtube.com/watch?v=eboy9NyLed8) — Conference on Language Modeling (COLM 2025), ~13 min. Watch for how one pipeline is adapted to 1,000+ languages.
+- [FineWeb2: One Pipeline to Scale Them All — Adapting Pre-Training Data Processing to Every Language](https://www.youtube.com/watch?v=eboy9NyLed8) — Conference on Language Modeling (COLM 2025), ~14 min. Watch for how one pipeline is adapted to 1,000+ languages.
 - [Large Language Models Meet Copyright Law](https://www.youtube.com/watch?v=MFKV48ikV5E) — Pamela Samuelson, Simons Institute, ~70 min. The fair use factors applied to training. From 2023, so use it for the framework, not for the 2025-2026 rulings.
 
 ## Common Crawl
@@ -185,7 +185,7 @@ Open corpora are where you start, not where you finish: they let you skip years 
 | **The Stack v2** | 2024 | 67.5 TB, 3B+ files, 600+ languages | Software Heritage | permissive code, opt-outs | per-file licenses |
 | **FineWeb2** | 2025 | 20 TB, 5B docs, 1,000+ languages | ~100 CC crawls | per-language adapted pipeline | ODC-BY |
 | **Common Pile v0.1** | 2025 | 8 TB, 30 sources | openly licensed text only | train without unlicensed data | open licenses |
-| **Common Corpus** (Pleias) | 2025 | ~2T tokens | public-domain and permissively licensed text, many languages | per-document license field | open licenses |
+| **Common Corpus** (Pleias) | 2025 | ~2T tokens | public-domain and permissively licensed text, many languages | license metadata for most documents | open licenses |
 
 Sources: [C4 card](https://huggingface.co/datasets/allenai/c4), [The Pile](https://arxiv.org/abs/2101.00027), [RedPajama](https://arxiv.org/abs/2411.12372), [Dolma](https://arxiv.org/abs/2402.00159), [FineWeb](https://arxiv.org/abs/2406.17557), [DCLM](https://arxiv.org/abs/2406.11794), [Nemotron-CC](https://arxiv.org/abs/2412.02595), [FineWeb2](https://arxiv.org/abs/2506.20920), [Common Pile](https://arxiv.org/abs/2506.05209), [Common Corpus](https://arxiv.org/abs/2506.01732).
 
@@ -200,7 +200,7 @@ What each taught the field:
 - **Nemotron-CC** showed how to keep more tokens for long horizons: rank instead of discard, and rephrase lower-quality text.
 - **FineWeb2** extended high-quality filtering to 1,000+ languages with language-specific thresholds.
 - **Common Pile** showed you can train a competitive 7B model (Comma v0.1, trained on 1T and 2T tokens) using only openly licensed text, performing comparably to Llama 1 and 2 7B at similar compute ([Kandpal et al., 2025](https://arxiv.org/abs/2506.05209)). That is the legally safest baseline available, though still behind the best web-filtered corpora.
-- **Common Corpus** (Pleias, 2025) reached about 2T tokens of uncopyrighted or permissively licensed text, with a license field on every document ([Langlais et al., 2025](https://arxiv.org/abs/2506.01732)). Together with Common Pile it marks the ceiling of fully open-licensed text in 2026: about 2T tokens each, before overlap, an order of magnitude below the 10-20T a 30-40B model needs. Open-licence-only training is possible, but only at a smaller budget or with heavy repetition.
+- **Common Corpus** (Pleias, 2025) reached about 2T tokens of uncopyrighted or permissively licensed text, with source and license metadata for "the vast majority of the corpus" ([Langlais et al., 2025](https://arxiv.org/abs/2506.01732)). Together with Common Pile (8 TB of raw text, roughly 2T tokens at about 4 bytes per token, and 1.8 TB after its own filtering; our estimate, the paper gives bytes) it marks the ceiling of fully open-licensed text in 2026: about 2T tokens each before filtering and overlap, an order of magnitude below the 10-20T a 30-40B model needs. Open-licence-only training is possible, but only at a smaller budget or with heavy repetition.
 
 ### What "open" means for a corpus
 
@@ -240,7 +240,7 @@ The EU's 2019 Copyright in the Digital Single Market (DSM) Directive created two
 - **Article 3:** TDM for scientific research by research organizations, without opt-out.
 - **Article 4:** TDM by anyone, including commercial developers, **unless the rights holder has expressly reserved the right**, "in an appropriate manner, such as machine-readable means" for online content. That reservation is the legal basis of AI opt-outs in Europe.
 
-The **EU AI Act** turned this into obligations for providers of general-purpose AI (GPAI) models, which apply from **2 August 2025** (models already on the market before then have until 2 August 2027; the Commission can enforce from 2 August 2026) ([European Commission](https://digital-strategy.ec.europa.eu/en/factpages/general-purpose-ai-obligations-under-ai-act)):
+The **EU AI Act** turned this into obligations for providers of general-purpose AI (GPAI) models, which apply from **2 August 2025** (models already on the market before then have until 2 August 2027; the Commission can enforce from 2 August 2026) ([European Commission](https://digital-strategy.ec.europa.eu/en/factpages/general-purpose-ai-obligations-under-ai-act), [2027 deadline](https://digital-strategy.ec.europa.eu/en/news/eu-rules-general-purpose-ai-models-start-apply-bringing-more-transparency-safety-and-accountability), [enforcement FAQ](https://ai-act-service-desk.ec.europa.eu/en/ai-act/faq/commissions-enforcement-powers-related-ai-act-obligations-providers-most-advanced-models)):
 
 - Put in place a **copyright policy**, including identifying and respecting Article 4 reservations.
 - Publish a **public summary of training content** using the Commission's template (published 24 July 2025). It asks for the main datasets used, the crawlers and collection period for web data, and a list of the top 10% of scraped domain names by content size (top 5% or 1,000 domains, whichever is lower, for small companies) ([template](https://digital-strategy.ec.europa.eu/en/news/commission-presents-template-general-purpose-ai-model-providers-summarise-data-used-train-their)). You can only fill this in if you kept per-document URLs.
@@ -275,7 +275,7 @@ robots.txt has three weaknesses as a consent mechanism:
 
 The opt-outs grew fast. The Data Provenance Initiative's audit of 14,000 web domains found that, within 2023-2024 alone, about 5%+ of all tokens in C4 and 28%+ of tokens from the most actively maintained, critical C4 sources became fully restricted, and 45% of C4 was restricted by terms of service ([Longpre et al., 2024](https://arxiv.org/abs/2407.14933)). On 1 July 2025 Cloudflare began blocking AI crawlers by default for new customers and launched a pay-per-crawl beta ([MIT Technology Review](https://www.technologyreview.com/2025/07/01/1119498/cloudflare-will-now-by-default-block-ai-bots-from-crawling-its-clients-websites/)).
 
-What to do with old crawls is a policy decision. The strictest published practice is **Apertus** (Swiss AI, 2025), which applied January 2025 robots.txt opt-outs *retroactively* to all earlier Common Crawl data ("robots.txt with hindsight") ([Apertus](https://arxiv.org/abs/2509.14233)). For a 2026 model aimed at the EU market, honouring current machine-readable opt-outs on all web data is the defensible default; it costs a few percent of tokens.
+What to do with old crawls is a policy decision. The strictest published practice is **Apertus** (Swiss AI, 2025), which applied January 2025 robots.txt opt-outs *retroactively* to all earlier Common Crawl data (its section title: "robots.txt with Hindsight") ([Apertus](https://arxiv.org/abs/2509.14233)). For a 2026 model aimed at the EU market, honouring current machine-readable opt-outs on all web data is the defensible default; it costs a few percent of tokens.
 
 ### Terms of service
 

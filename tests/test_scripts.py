@@ -67,6 +67,14 @@ def test_extract_urls_and_youtube() -> None:
     assert check_links.is_youtube(urls[0]) and not check_links.is_youtube(urls[1])
 
 
+def test_parse_watch_page() -> None:
+    ok = '<title>Lecture 9 - YouTube</title> "playabilityStatus":{"status":"OK","x":1}'
+    assert check_links.parse_watch_page(ok) == ("OK", "Lecture 9")
+    gone = '<title>YouTube</title> "playabilityStatus":{"status":"ERROR","reason":"x"}'
+    assert check_links.parse_watch_page(gone) == ("ERROR", "YouTube")
+    assert check_links.parse_watch_page("<html></html>") == ("", "")
+
+
 def test_curriculum_is_consistent() -> None:
     cur = json.loads((Path(__file__).resolve().parent.parent / "curriculum.json").read_text())
     ids = [lesson["id"] for lesson in cur["lessons"]]

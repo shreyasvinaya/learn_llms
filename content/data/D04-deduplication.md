@@ -40,7 +40,7 @@ Do not confuse this with uniform repetition. Muennighoff et al. (2023) showed th
 
 ### Evaluation contamination
 
-Benchmarks are on the web, and web data is in your training set. Lee et al. found a 61-word sentence repeated 61,036 times in C4's training set and 61 times in its validation set. Near-duplicates of training examples made up 4.60% of C4's validation set, and 14.35% of RealNews's. Dedup across train and test splits (and against benchmark sets) is the first defence; dedicated decontamination with n-gram matching against benchmarks is covered in D13.
+Benchmarks are on the web, and web data is in your training set. Lee et al. found a 61-word sequence repeated 61,036 times in C4's training set and 61 times in its validation set. Near-duplicates of training examples made up 4.60% of C4's validation set, and 14.35% of RealNews's. Dedup across train and test splits (and against benchmark sets) is the first defence; dedicated decontamination with n-gram matching against benchmarks is covered in D13.
 
 ### What counts as a duplicate
 
@@ -103,7 +103,7 @@ $$\frac{m}{n} = \frac{-\ln \varepsilon}{(\ln 2)^2} \approx 1.44 \log_2 \frac{1}{
 
 Numbers: $\varepsilon = 0.01$ needs 9.6 bits per item and $k \approx 7$. $\varepsilon = 10^{-12}$ needs 57.5 bits per item and $k \approx 40$. For $n = 10^{12}$ n-grams at $\varepsilon = 10^{-12}$: $5.75\times10^{13}$ bits $= 7.19$ TB $= 6.5$ TiB of RAM. That matches the 6.5 "TB" DCLM reports for 1T tokens. At $\varepsilon = 0.01$ the same filter is 1.2 TB.
 
-A false positive means a new item is wrongly called "seen" and removed. DCLM argued that 0.01 is enough for its BFF ("Big Friendly Filter") tool, because BFF removes a paragraph only when more than a threshold fraction of its n-grams are already in the filter; one false-positive n-gram rarely changes that decision. DCLM-baseline used BFF for combined paragraph- and document-level dedup and found it within 0.2 CORE points of a MinHash + suffix-array pipeline at 7B scale, while being much cheaper beyond 10 TB of text. Note one difference: MinHash compares documents with documents; BFF compares a document with everything seen before it.
+A false positive means a new item is wrongly called "seen" and removed. DCLM argued that 0.01 is enough for its BFF ("Big Friendly Filter") tool, because BFF removes a paragraph only when more than a threshold fraction of its n-grams are already in the filter; one false-positive n-gram rarely changes that decision. DCLM-baseline used BFF for combined paragraph- and document-level dedup and found it within 0.2 CORE points of a MinHash + suffix-array pipeline at 7B scale, while scaling much more easily to datasets beyond 10 TB. Note one difference: MinHash compares documents with documents; BFF compares a document with everything seen before it.
 
 ## Near-duplicate detection with MinHash
 
@@ -180,7 +180,7 @@ Design rule: pick the target similarity, then choose $b, r$ with $(1/b)^{1/r}$ a
 
 Candidates are not yet duplicates:
 
-1. **Verify** (optional but recommended): compute the true Jaccard of the shingle sets, or an edit similarity. Lee et al. kept a pair if Jaccard > 0.8 and edit similarity $1 - \text{EditDistance}(x_i, x_j)/\max(|x_i|, |x_j|) > 0.8$. OLMo 3 ran exhaustive pairwise Jaccard checks inside each cluster.
+1. **Verify** (optional but recommended): compute the true Jaccard of the shingle sets, or an edit similarity. Lee et al. kept a pair if Jaccard > 0.8 and edit similarity $1 - \text{EditDistance}(x_i, x_j)/\max(|x_i|, |x_j|) > 0.8$. OLMo 3 checked pairwise Jaccard inside each cluster: exhaustively for clusters under 500 documents, and with a stricter MinHash pass (200 bands × 31 rows) for larger ones.
 2. **Cluster**: treat verified pairs as edges of a graph and find connected components with union-find. This is transitive: if A≈B and B≈C, A, B, C form one cluster even if A and C differ more. Long chains of small edits can join quite different documents; verification limits this.
 3. **Keep one per cluster**: FineWeb keeps a random document; OLMo 3 keeps the most recent by crawl date. Record the cluster size as metadata; it is useful later for upsampling (see "Rehydration").
 
@@ -251,7 +251,7 @@ Some redundancy has no shared n-grams: 50 rewritten versions of the same product
 3. Within each cluster, compute pairwise cosine similarities. Pairs with similarity $\ge 1 - \epsilon$ are semantic duplicates; $\epsilon$ is the dedup threshold.
 4. From each group of duplicates keep one item (they keep the one with the lowest cosine similarity to the cluster centroid) and remove the rest.
 
-Why clustering: all-pairs comparison is $O(n^2)$. With $k$ roughly equal clusters it is $O(n^2/k)$. For LAION-440M that is about $4.6\times10^{12}$ comparisons instead of $1.9\times10^{17}$, five orders of magnitude fewer.
+Why clustering: all-pairs comparison is $O(n^2)$. With $k$ roughly equal clusters it is $O(n^2/k)$. For LAION-440M (clustered into $k = 50{,}000$ clusters) the paper reports about $4.6\times10^{12}$ comparisons instead of $1.9\times10^{17}$, five orders of magnitude fewer.
 
 ### When it helps and the risks
 
@@ -305,10 +305,10 @@ Suppose one slice of your heuristic-filtered web pool has 5 billion documents of
 - **Signatures**: $5\times10^9 \times 112$ values. At 8 bytes each: $5\times10^9 \times 112 \times 8 = 4.48$ TB. At 4 bytes: 2.24 TB. They are written to disk, not held in RAM.
 - **Band keys**: 14 keys of 8 bytes per document: $5\times10^9 \times 14 \times 8 = 0.56$ TB, plus document ids.
 - **Shuffle**: for each band, sort or group (band key, doc id) so equal keys land on one worker. This is a distributed sort of $7\times10^{10}$ records; it dominates wall-clock time on clusters.
-- **Hashing**: each document of about 1,000 words has about 1,000 shingles, each hashed 112 times: about $5\times10^{9} \times 1{,}000 \times 112 \approx 5.6\times10^{14}$ cheap integer operations. Embarrassingly parallel over CPUs or GPUs.
+- **Hashing**: a document of about 1,000 tokens (roughly 750 words) has about 750 word shingles; round up to 1,000 for a bound and hash each 112 times: at most about $5\times10^{9} \times 1{,}000 \times 112 \approx 5.6\times10^{14}$ cheap integer operations. Embarrassingly parallel over CPUs or GPUs.
 - **Exact dedup** as the first step makes all of this cheaper: OLMo 3's exact pass removed 67% of its pool before MinHash.
 
-Rough rule: MinHash dedup of a multi-trillion-token corpus is thousands to tens of thousands of CPU-hours plus a large shuffle. That is small compared with the GPU cost of training on the duplicates you would otherwise keep.
+Rough rule (an estimate from the numbers above, not a figure a lab reports): MinHash dedup of a multi-trillion-token corpus is thousands to tens of thousands of CPU-hours plus a large shuffle. That is small compared with the GPU cost of training on the duplicates you would otherwise keep.
 
 ### Pipeline order and tools
 
@@ -338,8 +338,10 @@ OLMo 3 (Ai2, Nov 2025) is the best documented 2025 run of this pipeline on a cor
 | Stage | Removes | Documents left |
 |---|---|---|
 | Exact, global, on text hashes | 67% of documents | 12.8B |
-| MinHash in 32 shards, exhaustive Jaccard check inside each cluster, keep the most recent | 23% of what is left | 9.8B |
+| MinHash in 32 shards, Jaccard check inside each cluster, keep the most recent | 23% of what is left | 9.8B |
 | Fuzzy suffix-array substring dedup in 57 shards (spans ≥ 500 bytes, one copy kept) | 14% of text bytes, few whole documents | 9.7B (36.5T bytes) |
+
+These are the main-text figures; the paper's appendix gives slightly different ones for the same stages (66%, 12.7B documents, 24%, 56 shards), so treat them as approximate.
 
 Two lessons from the arithmetic. First, the removal rates multiply, they do not add: $0.33 \times 0.77 = 0.254$, so 25% of documents survive (38.7B × 0.254 ≈ 9.8B), not $1 - 0.67 - 0.23 = 10\%$. Second, the cheap exact pass does most of the work, so the costly MinHash shuffle runs on a third of the data. The result was 8.14T tokens of unique web text, of which the final 5.93T-token pretraining mix used 4.51T after quality selection and upsampling.
 
@@ -354,9 +356,9 @@ The number to plan with is **unique tokens after fuzzy dedup**, not raw crawl to
 - **DeepSeek LLM (2024).** Dedup across 91 Common Crawl dumps, removing 89.8% of documents vs 22.2% for one dump. DeepSeek-V3 (2024) says only that its data pipeline was refined to minimize redundancy while keeping corpus diversity, with no numbers. The [Qwen3](https://arxiv.org/abs/2505.09388) (May 2025) and [DeepSeek-V4](https://arxiv.org/abs/2606.19348) (Apr 2026) reports give no dedup method or numbers either; for a recipe you can copy, use OLMo 3 and FineWeb2.
 - **Nemotron-CC (2024).** Global fuzzy dedup with NeMo Curator plus exact substring dedup over eighths of snapshots; 6.3T tokens total (4.4T globally deduplicated real tokens plus 1.9T synthetic).
 - **Dolma (2024).** URL dedup (53.2% of documents), exact document dedup (14.9% of the rest), exact paragraph dedup (18.7% of paragraphs), all with a Bloom filter.
-- **OLMo 3 (2025).** Exact global dedup (38.7B → 12.8B documents), MinHash in 32 shards with exhaustive Jaccard checks inside clusters, keeping the most recent document (→ 9.8B), then fuzzy suffix-array substring dedup of spans ≥ 500 bytes in 57 shards (14% of bytes, → 9.7B documents, 36.5T bytes). Repetition is reintroduced only for high-quality data.
-- **[FinePDFs](https://huggingface.co/datasets/HuggingFaceFW/finepdfs) (Hugging Face, 2025).** Exact dedup first, then MinHash across all 105 snapshots, per language, as in FineWeb2, but with more hash functions because PDF documents are longer. A spam classifier runs before MinHash, because SEO keyword pages could otherwise join clusters with valid documents.
-- **[GLM-5](https://arxiv.org/abs/2602.15763) (Feb 2026).** Reports its code corpus growth as "a 28% increase in fuzzily deduplicated unique tokens" over GLM-4.5. Unique tokens after fuzzy dedup, not raw tokens, is the size measure to report and to plan with.
+- **OLMo 3 (2025).** Exact global dedup (38.7B → 12.8B documents), MinHash in 32 shards (5-grams of p50k tokens, 26 bands × 11 rows, targeting Jaccard 0.80) with pairwise Jaccard checks inside clusters, keeping the most recent document (→ 9.8B), then fuzzy suffix-array substring dedup of spans ≥ 500 bytes in 57 shards (14% of bytes, → 9.7B documents, 36.5T bytes). Repetition is reintroduced only for high-quality data.
+- **[FinePDFs](https://huggingface.co/datasets/HuggingFaceFW/finepdfs) (Hugging Face, 2025).** Exact dedup first, then MinHash across all 105 snapshots, per language, as in FineWeb2, but with more hash functions because PDF documents are longer. For English, a spam classifier runs before MinHash, because SEO keyword pages could otherwise join clusters with valid documents.
+- **[GLM-5](https://arxiv.org/abs/2602.15763) (Feb 2026).** Reports its code corpus growth as "a 28% increase in fuzzily deduplicated unique tokens". Unique tokens after fuzzy dedup, not raw tokens, is the size measure to report and to plan with.
 
 ## Common mistakes and misconceptions
 

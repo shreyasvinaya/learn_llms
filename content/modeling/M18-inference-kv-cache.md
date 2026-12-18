@@ -100,7 +100,7 @@ In causal attention, the output at position $t$ needs the keys and values of all
 
 Per layer, per token, the cache holds one key vector and one value vector **per KV head**, after the K/V projections and after RoPE is applied to the keys (see M08). Queries are not cached: each query is used once, at its own step. With a cache, a decode step computes Q, K, V only for the new token, appends its K and V, and attends over the whole cache.
 
-A common bug: when you feed new tokens with a cache, the new query at index $i$ sits at absolute position $\text{pos} + i$, where pos is the number of cached tokens. The causal mask and the RoPE position ids must both use that offset. Lab L05 tests exactly this.
+A common bug: when you feed new tokens with a cache, the new query at index $i$ sits at absolute position $\text{pos} + i$, where pos is the number of cached tokens. The causal mask and the position ids (RoPE angles, or learned absolute positions as in L05) must both use that offset. Lab L05 tests exactly this.
 
 ```python
 import torch
@@ -153,7 +153,7 @@ Always say whether you mean GB ($10^9$ bytes) or GiB ($2^{30}$ bytes); they diff
 GQA and MLA store one entry per token per layer. The 2026 DeepSeek models also **compress along the sequence**: several neighbouring tokens are merged into one cached entry, most layers then attend sparsely to a selected subset of those entries, and the cache itself is stored in fewer bits.
 
 - **DeepSeek-V4** (preview report, Apr 2026; [arXiv 2606.19348](https://arxiv.org/abs/2606.19348)) interleaves Compressed Sparse Attention (4 tokens merged per entry, then top-k selection) and Heavily Compressed Attention (128 tokens per entry). It stores the RoPE dimensions of each entry in BF16 and the other dimensions in FP8. At 1M tokens, V4-Pro needs 10% (V4-Flash 7%) of the KV cache of DeepSeek-V3.2, and the report estimates the V4 cache at about 2% of a BF16 GQA baseline with 8 KV heads of size 128. M09 covers the attention design.
-- **DeepSeek-V4.1-Flash** (Sep 2026; [arXiv 2609.19969](https://arxiv.org/abs/2609.19969)) adds cross-layer KV reuse and an **FP4 KV cache**. The part that must always stay in HBM is **890 bytes per token**, about 1/4 of V4-Flash. A cache of older sliding-window state can live on host memory or SSD.
+- **DeepSeek-V4.1-Flash** (Sep 2026; [arXiv 2609.19969](https://arxiv.org/abs/2609.19969)) adds cross-layer KV reuse and an **FP4 KV cache**. The part that must always stay in HBM is **890 bytes per token**, about 1/4 of V4-Flash. The persistent cache (KV kept on SSD or in host memory so a shared prefix can be reused) is about 1/8 the size of V4-Flash's.
 
 Worked comparison at 1M tokens for one sequence: Qwen3-32B (GQA, BF16) would need $262{,}144 \times 2^{20}$ bytes $= 256$ GiB, more than three H100s. DeepSeek-V3 (MLA, BF16) would need 68.6 GiB (its real limit is 128k tokens). V4.1-Flash needs $890 \times 2^{20}$ bytes $\approx 0.87$ GiB, about 295 times less than Qwen3-32B. This is why 1M-token context became a normal product in 2026: the KV cache, not the weights, was the barrier.
 
@@ -189,7 +189,7 @@ $\tau < 1$ sharpens the distribution (as $\tau \to 0$ it becomes greedy); $\tau 
 - **Top-p (nucleus) sampling** (Holtzman et al., 2019): sort tokens by probability and keep the smallest set whose cumulative probability is at least $p$ (e.g. $p = 0.9$). The set shrinks when the model is confident and grows when it is not.
 - **Min-p** (Nguyen et al., ICLR 2025): keep tokens with $p_i \ge p_{\min} \cdot \max_j p_j$. The threshold scales with the top token's probability. When the model is confident ($\max p = 0.9$, $p_{\min} = 0.1$) only tokens above 0.09 survive; when it is unsure ($\max p = 0.05$) tokens above 0.005 survive. It stays coherent at high temperature, where top-p's cumulative cut lets in many junk tokens from a flat distribution.
 
-Order matters. A common pipeline (used in L05): penalties, temperature, top-k, top-p, min-p, renormalize, sample.
+Order matters. A common pipeline: penalties, temperature, top-k, top-p, min-p, renormalize, sample. L05 implements the part from temperature on; penalties are a stretch goal there.
 
 ```python
 import torch
@@ -397,7 +397,7 @@ The KV cache is quantized separately from the weights, since at long context it 
 
 - **FP8 KV cache** halves the cache and is the common production choice. vLLM exposes it as `kv_cache_dtype="fp8"` (E4M3 or E5M2); without calibration the scales default to 1.0, and calibrated per-tensor or per-head scales are better.
 - **Lower bits** need care with outliers. KIVI (Liu et al., ICML 2024) found that keys have outlier **channels**, so it quantizes keys per channel and values per token, at 2 bits, keeping a small window of recent tokens in full precision. It reports 2.6x less peak memory and up to 4x larger batches.
-- **Mixed and 4-bit caches in production (2026).** DeepSeek-V4 keeps the RoPE dimensions of each cache entry in BF16 (position information is sensitive to rounding) and stores the rest in FP8, which roughly halves the cache. DeepSeek-V4.1-Flash stores its cache in FP4. Both models were trained and post-trained with that cache format in place, which is safer than quantizing the cache of a finished model.
+- **Mixed and 4-bit caches in production (2026).** DeepSeek-V4 keeps the RoPE dimensions of each cache entry in BF16 (position information is sensitive to rounding) and stores the rest in FP8, which roughly halves the cache. DeepSeek-V4.1-Flash stores its main cache in FP4 and adds QAT in post-training so the model learns to work with that cache format, which is safer than quantizing the cache of a finished model.
 
 ### Quality trade-offs
 
@@ -409,10 +409,10 @@ Rules of thumb from 2024-2026 practice:
 
 | Model (date) | Weights | Activations / KV | How |
 |---|---|---|---|
-| gpt-oss (Aug 2025) | MXFP4 MoE weights | BF16 | MoE weights "post-trained with MXFP4 quantization" |
+| gpt-oss (Aug 2025) | MXFP4 MoE weights | BF16 | "post-trained the models with quantization of the MoE weights to MXFP4 format" |
 | Kimi K2 Thinking (Nov 2025) | INT4 weight-only MoE | BF16 | QAT in post-training; ~2x generation speed |
 | GLM-5 (Feb 2026) | INT4 | FP8 rollouts in RL | "INT4 QAT in the SFT stage" |
-| Nemotron 3 Super (Apr 2026) | NVFP4 *pretraining* on 25T tokens | some layers kept in BF16 | low precision from step one |
+| Nemotron 3 Super (Mar 2026) | NVFP4 *pretraining* on 25T tokens | some layers kept in BF16 | low precision from step one |
 | DeepSeek-V4 (Apr 2026) | MXFP4 routed experts, FP8 for most others | KV: BF16 RoPE dims + FP8 rest | FP4 QAT of experts and indexer in post-training |
 | Kimi K3 (Jul 2026) | MXFP4 experts; attention, router, shared experts higher | MXFP8 expert inputs | QAT from SFT through RL; rollouts use the same format |
 | DeepSeek-V4.1-Flash (Sep 2026) | (not the focus) | FP4 KV cache | 890 B/token in HBM |
@@ -454,7 +454,7 @@ The core trade-off: a bigger batch raises throughput (weights are read once for 
 - **DeepSeek-V3 (Dec 2024)** serves with **disaggregated** prefill and decode. Prefill's minimum unit is 4 nodes / 32 GPUs (attention TP4 with sequence parallelism and DP8, MoE expert parallelism EP32, with 32 redundant copies of hot experts). Decode's unit is 40 nodes / 320 GPUs (attention TP4 + DP80, MoE EP320, one expert per GPU). Weights are FP8 natively (trained in FP8; M13), and MLA keeps the cache small.
 - **Llama 3 405B (Meta, 2024)**: BF16 inference needs 16 H100s on two machines; FP8 inference fits one 8-GPU machine and gives up to 50% higher prefill throughput.
 - **Qwen3 (Alibaba, 2025)** ships official FP8 checkpoints with "fine-grained fp8 quantization with block size of 128" (128×128 weight blocks, E4M3, dynamic activation scales).
-- **4-bit experts trained in (2025-2026)**: gpt-oss, Kimi K2 Thinking, GLM-5, DeepSeek-V4 and Kimi K3 ship 4-bit MoE weights learned during (post-)training, and report benchmarks at that precision (table in "Quality trade-offs"). gpt-oss-120b (117B parameters) runs on one 80 GB GPU this way.
+- **4-bit experts trained in (2025-2026)**: gpt-oss, Kimi K2 Thinking, DeepSeek-V4 and Kimi K3 ship 4-bit MoE weights learned during (post-)training, and GLM-5 applies INT4 QAT in its SFT stage (table in "Quality trade-offs"). Kimi K2 Thinking reports all its benchmarks at INT4. gpt-oss-120b (117B parameters) runs on one 80 GB GPU this way.
 - **DeepSeek-V4 / V4.1-Flash (2026)**: 1M-token context served with compressed sparse attention, a mixed BF16/FP8 (V4) or FP4 (V4.1-Flash, 890 B/token) KV cache, and on-disk KV storage for shared prefixes ([V4](https://arxiv.org/abs/2606.19348), [V4.1-Flash](https://arxiv.org/abs/2609.19969)).
 - **Engines**: vLLM and SGLang are the open-source standards (TensorRT-LLM on NVIDIA); RL loops use the same engines for rollouts (M17).
 - **Long context**: DeepSeek-V3.2's sparse attention (2025), V4's compressed attention (2026) and hybrid linear-attention models such as Qwen3.5/3.6 (M09) exist mainly to cut decode cost at 128k+ tokens, which this lesson shows is dominated by KV reads. Plain GQA with a BF16 cache, the 2024 default, is now the expensive baseline.

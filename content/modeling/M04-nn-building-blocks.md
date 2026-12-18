@@ -31,7 +31,7 @@ On a batch of tokens $X \in \mathbb{R}^{T \times d_\text{in}}$ (all tokens of al
 
 - **Parameters:** $d_\text{in} d_\text{out}$ (+ $d_\text{out}$ with bias).
 - **FLOPs:** $2\,T\,d_\text{in} d_\text{out}$ forward (one multiply and one add per weight per token), and twice that backward (M03).
-- **No biases in LLMs.** Llama, Qwen3 (which removed the QKV bias of Qwen2), OLMo 2 and Nemotron-4 use linear layers with no bias. Biases add few parameters and give no measurable quality gain at scale, so they are dropped for simplicity. When this guide writes $xW$ for an LLM layer, assume no bias.
+- **No biases in LLMs.** Llama, Qwen3 (which removed the QKV bias of Qwen2), OLMo 2 and Nemotron-4 use linear layers with no bias. Biases add few parameters and give no clear quality gain at scale; PaLM (2022) dropped them from all dense layers and norms and reported that this "result[s] in increased training stability for large models". When this guide writes $xW$ for an LLM layer, assume no bias.
 
 Two linear layers in a row are still one linear layer: $W_2(W_1 x) = (W_2 W_1) x$. Depth buys nothing without a nonlinearity between the layers.
 
@@ -41,7 +41,7 @@ A **multilayer perceptron (MLP)** puts an elementwise nonlinearity $\phi$ betwee
 
 $$\mathrm{MLP}(x) = W_2\, \phi(W_1 x + b_1) + b_2.$$
 
-The **universal approximation theorem** (Cybenko, 1989; Hornik, 1991) says: for a non-polynomial $\phi$ (sigmoid, ReLU, GELU, ...) and any continuous function $f$ on a bounded region, a one-hidden-layer MLP with *enough* hidden units can approximate $f$ to any accuracy.
+The **universal approximation theorem** (Cybenko, 1989 for sigmoids; Hornik, 1991 for bounded non-constant $\phi$; Leshno et al., 1993 for the general non-polynomial form) says: for a non-polynomial $\phi$ (sigmoid, ReLU, GELU, ...) and any continuous function $f$ on a bounded region, a one-hidden-layer MLP with *enough* hidden units can approximate $f$ to any accuracy.
 
 The ReLU intuition: $\mathrm{ReLU}(x - a)$ is a "hinge" that turns on at $x = a$. A weighted sum of hinges is a piecewise-linear function with a kink at each $a$. With enough kinks you can trace any continuous curve. In more dimensions each hidden unit adds a hinge along a hyperplane, and their sum can build bumps anywhere.
 
@@ -58,7 +58,7 @@ for n in (13, 25, 50):                                  # number of hidden ReLU 
 # max error: 13 units ~0.078, 25 units ~0.020, 50 units ~0.004
 ```
 
-What the theorem does **not** say: how many units you need (it can be exponential in the input dimension), whether gradient descent will find the weights, or whether the result generalizes. In practice depth gives exponentially more efficient representations of compositional functions than width. The theorem is a statement that MLPs are *expressive enough*, not that a given model will learn.
+What the theorem does **not** say: how many units you need (it can be exponential in the input dimension), whether gradient descent will find the weights, or whether the result generalizes. Theory also shows that for some compositional functions, depth gives exponentially more efficient representations than width. The theorem is a statement that MLPs are *expressive enough*, not that a given model will learn.
 
 ### The transformer MLP block
 
@@ -129,7 +129,7 @@ print(sum(p.numel() for p in mlp.parameters()))    # 393,216,000
 
 Real implementations often fuse `gate` and `up` into one matmul of width $2f$ and split the result.
 
-**Clamping the gated MLP.** The gated output is a *product* of two linear functions of $x$, so it grows like the square of the input scale. A rare large input becomes a very large outlier, which hurts bf16 and FP8 numerics and can start a loss spike. Two recent models clamp the branches. gpt-oss (2025) clamps the gate input from above at 7 and the linear branch to $[-7, 7]$. DeepSeek-V4 (April 2026) clamps the linear branch to $[-10, 10]$ and caps the gate at 10 in both V4 models; the report says this "effectively eliminates outliers" with no quality loss, and calls the exact mechanism an open question. Numeric example: with gate pre-activation 14 and linear value $-25$, the unclamped unit outputs $\mathrm{SiLU}(14) \times (-25) \approx -350$. With V4's clamp it outputs $\mathrm{SiLU}(10) \times (-10) \approx -100$, and no unit can ever exceed $10 \times 10 = 100$ in size.
+**Clamping the gated MLP.** The gated output is a *product* of two linear functions of $x$, so it grows like the square of the input scale. A rare large input becomes a very large outlier, which hurts bf16 and FP8 numerics and can start a loss spike. Two recent models clamp the branches. gpt-oss (2025) clamps the gate input from above at 7 and the linear branch to $[-7, 7]$. DeepSeek-V4 (April 2026) clamps the linear branch to $[-10, 10]$ and caps the gate at 10 in both V4 models; the report says this "effectively eliminates outliers" with no quality loss, and says the underlying principles are still not well understood. Numeric example: with gate pre-activation 14 and linear value $-25$, the unclamped unit outputs $\mathrm{SiLU}(14) \times (-25) \approx -350$. With V4's clamp it outputs $\mathrm{SiLU}(10) \times (-10) \approx -100$, and no unit can ever exceed $10 \times 10 = 100$ in size.
 
 **Gates beyond the MLP.** The same multiplicative-gate idea moved into attention. Gated attention (Qwen team, May 2025; one of the NeurIPS 2025 best papers) multiplies each head's attention output elementwise by $\sigma(x W_g)$ before the output projection. This adds a nonlinearity and removes the "attention sink" (heads that dump attention on the first token). Qwen3-Next (September 2025) and Qwen3.5 (February 2026) use it. M09 covers it in detail.
 
@@ -208,11 +208,11 @@ Computing the statistic in fp32 matters: a sum of 5120 squares in bf16 loses pre
 
 ### Why LLMs use RMSNorm
 
-1. **It works as well.** Zhang and Sennrich report quality comparable to LayerNorm, and every major open LLM family since Llama (2023) has confirmed it at scale. The re-centering that RMSNorm drops turns out not to matter, because the following linear layer can absorb a mean offset.
+1. **It works as well.** Zhang and Sennrich report quality comparable to LayerNorm, and most major open LLM families since Llama (2023), including Qwen, DeepSeek, Gemma and OLMo 2 and later, use it at scale. The re-centering that RMSNorm drops turns out not to matter in practice; one explanation is that the following linear layer can absorb a mean offset.
 2. **It is cheaper.** One reduction (sum of squares) instead of two (mean, then variance), no bias, fewer parameters. The paper reports a 7%-64% running-time reduction across models. Norms are memory-bandwidth-bound (they read and write the whole activation tensor while doing little math), so in a big model the win is a few percent of step time, plus simpler fused kernels.
 3. **Fewer parameters to tune and decay.** No bias terms, which fits the "no biases anywhere" style of modern LLMs.
 
-Gemma's code writes the gain as $(1 + \gamma)$ with $\gamma$ initialized to 0. The function is the same; only the parametrization changes, so that weight decay (if applied to the gain) pulls it toward 1 instead of toward 0.
+Gemma's code writes the gain as $(1 + \gamma)$ with $\gamma$ initialized to 0. The function is the same; only the parametrization changes. One effect: weight decay (if applied to the gain) pulls it toward 1 instead of toward 0.
 
 ### Where the norm goes
 
@@ -385,7 +385,7 @@ Dropout still has uses: fine-tuning on small datasets (LoRA adapters often use d
 - **MLP width.** Wider than the 8/3 parameter match: 3.5× (Llama 3.1 70B), 5× (Qwen3-32B), 5.4× (OLMo 2 32B). In MoE models (DeepSeek-V3, Kimi K2, Qwen3 MoE, gpt-oss) each expert is a small SwiGLU MLP; M11 covers this.
 - **Norm placement for stability.** OLMo 2 moved the RMSNorm to sub-block outputs inside the residual ("reordered norm") and added QK-norm, reporting fewer loss spikes; OLMo 3 32B keeps this layout. Gemma 3 uses norms on both sides. Qwen's Gated Residual replaces the pre-norm with a per-branch RMSNorm inside its read gate. M10 and M12 compare these choices.
 - **Embeddings.** Small models tie (Qwen3 ≤ 4B, Llama 3.2 1B/3B, SmolLM3), and so does Gemma 3 27B, whose 262k-token vocabulary makes the table large even at that size. Other 30B+ models untie (Qwen3-32B, Llama 3.1 70B, OLMo 2 32B, DeepSeek-V3, Kimi K2). OLMo 2 excludes embeddings from weight decay.
-- **Dropout.** Zero in pretraining for every model above. Dropout survives mainly in parameter-efficient fine-tuning.
+- **Dropout.** Nemotron-4 reports a dropout rate of zero, and the released configs of Llama 3.1, Qwen3, OLMo 2/3, DeepSeek-V3, Kimi K2 and gpt-oss set attention dropout to 0.0. Dropout survives mainly in parameter-efficient fine-tuning.
 
 ## Common mistakes and misconceptions
 

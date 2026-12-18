@@ -17,7 +17,7 @@
 - [RoPE (Rotary positional embeddings) explained: The positional workhorse of modern LLMs](https://www.youtube.com/watch?v=GQPOtyITy54) — DeepLearning Hero, ~14 min. Good geometric pictures of query/key vectors rotating, and what goes wrong with sinusoidal embeddings.
 - [LLaMA explained: KV-Cache, Rotary Positional Embedding, RMS Norm, Grouped Query Attention, SwiGLU](https://www.youtube.com/watch?v=Mn_9W1nCFLo) — Umar Jamil, ~71 min. Watch the RoPE chapter (24:31-37:19) for the complex-number form and how it maps to code.
 - [Long context LLM by stretching RoPE with YaRN | Minimum Viable GPT](https://www.youtube.com/watch?v=2C2JYv2agzo) — computo, ergo sum, ~39 min. Applies position interpolation, NTK-aware, NTK-by-parts and YaRN to a small model in code and measures each with a pass-key test: the best hands-on companion to the context-extension section.
-- [Why Do LLMs Struggle With Long Context? | Federico Barbero, Google DeepMind](https://www.youtube.com/watch?v=Dsl2bD6akkM) — BLISS e.V. Berlin, ~49 min. Research talk on why long-context generalization fails: softmax dispersion, positional-encoding generalization, and representation smoothing, with links to Llama 4's design.
+- [Why Do LLMs Struggle With Long Context? | Federico Barbero, Google DeepMind | BLISS e.V.](https://www.youtube.com/watch?v=Dsl2bD6akkM) — BLISS e.V. Berlin, ~49 min. Research talk on why long-context generalization fails: softmax dispersion, positional-encoding generalization, and representation smoothing, with links to Llama 4's design.
 
 ## Why attention needs position information
 
@@ -138,7 +138,7 @@ s2 = apply_rope(q, torch.tensor([1007]), inv) @ apply_rope(k, torch.tensor([1003
 assert torch.allclose(s1, s2)
 ```
 
-Two practical notes. (1) Compute the angles $m\theta_i$ in fp32 or fp64: in bf16, an integer position like 100,000 cannot even be represented exactly, and the rotation becomes noise. (2) Hugging Face's Llama code pairs dimension $i$ with $i + d_h/2$ (the `rotate_half` convention) instead of $2i$ with $2i+1$. The two are equivalent up to a fixed permutation of the columns of $W_Q$ and $W_K$, which conversion scripts apply. Loading a checkpoint trained with one convention into code using the other gives a model that runs but produces garbage.
+Two practical notes. (1) Compute the angles $m\theta_i$ in fp32 or fp64: in bf16, an integer position like 100,000 cannot even be represented exactly, and the rotation becomes noise. (2) Hugging Face's Llama code pairs dimension $i$ with $i + d_h/2$ (the `rotate_half` convention) instead of $2i$ with $2i+1$. The two are equivalent up to a fixed permutation of the rows of $W_Q$ and $W_K$ (their output dimensions), which conversion scripts apply. Loading a checkpoint trained with one convention into code using the other gives a model that runs but produces garbage.
 
 ### Worked example: wavelengths for a head size of 128
 
@@ -174,7 +174,7 @@ The 2025-2026 practice is a **hybrid**: some layers carry position, and the glob
 
 - **Llama 4** (Apr 2025) calls this **iRoPE** ("interleaved"): the released Scout config has `no_rope_layers` set so that every 4th layer has no RoPE, and Meta adds inference-time temperature scaling of attention to improve length generalization. Scout is pre-trained and post-trained at 256K context, and Meta claims a 10M-token context.
 - **SmolLM3** (Hugging Face, Jul 2025) removes RoPE from every 4th layer, following Cohere's "Rope to Nope and Back Again" (Yang et al., 2025), whose final design uses three RoPE layers with 4,096-token sliding-window attention followed by one NoPE layer with full attention, repeated.
-- **NoPE on the global layers, position from the other layers (2025-2026).** [Kimi Linear](https://arxiv.org/abs/2510.26692) (Oct 2025) and [Kimi K3](https://arxiv.org/abs/2607.24653) (Jul 2026) apply NoPE to all MLA (full-attention) layers; the interleaved linear-attention (KDA) layers are order-sensitive by construction and supply position. [Muse Glimmer 30B](https://arxiv.org/abs/2610.24628) (Meta, Oct 2026, dense) repeats [local, local, local, global] and applies RoPE ($\theta = 500{,}000$) only to the 2,048-token sliding-window layers. Mistral Large 4 (2026) also kept NoPE global layers.
+- **NoPE on the global layers, position from the other layers (2025-2026).** [Kimi Linear](https://arxiv.org/abs/2510.26692) (Oct 2025) and [Kimi K3](https://arxiv.org/abs/2607.24653) (Jul 2026) apply NoPE to all MLA (full-attention) layers; the interleaved linear-attention (KDA) layers are order-sensitive by construction and supply position. [Muse Glimmer 30B](https://arxiv.org/abs/2610.24628) (Meta, Aug 2026, dense) repeats [local, local, local, global] and applies RoPE ($\theta = 500{,}000$) only to the 2,048-token sliding-window layers. Mistral Large 4 (2026) also kept NoPE global layers.
 
 The intuition: position-carrying layers (RoPE windows, linear recurrences) handle local syntax and order; NoPE global layers do content-based retrieval over the whole context, with no RoPE angles that can go out of distribution when the context grows.
 
@@ -257,7 +257,7 @@ Llama 3.1 uses a close cousin of NTK-by-parts, defined on wavelengths. The relea
 - wavelength $> 8192/1 = 8192$ tokens: frequency divided by 8 (PI);
 - in between: blend with weight $\text{smooth} = \frac{8192/\lambda - 1}{4 - 1}$ on the original frequency.
 
-For $d_h = 128$, that is 29 pairs unchanged, 29 pairs divided by 8, and 6 blended. There is no attention temperature. Llama 4 Scout uses the same scheme with `factor = 16`.
+For $d_h = 128$, that is 29 pairs unchanged, 29 pairs divided by 8, and 6 blended. There is no attention temperature. Llama 4 Scout uses the same function with `factor = 16` but `low_freq_factor = high_freq_factor = 1`, so there is no blend band: the 35 pairs with wavelength under 8,192 tokens are unchanged and the other 29 are divided by 16 (Meta's `llama-models` code; Maverick does not scale RoPE).
 
 ### Learned frequencies and length-aware softmax (2026)
 
@@ -328,7 +328,7 @@ Liu et al. (2023, TACL) put the answer document at different positions in a mult
 2026 brought two clear, published cases where a cheaper attention or position layout looked free on the usual short tests and was not:
 
 - **MiniMax-M2** ([report](https://arxiv.org/abs/2605.26494), May 2026) compared a sliding-window hybrid with full attention. In pretraining evals the two tied on MMLU (85.6 vs 85.5), but at 128K the hybrid lost badly on RULER common-word extraction (72.0 vs 90.0) and multi-query NIAH (93.0 vs 99.0); after SFT it also trailed on SWE-bench Verified (50.2 vs 54.7). MiniMax shipped full attention in every layer.
-- **Mistral Large 4** (2026) cut KV cache 16x with sliding windows and KV sharing. Perplexity and knowledge benchmarks looked fine; post-SFT agentic scores (SWE-bench, BrowseComp) did not. Mistral called this the **agentic penalty** and did model surgery mid-training back to (almost) full attention.
+- **Mistral Large 4** (2026) cut KV cache 16x with sliding windows and KV sharing. Perplexity and knowledge benchmarks looked fine; post-SFT agentic scores (SWE-bench, BrowseComp) did not. Mistral called this the **agentic penalty** and did model surgery partway through pretraining (on the end-of-phase-1 checkpoint) back to (almost) full attention.
 
 Qwen's NoPE finding (endless generation only after post-training) is the same pattern. A credible long-context claim in 2026 shows NIAH (sanity), RULER or MRCR at the target length (effective length), at least one downstream suite, an agentic or long-output check on a post-trained checkpoint, and unchanged short-context scores.
 
@@ -344,7 +344,7 @@ Qwen's NoPE finding (endless generation only after post-training) is the same pa
 | p-RoPE (drop the lowest frequencies) | Gemma 4 global layers | Barbero et al. 2024: small perplexity gain at 2B |
 | Learned frequencies + length-aware softmax | Mistral Large 4 (LeRoPE + SSMax) | beat fixed YaRN downstream in one report |
 
-- **YaRN is the default inference-time extension.** DeepSeek-V3 ($s = 40$, 4K base length, decoupled RoPE key only), Kimi K2 (factor 32 from 4,096), gpt-oss (factor 32 to 131,072), OLMo 3 32B (factor 8 to 65,536), and Qwen3 (factor 4 to 131,072 at inference) all ship YaRN parameters in their configs. Llama 3.1/4 use their own frequency-dependent "llama3" scaling.
+- **YaRN is the default inference-time extension.** DeepSeek-V3 ($s = 40$, 4K base length, decoupled RoPE key only), Kimi K2 (factor 32 from 4,096), gpt-oss (factor 32 to 131,072), OLMo 3 32B (factor 8 to 65,536), and Qwen3 (factor 4 to 131,072 at inference) all ship YaRN parameters in their configs. Llama 3.1 and Llama 4 Scout use their own frequency-dependent "llama3" scaling.
 - **Different RoPE per layer type.** Gemma 3 uses base 10k on sliding-window layers (window 1,024) and base 1M plus a factor-8 linear scale on its global layers, 5 local layers per global one. Llama 4 and SmolLM3 drop RoPE from every 4th layer. gpt-oss alternates 128-token banded-window layers and dense layers, and adds learned attention sinks.
 - **Long context is a staged phase, and it grew.** Llama 3: ~800B tokens over 6 stages to 128K. DeepSeek-V3: 2,000 steps total (about 63B tokens per phase at its batch sizes); V3.1: 630B + 209B. Qwen3: hundreds of billions of tokens at 32K. SmolLM3: 100B tokens over two stages. GLM-5: 1.55T tokens up to 200K.
 - **Native 1M context in 2026 flagships.** DeepSeek-V4 (4K to 1M inside pretraining), Kimi K3 (256K to 1M in the cooldown), Qwen4-35B-A3B (about 1M native, per its [repo](https://github.com/QwenLM/Qwen4)), Mistral Large 4 (1M). These pair the position scheme with sparse, compressed or linear attention (M09); at 1M tokens dense attention FLOPs would dwarf the parameter FLOPs (M07). For a 30-40B dense model, 128K-256K via a raised base or YaRN plus a long-context stage is still the practical target.
@@ -359,8 +359,18 @@ Qwen's NoPE finding (endless generation only after post-training) is the same pa
 - "Position interpolation is the best extension method" → PI also slows the high-frequency pairs that did not need it, blurring local order; NTK-by-parts/YaRN keep fast pairs untouched and interpolate only slow ones.
 - "YaRN is just a different base" → YaRN interpolates per pair based on how many turns it makes in the original context and adds an attention temperature $\sqrt{1/t} = 0.1 \ln s + 1$.
 - "If MMLU and perplexity do not move, the cheaper attention or position layout is safe" → MiniMax-M2's sliding-window hybrid tied on MMLU but lost 18 points on RULER-128K CWE, and Qwen's NoPE variant only failed after post-training. Test at the target length, on downstream and agentic tasks, on a post-trained checkpoint.
-- "Passing needle-in-a-haystack means long context works" → NIAH is a single lexical lookup, and low long-text perplexity mostly reflects local prediction; RULER found many models that pass simple NIAH fail multi-hop and aggregation tasks at half their claimed length.
+- "Passing needle-in-a-haystack means long context works" → NIAH is a single lexical lookup, and low long-text perplexity mostly reflects local prediction; RULER found that models with near-perfect vanilla NIAH scores still drop sharply on its multi-key, multi-hop and aggregation tasks as length grows, and only about half of the models that claim 32K or more stay above its threshold at 32K.
 - "ALiBi extrapolates, so it is the best choice for long context" → ALiBi keeps perplexity low by down-weighting distant tokens; its linear penalty makes long-range retrieval hard, which is why 2024-2026 models use RoPE plus extension.
+
+## Lab
+
+**L03 · Attention, RoPE and GQA** (`labs/l03_attention/`). The lab is shared with M06 and M09. After this lesson, do steps 4-5: build the RoPE cos/sin tables and apply the rotation to queries and keys. The tests check that the rotation keeps vector norms and that the score between a rotated query and key depends only on their relative offset. Note the pairing: the lab uses the half-split pairing (GPT-NeoX, Hugging Face Llama), while this lesson's code uses the RoFormer pairing `(x[2i], x[2i+1])`. Both give the same relative-position property; the lab README explains the difference.
+
+```bash
+uv run pytest tests/labs/test_l03_attention.py                       # reference solution
+LAB_TARGET=exercise uv run pytest tests/labs/test_l03_attention.py   # your attempt
+```
+
 
 ## Read more
 

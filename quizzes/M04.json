@@ -162,7 +162,7 @@
           "why": "Row sums of 1 make each output stream a weighted average of input streams; they do not set the RMS of a token's vector. mHC models still use RMSNorm on sub-block inputs."
         },
         {
-          "text": "It cuts memory: a doubly stochastic matrix needs only $n - 1$ free parameters, so the 4× wider residual costs no extra activation memory.",
+          "text": "It cuts memory: a doubly stochastic $n \\times n$ matrix has only $(n - 1)^2$ free parameters, so the 4× wider residual costs no extra activation memory.",
           "correct": false,
           "why": "The constraint does not shrink the residual state. With $n = 4$ the residual activations are 4× larger, which is why mHC recomputes them in backward and still reports about 6.7% extra training time."
         }
@@ -212,7 +212,7 @@
           "why": "Correct. Zhang and Sennrich report 7%-64% running-time reduction across models; in a big LLM the saving is a few percent of step time."
         },
         {
-          "text": "Its quality is comparable to LayerNorm, as confirmed by every major open LLM family since Llama.",
+          "text": "Its quality is comparable to LayerNorm, as shown by most major open LLM families since Llama using it at scale.",
           "correct": true,
           "why": "Correct. The mean-centering it drops turns out not to matter at scale."
         },

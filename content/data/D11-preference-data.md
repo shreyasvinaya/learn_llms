@@ -54,7 +54,7 @@ Two other formats appear, and both reduce to pairs for training.
 
 - **Rankings.** InstructGPT showed labelers between $K = 4$ and $K = 9$ responses to rank. A full ranking of $K$ responses implies $\binom{K}{2} = K(K-1)/2$ pairs: 6 pairs for $K=4$, 36 for $K=9$. Llama 3 added an editing step, so some examples have three ranked responses: edited > chosen > rejected.
 - **Absolute ratings.** Each response gets a score, often on a 1-5 Likert scale per aspect. HelpSteer2 (NVIDIA, 2024) rated 21,362 responses (10,681 prompts, two responses each) on five attributes: helpfulness, correctness, coherence, complexity and verbosity. UltraFeedback rated four responses per prompt on instruction-following, truthfulness, honesty and helpfulness. You get pairs by comparing scores; ties and tiny gaps are usually dropped.
-- **Preference strength scales.** HelpSteer2-Preference used a 7-option scale: $-3$ (response 1 much better) to $+3$ (response 2 much better), with no "equal" option and a separate "neither is valid". Forcing a choice reduces "sitting on the fence".
+- **Preference strength scales.** HelpSteer2-Preference used six options from $-3$ (response 1 much better) to $+3$ (response 2 much better), with no "equal" (0) option, plus a separate "neither is valid". Forcing a choice reduces "sitting on the fence".
 
 Ratings are cheaper to reuse (you can rebuild pairs after adding a new response) and carry absolute quality; comparisons are more reliable per label. Most RM pipelines still collapse everything to "chosen beats rejected".
 
@@ -105,7 +105,7 @@ print(len(ranking_to_pairs(list("ABCDEFG"))))  # 21 pairs from K = 7
 
 ### Worked example: what one score gap means
 
-Suppose the RM gives $r(x,y_w) = 1.5$ and $r(x,y_l) = 0$. Then $P(y_w \succ y_l) = \sigma(1.5) = 0.818$ and the per-pair loss is $-\log 0.818 = 0.201$ nats. With a Llama 2 "large" margin of 1 for a "better" label, the loss becomes $-\log\sigma(0.5) = -\log 0.622 = 0.474$ nats: the margin keeps pushing until the gap exceeds the margin. A gap of 2 corresponds to $\sigma(2) = 0.881$: even a confident RM rarely needs gaps beyond a few units, which is why RM outputs often live in a narrow range such as $[-5, 5]$.
+Suppose the RM gives $r(x,y_w) = 1.5$ and $r(x,y_l) = 0$. Then $P(y_w \succ y_l) = \sigma(1.5) = 0.818$ and the per-pair loss is $-\log 0.818 = 0.201$ nats. With a Llama 2 "large" margin of 1 for a "slightly better" label, the loss becomes $-\log\sigma(0.5) = -\log 0.622 = 0.474$ nats: the margin keeps pushing until the gap exceeds the margin. A gap of 2 corresponds to $\sigma(2) = 0.881$: even a confident RM rarely needs gaps beyond a few units, which is why RM outputs often live in a narrow range such as $[-5, 5]$.
 
 ## Human annotation
 
@@ -130,7 +130,7 @@ Preference labels are noisy because people disagree, and often both answers are 
 | Summarize from feedback (Stiennon et al. 2020) | researcher-researcher | 73% ± 4% |
 | InstructGPT (2022) | training labelers / held-out labelers | 72.6% ± 1.5% / 77.3% ± 1.3% |
 | Anthropic HH (Bai et al. 2022) | crowdworkers vs Anthropic researchers | about 63% |
-| UltraFeedback human check (2023) | GPT-4 vs individual annotators (ties allowed, so chance is about 33%) | 59.7%; humans with each other 54.7-60.8% |
+| UltraFeedback human check (2023) | GPT-4 vs individual annotators (ties allowed, so chance is about 33%) | 59.7%; humans with each other 54.7-58.1% |
 
 **Cohen's kappa** corrects for chance: $\kappa = \dfrac{p_o - p_e}{1 - p_e}$, where $p_e$ is the agreement you would expect if both annotators labelled at random with their own label frequencies. For a balanced binary choice $p_e = 0.5$, so 72% raw agreement is $\kappa = (0.72 - 0.5)/0.5 = 0.44$: only "moderate". For ordinal scales (Likert, $-3..+3$) use **quadratic-weighted kappa**, which penalises a $-3$ vs $+3$ disagreement more than $-1$ vs $+1$. HelpSteer2-Preference measured 0.489 on raw preferences, 0.843 after keeping the three closest annotations and dropping items whose spread exceeded 2, and 0.878 after also dropping items whose average was 0.
 
@@ -150,7 +150,7 @@ You want 100,000 helpfulness comparisons for a 32B chat model, multi-turn, with 
 
 - Labour: $100{,}000 \times 6/60 \times \$40 = \$400{,}000$.
 - With two annotators per item for agreement checks on 20% of items, plus a 25% review/rework overhead: $400{,}000 \times (1 + 0.2) \times 1.25 = \$600{,}000$.
-- Coding or math comparisons by experts at, say, 15 minutes and $100 per hour cost $25 each, ten times a generalist comparison.
+- Coding or math comparisons by experts at, say, 15 minutes and $100 per hour cost $25 each, about six times a $4 generalist comparison.
 
 Compare: Meta's Llama 2 set had about 1.4M comparisons. A 4-way ranking that takes 12 minutes yields 6 pairs, so about $1.33 per pair at $40 per hour, versus $4.00 per pair for 6-minute single comparisons; the catch is that the 6 pairs are correlated and worth less than 6 independent pairs. These numbers explain why open projects since 2024 rely mostly on AI feedback, with human data reserved for evaluation, safety and calibration.
 
@@ -158,16 +158,16 @@ Compare: Meta's Llama 2 set had about 1.4M comparisons. A 4-way ranking that tak
 
 ### LLM judges as annotators
 
-**AI feedback** replaces the human labeller with a strong model that reads the prompt and responses and outputs a preference or a score. **RLAIF** (Lee et al. 2023) showed that, for summarisation and helpful dialogue, policies trained on PaLM 2 preferences were preferred by human evaluators over the SFT baseline 71% and 73% of the time, close to policies trained on human labels.
+**AI feedback** replaces the human labeller with a strong model that reads the prompt and responses and outputs a preference or a score. **RLAIF** (Lee et al. 2023) showed that policies trained on PaLM 2 preferences were preferred by human evaluators over the SFT baseline 71% of the time for summarisation and 63% for helpful dialogue, close to policies trained on human labels (73% and 64%; the differences were not statistically significant).
 
 The **UltraFeedback** pipeline (Cui et al. 2023) is the template most open preference sets copied:
 
 1. Collect about 64k diverse prompts (from UltraChat, ShareGPT, FLAN, Evol-Instruct, TruthfulQA, FalseQA and others).
-2. For each prompt, sample four responses from four models drawn at random from a pool of 17 (GPT-4, GPT-3.5, LLaMA-2-chat, WizardLM, Vicuna, Falcon, MPT, Pythia, ...). Diversity of response quality matters more than the absolute quality.
+2. For each prompt, sample four responses from four models drawn at random from a pool of 17 (GPT-4, GPT-3.5, LLaMA-2-chat, WizardLM, Vicuna, Falcon, MPT, Pythia, ...). The pool spans models of different capability levels, so the four responses differ in quality.
 3. Ask GPT-4 to score all four responses together, 1-5, on four aspects (instruction-following, truthfulness, honesty, helpfulness), with a written rubric per score and a rationale before each score.
-4. Binarise: chosen = highest mean score, rejected = one of the lower-scored responses.
+4. Binarise (the step the Zephyr team added when they used UltraFeedback): chosen = highest mean score, rejected = one of the other three at random.
 
-The result: 255,864 rated responses and 340,025 pairs. Tülu 3 (Lambert et al. 2024) reused this recipe with an updated model pool, GPT-4o as judge, and on-policy responses from its own SFT model added to the pool (next section). Its final 8B preference mixture has 271,409 pairs (334,302 for 70B).
+The original release has 255,864 rated responses and 340,025 comparison pairs; binarisation keeps one pair per prompt. Tülu 3 (Lambert et al. 2024) reused this recipe with an updated model pool, GPT-4o as judge, and on-policy responses from its own SFT model added to the pool (next section). Its final 8B preference mixture has 271,409 pairs (334,302 for 70B).
 
 ### Constitutions and principles
 
@@ -182,18 +182,18 @@ A **rubric** is a written scoring guide, either generic ("5 = fully correct and 
 - Give a reference answer when one exists (UltraFeedback gave references for some prompts; Qwen3 used reference-based judging in RL).
 - Ask for scores of all candidates in one call, as UltraFeedback did, to reduce run-to-run inconsistency, but shuffle order across calls.
 
-Judges can be prompted frontier models or trained judges: Prometheus 2 (Kim et al. 2024) is an open evaluator trained for both direct scoring and pairwise ranking; generative verifiers and generative RMs (Zhang et al. 2024; Mahan et al. 2024) train the RM to write a critique then a verdict, which can be sampled several times and averaged at test time (DeepSeek-GRM, Liu et al. 2025).
+Judges can be prompted frontier models or trained judges: Prometheus 2 (Kim et al. 2024) is an open evaluator trained for both direct scoring and pairwise ranking; generative verifiers and generative RMs (Zhang et al. 2024; Mahan et al. 2024) train the RM to write a critique then a verdict, which can be sampled several times and combined by voting at test time (DeepSeek-GRM, Liu et al. 2025).
 
 ### Rubric-guided generative reward models (2025-2026)
 
 Intuition first. A scalar reward model squeezes "what good means" into weights learned from pairs. When the policy writes something the RM never saw, the score can be wrong and nobody can see why. A **generative reward model (GRM)** is an LLM that reads the prompt, a rubric and the candidate responses, writes its reasoning, and then gives a verdict. You change the rubric per prompt without retraining anything, and you can read why a response lost.
 
-For hard-to-verify tasks (writing, advice, open-ended agent output), the large open reports of 2025-2026 moved from scalar Bradley-Terry RMs to GRMs:
+For hard-to-verify tasks (writing, advice, open-ended agent output), the large open reports of 2025-2026 moved from scalar Bradley-Terry RMs toward GRMs:
 
 - **DeepSeek-V3.2 (December 2025):** for general tasks, "a generative reward model where each prompt has its own rubrics", trained in the same RL run as math, code and agent tasks ([arXiv 2512.02556](https://arxiv.org/abs/2512.02556)).
 - **DeepSeek-V4 (April 2026):** "we dispense with these conventional scalar-based reward models". The team curates rubric-guided RL data, and the actor network itself acts as the GRM, so RL trains its judging together with its generation. The report says this works "with only a minimal set of diverse human annotations" ([arXiv 2606.19348](https://arxiv.org/abs/2606.19348)).
 - **GLM-5 (February 2026):** a hybrid of rule-based rewards, scalar outcome RMs (low variance, but "more susceptible to reward hacking") and GRMs (more robust, higher variance), plus expert human responses used as style anchors against verbose, "model-like" prose ([arXiv 2602.15763](https://arxiv.org/abs/2602.15763)).
-- **Kimi K3 (July 2026):** an agentic GRM that runs a tournament of pairwise comparisons. The judge must read the output, write a rubric, score each candidate against it and record the scores. Against verbosity, a candidate longer than $\sigma \cdot \ell_0$ loses automatically, where $\ell_0$ is the typical length of the cold-start model and $\sigma$ a fixed multiplier ([arXiv 2607.24653](https://arxiv.org/abs/2607.24653)).
+- **Kimi K3 (July 2026):** an agentic GRM that runs a tournament of pairwise comparisons. The judge must read the output, write a rubric, score each candidate against it and record the scores. Against verbosity, a candidate longer than $\sigma \cdot \ell_0$ loses automatically, where $\ell_0$ is the typical length of the cold-start model and $\sigma$ a fixed multiplier, not the sigmoid ([arXiv 2607.24653](https://arxiv.org/abs/2607.24653)).
 - **Rubrics as Rewards (Gunjal et al., July 2025):** rubric-based rewards beat Likert-scale LLM-judge rewards by up to 31% (relative) on HealthBench and 7% on GPQA-Diamond.
 
 What this changes for the data team. The stored unit becomes (prompt, rubric, optional reference answer) instead of (prompt, chosen, rejected):
@@ -211,7 +211,7 @@ What this changes for the data team. The stored unit becomes (prompt, rubric, op
 }
 ```
 
-The GRM scores each criterion; the reward is the weighted fraction met. If a response meets the first three criteria and misses the length one, its reward is $(3 + 3 + 2)/9 = 0.89$. Human effort moves to writing and auditing rubrics, plus a small, diverse set of human pairwise judgments that you use to measure how often the GRM agrees with people. Everything else in this lesson still applies: GRMs have position, length and self-preference bias, so score both orders, control length, and keep a held-out human check. Pairwise data and a scalar RM are now the *superseded* frontier practice for general RL, but DPO on pairs is still the cheapest first step for a small team (OLMo 3 and SmolLM3 in 2025).
+The GRM scores each criterion; the reward is the weighted fraction met. If a response meets the first three criteria and misses the length one, its reward is $(3 + 3 + 2)/9 = 0.89$. Human effort moves to writing and auditing rubrics, plus a small, diverse set of human pairwise judgments that you use to measure how often the GRM agrees with people. Everything else in this lesson still applies: GRMs have position, length and self-preference bias, so score both orders, control length, and keep a held-out human check. A scalar RM trained on pairs is no longer the frontier default for general RL (GLM-5 still blends one with GRMs), but preference tuning on pairs is still the cheapest first step for a small team (OLMo 3 used DPO and SmolLM3 used APO, a DPO variant, in 2025).
 
 ### Delta learning: pairs without a judge
 
@@ -254,7 +254,7 @@ Most public preference sets are off-policy for your model by construction.
 
 Three reasons, from most to least mechanical.
 
-1. **The gradient acts where your model puts probability.** DPO and RLHF raise the probability of $y_w$ and push down $y_l$ (M16). If $y_l$ is something your model would never write, for example a broken Pythia-12B answer, pushing its probability from tiny to tinier changes little about what your model actually samples. Tajwar et al. (2024) found that methods using on-policy samples, or a "negative gradient" on responses the model does produce, beat offline maximum-likelihood objectives, and that this is about relocating probability mass between the modes the model actually has.
+1. **The gradient acts where your model puts probability.** DPO and RLHF raise the probability of $y_w$ and push down $y_l$ (M16). If $y_l$ is something your model would never write, for example a broken Pythia-12B answer, pushing its probability from tiny to tinier changes little about what your model actually samples. Tajwar et al. (2024) found that methods using on-policy samples, or a "negative gradient" on responses the model does produce, beat offline and maximum-likelihood objectives, because these "mode-seeking" methods move probability mass between the outputs the model actually produces faster.
 2. **The reward model must be accurate where the policy goes.** An RM is a classifier trained on some distribution of responses. Llama 2 noted "reward model accuracy can quickly degrade if not exposed to this new sample distribution", so "it is important before a new Llama 2-Chat tuning iteration to gather new preference data using the latest Llama 2-Chat iterations". RewardBench 2 found the same from the other side: for RLHF, an RM from a different model lineage than the policy can degrade results, so the top benchmark RM is not automatically the best RM for your policy.
 3. **Style mismatch teaches the wrong lesson.** If the chosen side always comes from GPT-4 and the rejected side from small open models, the cheapest feature that separates them is "sounds like GPT-4". Your model learns that style, not the quality difference.
 
@@ -273,7 +273,7 @@ flowchart LR
   E --> B
 ```
 
-Llama 2 ran five RLHF rounds (RLHF-V1 to V5) on weekly annotation batches. Llama 3 ran six rounds; each round it deployed "multiple models for annotation" and sampled the two responses from two different models, trained the RM on all preference data collected so far, but trained DPO "primarily [on] the most recent batches of preference data collected using the best performing models from the previous alignment rounds". That split is the practical rule: **RM data can accumulate, DPO data should be fresh.** Fully online variants (online DPO, RLHF Workflow by Dong et al. 2024) relabel new samples every few hundred steps with a fixed RM or judge.
+Llama 2 ran five RLHF rounds (RLHF-V1 to V5) on weekly annotation batches. Llama 3 ran six rounds; each round it deployed "multiple models for annotation" and sampled the two responses from two different models, trained the RM on all preference data collected so far, but trained DPO "primarily [on] the most recent batches of preference data collected using the best performing models from the previous alignment rounds". That split is the practical rule: **RM data can accumulate, DPO data should be fresh.** Fully online variants (online DPO, RLHF Workflow by Dong et al. 2024) sample from the current policy and relabel the new samples with a fixed RM or judge at every iteration.
 
 Two cautions. On-policy does not mean "both responses from the same sampler at the same temperature": if both answers are near-identical, the label is a coin flip. Sample with different temperatures, system prompts or checkpoints to get a usable quality gap. And on-policy data from a weak model can be all-bad; mix in a strong reference response or an edit so the chosen side is actually good.
 
@@ -338,11 +338,11 @@ A modern RM training mix combines several sources, each with a role:
 | AI-feedback sets | UltraFeedback; Tülu 3 preference mixtures | 340k pairs; 271k (8B mix) | broad coverage, cheap |
 | Large curated mixtures | Skywork SynPref-40M → Skywork-Reward-V2 | 40M pairs, 26M curated | scale with human-AI curation |
 | Verifiable pairs | correct vs incorrect math/code from rejection sampling | any | grounding for reasoning; also used by RewardBench |
-| Safety pairs | refusal vs harmful; helpful vs over-refusal | 10-20% of mix (typical) | both directions of the refusal boundary |
+| Safety pairs | refusal vs harmful; helpful vs over-refusal | a share you tune (no public standard) | both directions of the refusal boundary |
 
 Practical rules that the papers converge on:
 
-- **Quality beats quantity.** HelpSteer2's 10k pairs matched far larger sets because of high agreement. Skywork-Reward-V2 attributes its gains to curation of SynPref-40M, not to a new loss.
+- **Quality beats quantity.** HelpSteer2's 10k pairs matched far larger sets because of high agreement. Skywork-Reward-V2 attributes its gains to the scale and curation of SynPref-40M; it reports that alternative loss functions gave no consistent gains (a claim it limits to Gemma-2-27B models).
 - **Filter near-ties.** Keep pairs with a clear gap (Llama 3: significantly better or better; HelpSteer2-Preference drops average-zero items).
 - **Train about one epoch** as the default (InstructGPT saw overfitting after one epoch). RewardBench 2's authors found that more than one epoch can help in their setup, so treat it as a tuned hyperparameter.
 - **Initialise the RM from the same lineage as the policy**, ideally the SFT checkpoint you will RL (RewardBench 2 finding).
@@ -389,12 +389,12 @@ RM A scores 68% and RM B 70% on a subset of 1,000 best-of-4 items. The standard 
 - **Meta, Llama 2 (2023) and Llama 3 (2024).** Human pairwise data with a 4-level strength scale, collected in weekly batches on the latest checkpoints (1.4M Meta comparisons for Llama 2). Llama 3 added an edit step (edited > chosen > rejected), dropped the margin loss, kept only "significantly better"/"better" pairs, trained the RM on all accumulated data and DPO on the freshest batches over six rounds.
 - **Allen AI, Tülu 3 (Nov 2024) and OLMo 3 (Nov 2025).** Fully open synthetic preference pipelines. Tülu 3: UltraFeedback-style 4-response pools plus on-policy SFT samples, GPT-4o as a 4-aspect judge, 271,409 pairs for 8B. OLMo 3: delta-learning pairs (Qwen3 32B vs Qwen3 0.6B) for the Think model, GPT-judged plus delta pairs for Instruct, with a 100-token length-gap cap.
 - **NVIDIA, HelpSteer2 / HelpSteer2-Preference (2024).** Small, permissively licensed, high-agreement human data via Scale AI: 3-5 annotators per item, the three closest kept, outlier tasks dropped. Among the few open human preference sets you can copy the protocol from.
-- **DeepSeek-R1 (2025).** Preference RMs only for the "general" part of RL (a 66k-prompt general set that also includes 12,000 harmlessness questions, scored by separate helpfulness and harmlessness RMs); rule-based rewards for reasoning because "neural reward models are susceptible to reward hacking during large-scale reinforcement learning". Even so, preference rewards were added only in the final 400 of 1,700 RL steps, because longer training on them "may lead to reward hacking".
+- **DeepSeek-R1 (2025).** Preference RMs only for the "general" part of RL (a general set of 66k helpfulness questions that also includes 12,000 harmlessness questions, scored by separate helpfulness and harmlessness RMs); rule-based rewards for reasoning because "neural reward models are susceptible to reward hacking during large-scale reinforcement learning". Even so, preference rewards were added only in the final 400 of 1,700 RL steps, because longer training on them "may lead to reward hacking".
 - **Qwen3 (2025).** For general RL, three reward types: rule-based, a judge (Qwen2.5-72B-Instruct) scoring against a reference answer, and an RM trained on human preference data for queries without references.
 - **DeepSeek-V3.2 (Dec 2025) and DeepSeek-V4 (Apr 2026).** General tasks rewarded by a GRM with per-prompt rubrics; V4 drops scalar RMs completely, makes the actor its own GRM, and needs only a minimal set of diverse human annotations.
 - **GLM-5 (Feb 2026).** Rule rewards + scalar outcome RMs + GRMs, with expert human answers as style anchors.
 - **Kimi K3 (Jul 2026).** Tournament-style pairwise agentic GRM that writes a rubric per output, with an automatic-loss rule for over-long candidates.
-- **Skywork-Reward-V2 (Jul 2025). 40M-pair SynPref-40M built with a human-verify-then-LLM-curate loop; 26M curated pairs train 0.6B-8B RMs reported as state of the art on seven RM benchmarks at release.
+- **Skywork-Reward-V2 (Jul 2025).** 40M-pair SynPref-40M built with a human-verify-then-LLM-curate loop; 26M curated pairs train 0.6B-8B RMs reported as state of the art on seven RM benchmarks at release.
 - **Anthropic Constitutional AI (2022) and OpenAI's GPT-4o sycophancy rollback (Apr 2025)** frame the two ends of the spectrum: principles-as-labels make the policy explicit; raw user-feedback signals can silently add sycophancy.
 
 ## Common mistakes and misconceptions
@@ -405,7 +405,7 @@ RM A scores 68% and RM B 70% on a subset of 1,000 best-of-4 items. The standard 
 - "Off-the-shelf preference sets are as good as my own" → Correct idea: off-policy pairs push down responses your model never writes and teach source style. Add on-policy samples from your latest checkpoint; refresh DPO data every round.
 - "An LLM judge is unbiased because it is a model" → Correct idea: judges have position, verbosity and self-preference bias. Swap orders and average, use a different-family judge, length-control.
 - "A higher RewardBench score means a better RM for my RL run" → Correct idea: RewardBench saturates and is weakly linked to RL results. Check RewardBench 2, best-of-N on your policy's samples, slice metrics, and lineage match.
-- "Frontier labs still reward chat with a scalar RM trained on millions of pairs" → Correct idea: the 2026 open reports (DeepSeek-V3.2/V4, GLM-5, Kimi K3) use rubric-guided generative RMs for hard-to-verify tasks. Pairs remain useful for DPO, for calibration sets and for measuring the judge.
+- "Frontier labs still reward chat with a scalar RM trained on millions of pairs" → Correct idea: the 2025-2026 open reports (DeepSeek-V3.2/V4, GLM-5, Kimi K3) use generative RMs, mostly rubric-guided, for hard-to-verify tasks. Pairs remain useful for DPO, for calibration sets and for measuring the judge.
 - "RM scores are comparable across prompts" → Correct idea: Bradley-Terry only identifies score differences within a prompt; normalise or whiten before using raw scores as RL rewards.
 
 ## Read more

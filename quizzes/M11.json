@@ -168,7 +168,7 @@
           "why": "The function class changes: a token can mix many narrow specialists, which DeepSeekMoE shows improves quality at equal cost. Kernel efficiency actually gets slightly worse with smaller matrices."
         }
       ],
-      "explanation": "Fine-grained segmentation keeps cost constant and multiplies the number of expert combinations, which lets each expert hold narrower knowledge. All 2025-2026 frontier MoEs (Qwen3, DeepSeek-V3, Kimi K2, Qwen3-Next) use many small experts.",
+      "explanation": "Fine-grained segmentation keeps cost constant and multiplies the number of expert combinations, which lets each expert hold narrower knowledge. The leading 2025-2026 open MoEs (Qwen3, DeepSeek-V3, Kimi K2, Qwen3-Next) use many small experts.",
       "ref": "Fine-grained segmentation"
     },
     {

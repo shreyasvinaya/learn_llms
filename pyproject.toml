@@ -33,3 +33,10 @@ convention = "numpy"
 [tool.pytest.ini_options]
 testpaths = ["tests", "scripts", "app"]
 addopts = "--doctest-modules"
+
+[tool.ruff.format]
+# Lesson snippets use hand-aligned comments for teaching; format Python files only.
+exclude = ["*.md"]
+
+[tool.ty.environment]
+extra-paths = ["scripts"]

@@ -191,7 +191,9 @@
       "title": "Positional Encoding and Long Context",
       "file": "content/modeling/M08-positional-encoding-long-context.md",
       "quiz": "quizzes/M08.json",
-      "labs": [],
+      "labs": [
+        "L03"
+      ],
       "prereqs": [
         "M07"
       ],
@@ -211,7 +213,9 @@
       "title": "Efficient Attention and Sequence Mixers",
       "file": "content/modeling/M09-efficient-attention.md",
       "quiz": "quizzes/M09.json",
-      "labs": [],
+      "labs": [
+        "L03"
+      ],
       "prereqs": [
         "M08"
       ],
@@ -231,7 +235,9 @@
       "title": "The Modern LLM Architecture Recipe",
       "file": "content/modeling/M10-modern-architecture-recipe.md",
       "quiz": "quizzes/M10.json",
-      "labs": [],
+      "labs": [
+        "L04"
+      ],
       "prereqs": [
         "M09"
       ],
@@ -274,6 +280,7 @@
       "file": "content/modeling/M12-pretraining.md",
       "quiz": "quizzes/M12.json",
       "labs": [
+        "L04",
         "L12"
       ],
       "prereqs": [
@@ -576,7 +583,9 @@
       "title": "Model-Based Quality and Safety Filtering",
       "file": "content/data/D05-model-based-filtering.md",
       "quiz": "quizzes/D05.json",
-      "labs": [],
+      "labs": [
+        "L13"
+      ],
       "prereqs": [
         "D04"
       ],
@@ -655,7 +664,9 @@
       "title": "Long-Context and Mid-Training Data",
       "file": "content/data/D09-long-context-midtraining-data.md",
       "quiz": "quizzes/D09.json",
-      "labs": [],
+      "labs": [
+        "L09"
+      ],
       "prereqs": [
         "D08"
       ],

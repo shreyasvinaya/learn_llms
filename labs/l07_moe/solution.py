@@ -321,7 +321,7 @@ class MoELayer(nn.Module):
         flat = x.reshape(-1, x.shape[-1])
         r = self.router(flat)
         y = torch.zeros_like(flat)
-        # ponytail: python loop over experts; real kernels sort tokens by expert
+        # Python loop over experts; real kernels sort tokens by expert
         # and run one grouped GEMM (see M11), but the math is the same.
         for e, expert in enumerate(self.experts):
             token, slot = torch.where(r.indices == e)

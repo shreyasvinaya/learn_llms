@@ -21,7 +21,7 @@ def messy(tokens: list[str]) -> str:
 # ---------------------------------------------------------------- tokens / index
 
 
-def test_normalize_tokens():
+def test_normalize_tokens() -> None:
     assert impl.normalize_tokens("Hello, WORLD! It's ２０２６.") == [
         "hello",
         "world",
@@ -34,7 +34,7 @@ def test_normalize_tokens():
     assert impl.normalize_tokens(" ,;! ") == []
 
 
-def test_build_index_basic():
+def test_build_index_basic() -> None:
     idx = impl.build_index({"q1": "a b c d", "q2": "x y", "q3": "?!"}, n=3)
     assert idx.n == 3
     assert idx.table == {("a", "b", "c"): {"q1"}, ("b", "c", "d"): {"q1"}, ("x", "y"): {"q2"}}
@@ -42,14 +42,14 @@ def test_build_index_basic():
     assert idx.lengths() == {2, 3}
 
 
-def test_build_index_distinct_and_shared():
+def test_build_index_distinct_and_shared() -> None:
     idx = impl.build_index({"q1": "a b a b a b", "q2": "c a b a"}, n=3)
     # q1 3-grams: (a b a), (b a b) distinct; q2: (c a b), (a b a)
     assert idx.table[("a", "b", "a")] == {"q1", "q2"}
     assert idx.item_sizes == {"q1": 2, "q2": 2}
 
 
-def test_build_index_prunes_template_ngrams():
+def test_build_index_prunes_template_ngrams() -> None:
     template = "which of the following statements is true about"
     items = {f"q{i}": f"{template} topic{i} answer{i} detail{i}" for i in range(5)}
     full = impl.build_index(items, n=4)
@@ -62,7 +62,7 @@ def test_build_index_prunes_template_ngrams():
     assert all(len(s) <= 2 for s in pruned.table.values())
 
 
-def test_build_index_prune_limit_is_inclusive():
+def test_build_index_prune_limit_is_inclusive() -> None:
     items = {"q1": "a b c x", "q2": "a b c y", "q3": "a b c z"}
     idx = impl.build_index(items, n=3, max_items_per_ngram=3)  # (a b c) in exactly 3 items
     assert idx.table[("a", "b", "c")] == {"q1", "q2", "q3"}
@@ -72,7 +72,7 @@ def test_build_index_prune_limit_is_inclusive():
 # ---------------------------------------------------------------- overlap
 
 
-def test_find_overlaps_hand_computed():
+def test_find_overlaps_hand_computed() -> None:
     idx = impl.build_index({"q1": "a b c d"}, n=3)
     assert impl.find_overlaps("Z A, B C z", idx) == {"q1": 0.5}
     assert impl.find_overlaps("a b c d", idx) == {"q1": 1.0}
@@ -81,7 +81,7 @@ def test_find_overlaps_hand_computed():
     assert impl.find_overlaps("a b c a b c a b c", idx) == {"q1": 0.5}
 
 
-def test_find_overlaps_partial_fraction():
+def test_find_overlaps_partial_fraction() -> None:
     rng = np.random.default_rng(0)
     item = words(rng, 30)
     idx = impl.build_index({"item": " ".join(item)}, n=13)
@@ -92,7 +92,7 @@ def test_find_overlaps_partial_fraction():
     assert impl.find_overlaps(" ".join(doc12), idx) == {}
 
 
-def test_find_overlaps_short_items_and_mixed_lengths():
+def test_find_overlaps_short_items_and_mixed_lengths() -> None:
     idx = impl.build_index({"short": "Paris is the capital", "long": " ".join("abcdefgh")}, n=5)
     assert idx.lengths() == {4, 5}
     hits = impl.find_overlaps("Fact: PARIS is the capital! Also a b c d e f.", idx)
@@ -103,7 +103,7 @@ def test_find_overlaps_short_items_and_mixed_lengths():
 
 
 @pytest.fixture(scope="module")
-def planted():
+def planted() -> tuple[dict[str, str], dict[str, str]]:
     rng = np.random.default_rng(123)
     items = {f"bench-{i}": " ".join(words(rng, 40)) for i in range(10)}
     docs = {f"doc-{i:03d}": " ".join(words(rng, 300)) for i in range(60)}
@@ -122,7 +122,7 @@ def planted():
     return items, docs
 
 
-def test_decontaminate_finds_planted(planted):
+def test_decontaminate_finds_planted(planted: tuple[dict[str, str], dict[str, str]]) -> None:
     items, docs = planted
     idx = impl.build_index(items, n=13)
     kept, report = impl.decontaminate(docs, idx)
@@ -141,7 +141,7 @@ def test_decontaminate_finds_planted(planted):
     assert "removed 4" in report.summary()
 
 
-def test_decontaminate_min_overlap(planted):
+def test_decontaminate_min_overlap(planted: tuple[dict[str, str], dict[str, str]]) -> None:
     items, docs = planted
     idx = impl.build_index(items, n=13)
     kept, report = impl.decontaminate(docs, idx, min_overlap=0.5)
@@ -150,7 +150,7 @@ def test_decontaminate_min_overlap(planted):
     assert "bench-7" not in report.contaminated_items
 
 
-def test_decontaminate_clean_corpus():
+def test_decontaminate_clean_corpus() -> None:
     rng = np.random.default_rng(5)
     items = {f"b{i}": " ".join(words(rng, 30)) for i in range(5)}
     docs = {f"d{i}": " ".join(words(rng, 200)) for i in range(20)}
@@ -159,7 +159,7 @@ def test_decontaminate_clean_corpus():
     assert report.removed == {} and report.contaminated_items == {}
 
 
-def test_decontaminate_min_overlap_boundary_and_report():
+def test_decontaminate_min_overlap_boundary_and_report() -> None:
     idx = impl.build_index({"q1": "a b c d", "q2": "p q r s t u"}, n=3)
     # "zz" and "aa" docs out of id order; both hit q1 fully and q2 at 1/4.
     docs = {"zz": "a b c d and p q r", "mid": "a b c only", "aa": "p q r then a b c d"}

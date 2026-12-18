@@ -13,7 +13,7 @@
 
 ## Watch first
 
-- [Stanford CS25: V4 I Behind the Scenes of LLM Pre-training: StarCoder Use Case](https://www.youtube.com/watch?v=jm2hyJLFfN8) — Loubna Ben Allal (Hugging Face), ~62 min. Watch the StarCoder part: how The Stack was sourced, license and opt-out handling, PII redaction and how a code model's data differs from a general model's.
+- [Stanford CS25: V4 I Behind the Scenes of LLM Pre-training: StarCoder Use Case](https://www.youtube.com/watch?v=jm2hyJLFfN8) — Loubna Ben Allal (Hugging Face), Stanford Online, ~62 min. Watch the StarCoder part: how The Stack was sourced, license and opt-out handling, PII redaction and how a code model's data differs from a general model's.
 - [[GRPO Explained] DeepSeekMath: Pushing the Limits of Mathematical Reasoning in Open Language Models](https://www.youtube.com/watch?v=bAWV_yrqx4w) — Yannic Kilcher, ~69 min. Watch the first part on the iterative fastText recall loop that built the 120B-token DeepSeekMath Corpus from Common Crawl; skip GRPO for now (see M17).
 - [Smol Training Playbook](https://www.youtube.com/watch?v=y9zOZHXo0eE) — Loubna Ben Allal at GPU MODE, ~86 min. Watch for how SmolLM3's web / code / math / multilingual shares were chosen with ablations and changed across training stages.
 - [Stanford CS336 Language Modeling from Scratch | Spring 2025 | Lecture 13: Data 1](https://www.youtube.com/watch?v=WePxmeXU1xg) — Stanford Online (Percy Liang), ~79 min. Watch the tour of data sources: GitHub and The Stack, arXiv, Stack Exchange and books, with their licensing issues.
@@ -23,7 +23,7 @@
 The web pipeline from D02-D05 was tuned on English prose. Apply it to the three domains in this lesson and each one breaks in its own way:
 
 - **Code**: HTML extractors and prose heuristics are the wrong tools. Code comes from version control, has licenses attached, is organized in repositories (files depend on each other), and has quality signals that prose does not (auto-generated files, minified code, data blobs).
-- **Math**: the useful part of a math page is its notation, and notation is rendered by MathJax, KaTeX, MathML or images. A text extractor keeps the words and drops or garbles the equations. Prose filters then delete what is left: FineWeb's C4 filter drops pages containing `{`, which removes most pages with LaTeX (the FineMath team found this when their first pass came up short).
+- **Math**: the useful part of a math page is its notation, and notation is rendered by MathJax, KaTeX, MathML or images. A text extractor keeps the words and drops or garbles the equations. Prose filters then delete what is left: FineWeb's C4 filter drops pages containing `{`, which removes pages with LaTeX source (the FineMath dataset card points this out).
 - **Multilingual**: language ID, stop-word lists, heuristic thresholds and quality classifiers were all calibrated on English. Applied unchanged to Thai or Swahili, they keep junk or delete everything. And the volume is skewed: English dominates Common Crawl, so you must decide how much to upsample the rest.
 
 The payoff for doing this right is large. Code and math data improve not only coding and math scores but general reasoning (see the last section), and a multilingual mix is the difference between a model for 1 language and one for 100+.
@@ -36,7 +36,7 @@ The payoff for doing this right is large. Code and math data improve not only co
 
 1. **Source**: the **Software Heritage** archive (a nonprofit archive of public version-control history), graph version of 2023-09-06. For each repository, take the latest revision of the main branch; deduplicate repositories by directory content hash.
 2. **Language detection**: `go-enry` (based on GitHub's `linguist`) found 658 languages; after manual review 619 were kept, and 130 of about 1,000 inspected file extensions were excluded.
-3. **Size**: The Stack v2 (deduplicated) is about 6.5 TB in 784M files. The training sets are much smaller: `the-stack-v2-train-smol` is 525.5B tokens (for the 3B and 7B models) and `the-stack-v2-train-full` is 775.5B tokens (for the 15B model). With extra sources, StarCoder2-15B saw about 913B unique tokens and trained for over 4T tokens.
+3. **Size**: The full Stack v2 is 67.5 TB in over 3B files (658 languages); the deduplicated version is 32.1 TB (dataset card). The training sets are much smaller: `the-stack-v2-train-smol` is 525.5B tokens (for the 3B and 7B models) and `the-stack-v2-train-full` is 775.5B tokens (for the 15B model). With extra sources, StarCoder2-15B saw about 913B unique tokens and trained for over 4T tokens.
 
 ### License filtering and opt-outs
 
@@ -64,7 +64,7 @@ Then code-specific heuristics remove files that are not useful code:
 
 DeepSeek-Coder (2024) used almost the same rules and reported that rule-based filtering alone cut its raw data to 32.8% of the original size. These rules do not measure *quality*. For that, the 2024-2025 move is the same as for web text (D05): an LLM grades a sample and a small classifier scores everything. **Stack-Edu** (SmolLM2, 2025) trained per-language StarEncoder classifiers on Llama-3-70B-Instruct grades of educational value (0-5), applied them to the 15 largest languages of StarCoder2's data (about 450B tokens) with threshold 3, and kept about **125B tokens**. SmolLM3 and OLMo 3 both train on Stack-Edu.
 
-**2026 update (GLM-5, February 2026).** The metric labs now report for code is *unique tokens after fuzzy dedup*: GLM-5 grew its code corpus by 28% in fuzzily deduplicated unique tokens over GLM-4.5, partly by fixing metadata alignment in Software Heritage files. It also trains dedicated classifiers for low-resource programming languages (for example Scala, Swift, Lua), because one classifier tuned on Python and JavaScript under-samples them, the same per-language problem as natural languages below.
+**2026 update (GLM-5, February 2026).** GLM-5 reports code growth as *unique tokens after fuzzy dedup*: refreshed snapshots from code hosts and more code-containing web pages gave a 28% increase in fuzzily deduplicated unique tokens over GLM-4.5's corpus. It also fixed metadata alignment issues in Software Heritage files and trains dedicated classifiers for a broader set of low-resource programming languages (for example Scala, Swift, Lua) to improve their sampling quality, the same per-language problem as natural languages below.
 
 Finally, **PII and secrets**: code contains API keys, passwords and emails. StarCoder2 used **StarPII**, an NER model trained to find names, emails, keys, passwords, IPs and usernames in code, issues and PRs. See D05 for PII in general.
 
@@ -91,7 +91,7 @@ def repo_order(files: dict[str, str]) -> list[str]:
                 deps[p].add(mods[m])
     try:
         return list(TopologicalSorter(deps).static_order())
-    except CycleError:  # ponytail: DeepSeek-Coder breaks cycles by fewest in-edges; path order is the simple fallback
+    except CycleError:  # DeepSeek-Coder breaks cycles by fewest in-edges; path order is the simple fallback
         return sorted(files)
 
 files = {"pkg/utils.py": "def f(): ...", "pkg/main.py": "from pkg.utils import f\nf()"}
@@ -299,14 +299,14 @@ VLM OCR has a specific failure: on near-empty pages it can **hallucinate** plaus
 
 - **Cap raw data dumps.** Large data files teach little per token. The Stack v2 keeps JSON, YAML and plain-text data files only up to 512 lines.
 - **Keep structure in a learnable format.** Tables are best kept as Markdown or HTML tables (what OCR tools emit) rather than flattened text.
-- **Mark special modalities.** Galactica (Meta, 2022) trained on 106B tokens from 48M papers, textbooks, lecture notes, compounds and proteins, and wrapped special content in tokens: `[START_REF]...[END_REF]` for citations, `[START_SMILES]...[END_SMILES]` for molecule strings (with character-level tokenization) and `<work>` for step-by-step reasoning. It did well on scientific QA and equation benchmarks for its time. The lesson that survives: give the model unambiguous boundaries for non-prose content.
+- **Mark special modalities.** Galactica (Meta, 2022) trained for about 4 epochs on a 106B-token corpus (48M papers, textbooks and lecture notes, plus compounds and proteins), and wrapped special content in tokens: `[START_REF]...[END_REF]` for citations, `[START_SMILES]...[END_SMILES]` for molecule strings (with character-level tokenization) and `<work>` for step-by-step reasoning. It did well on scientific QA and equation benchmarks for its time. The lesson that survives: give the model unambiguous boundaries for non-prose content.
 - **Q&A sites** (StackExchange, StackOverflow) are semi-structured and very valuable: question, answers, votes. Keep the accepted or highest-voted answers attached to their question.
 
 ## How much code and math in the mix
 
 ### Evidence that code and math help reasoning
 
-- **"To Code, or Not To Code" (Aryabumi et al., Cohere, 2024)**: ablations at 470M-2.8B parameters. Compared with text-only pretraining, adding code gave relative gains of **8.2% in natural-language reasoning, 4.2% in world knowledge, 6.6% in generative win-rate**, and 12x in code performance. Code quality and keeping code in the cooldown both mattered.
+- **"To Code, or Not To Code" (Aryabumi et al., Cohere, 2024)**: ablations at 470M-2.8B parameters. Compared with text-only pretraining, adding code gave relative gains of up to **8.2% in natural-language reasoning, 4.2% in world knowledge, 6.6% in generative win-rate**, and 12x in code performance. Code quality and keeping code in the cooldown both mattered.
 - **DeepSeekMath (2024)**: at 1.3B, training on 400B code tokens and then 150B math tokens beat 150B math tokens alone: MATH went from 13.1% to 15.3% without tools, and GSM8K with Python from 11.4% to 17.4%.
 - **Annealing results**: FineMath and Nemotron-CC-Math gains were measured by adding math in a late stage, where small high-quality sets have outsized effect (D07).
 
@@ -360,7 +360,7 @@ A defensible starting point, to be tuned with proxy ablations (D07):
 - "arXiv is the best math data." → Worked problems and Q&A teach problem solving; arXiv-only training did not improve math benchmarks in DeepSeekMath's tests. Use papers as one ingredient.
 - "Temperature sampling with a small $\alpha$ is fair to low-resource languages." → It ignores how much data exists and can repeat a small language 10+ times. Compute epochs per language and cap them (UniMax).
 - "More languages are free for a big model." → Capacity and tokens are shared; high-resource languages lose a little and the budget for code and math shrinks. Pick languages deliberately.
-- "Code data only matters for coding." → Code improves natural-language reasoning and knowledge benchmarks too (8.2% and 4.2% relative in Cohere's ablations); keep it in every stage.
+- "Code data only matters for coding." → Code improves natural-language reasoning and knowledge benchmarks too (up to 8.2% and 4.2% relative in Cohere's ablations); keep it in every stage.
 - "Use the same English quality threshold for every language." → Scores and heuristics must be calibrated per language (per-language percentiles, FineWeb2-style thresholds).
 - "Translated text is as good as native text, so translate everything." → Translation raises the floor for mid- and low-resource languages (MultiSynt/MT), but culture-specific and idiomatic tasks still need native data.
 

@@ -103,8 +103,9 @@ def gopher_quality_reasons(text: str) -> list[str]:
 
     * ``word_count``: it has fewer than 50 or more than 100,000 words;
     * ``mean_word_length``: its mean word length is outside [3, 10] characters;
-    * ``symbol_ratio``: the count of ``#`` plus ellipses (``...`` or ``…``), divided
-      by the word count, is above 0.1;
+    * ``symbol_ratio``: the count of ``#``, or the count of ellipses (``...`` or
+      ``…``), divided by the word count, is above 0.1 (two separate ratios, as in
+      the paper: "for either the hash symbol or the ellipsis");
     * ``bullet_lines``: more than 90% of lines start with a bullet;
     * ``ellipsis_lines``: more than 30% of lines end with an ellipsis;
     * ``alpha_words``: fewer than 80% of words contain an alphabetic character;

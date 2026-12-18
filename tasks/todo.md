@@ -1,9 +1,8 @@
-# Cross-device handoff · 18 December 2026
+# Course status · 18 December 2026
 
-This is a work-in-progress snapshot of the local LLM course. The previous run
-hit a usage limit. Resume from the files on main, without assuming any agents
-or servers are running. The owner requested an as-is push, so the issues below
-were left for the next pass.
+All 38 lessons, 38 quizzes, 16 labs and 3 research digests are fact-checked.
+The audit record is in [tasks/audit/INDEX.md](audit/INDEX.md), with one file per
+lesson and digest, plus CROSS-LESSON.md and LABS.md.
 
 ## Start on another device
 
@@ -14,42 +13,39 @@ uv sync --frozen
 uv run python app/server.py --port 8000
 ```
 
-Open http://localhost:8000. Use the local Claude Code login for open answers
-or self-grade with the rubric. Keep API keys out of the project. Browser study
-progress transfers separately through Export/Import, never through Git.
+Open http://localhost:8000. Open answers are graded with the local Claude Code
+login; without it, self-grade with the rubric. Keep API keys out of the project.
+Study progress moves between devices through Export/Import, never through Git.
 
-Read curriculum.json for the lesson order and CONTENT_SPEC.md for the writing
-and quiz rules. The target reader knows Python and some ML and wants to build
-a 30–40B model from scratch across both modeling and data.
+## Done in this pass
 
-## What landed
+- [x] Fixed the 27 ty diagnostics. Added type annotations to every test function. `ty check` is clean.
+- [x] Ruff format: Python files are formatted. Markdown is excluded in `pyproject.toml` because lesson snippets use hand-aligned teaching comments.
+- [x] Source and quiz audit: 41 items (38 lessons + 3 digests), 1,895 claims checked, 396 fixes kept. Every item had a second, independent review: 3 changes reverted, 42 adjusted, 58 more errors found and fixed. Then a cross-lesson pass, a lab pass and a final critic.
+- [x] Links: 559 lesson/quiz links and 182 research links resolve. `check_links.py` now checks YouTube videos with embedding disabled through the watch page, so the 19 Stanford lectures show as OK.
+- [x] Consistency: facts made to agree across lessons (dates, sizes, z-loss, RoPE base in the capstone, token budgets). Labs fixed in 11 places (L02 safe special-token default, L13 Gopher symbol rule, citations). Lab links in `curriculum.json` now go both ways, with new `## Lab` sections in M08, M09, M10, M12, D05, D09.
+- [x] README: 38 lessons, O03 before O02 in the study order and table.
+- [x] Smoke test: home, quiz wrong-answer feedback, review deck, export, import, exam builder and a live Claude grade (M06-q14, 11 s) all work.
+- [x] Secret scan of the diff and new files: clean.
 
-- [x] Local study app with fixed quizzes, Claude grading, review deck and exams.
-- [x] 38 lessons and 38 quizzes covering 21 modeling, 14 data and 3 core lessons.
-- [x] The missing D04, D08 and D10 quizzes, D12–D14 lessons and quizzes, and O03 frontier reports are now present. O03 precedes the O02 capstone.
-- [x] Three frontier research digests in research/ and edits across all 34 earlier lessons since draft 98d0502.
-- [x] 16 labs with exercises, solutions and tests. Earlier runs reported all lab reviews complete. This snapshot includes extra regression tests.
-- [x] MIT license and ignore rules for credentials and local progress.
+## Open items for a human
 
-## Next work in order
+See "Open items for a human" in [audit/INDEX.md](audit/INDEX.md). In short:
+sources that disagree with themselves (GLM-5 layers, Qwen4 context, Mistral
+Large 4 GPUs, NSA tokens), a few author judgements in O01, author-measured
+numbers in D14, and two lessons above 7,000 words by `wc -w` (the validator
+passes them).
 
-- [ ] Fix the 27 diagnostics from `uv run ty check --output-format concise`. All are in tests. Start with imports in tests/test_scripts.py and typing in the L01, L04, L07, L08 and L16 tests.
-- [ ] Review `uv run ruff format --check .` findings in 39 files, including Markdown examples. Inspect the diff for unintended changes to teaching material.
-- [ ] Finish the source and quiz audit. Check December 2026 claims against primary reports, especially DeepSeek V4 and Qwen3 in O03 and research/. Record which lessons were checked. The interrupted run left edits but no complete review record.
-- [ ] Run `uv run python scripts/check_links.py` for lessons and quizzes. Check video titles and inspect blocked links manually. Check research links separately.
-- [ ] Do a final consistency review across lessons, quizzes, lab examples and capstone. Update README.md from 37 to 38 lessons and include O03 in the study order and table.
-- [ ] Smoke-test the site, wrong-answer feedback, review deck, export/import and a real Claude grade on the new device. A prior run reported successful live grading. This checkpoint did not repeat it.
-- [ ] Repeat the checks below and scan for secrets before publishing further changes.
-
-## Checkpoint review
+## Checks
 
 | Command | Result |
 | --- | --- |
-| `uv run --frozen python scripts/validate_content.py` | 38/38 passed structural checks |
-| `uv run --frozen pytest -q` | 359 passed |
+| `uv run --frozen python scripts/validate_content.py` | 38/38 OK |
+| `uv run --frozen pytest -q` | 361 passed |
 | `bun test web/logic.test.js` | 29 passed |
 | `uv run --frozen ruff check .` | Passed |
-| `uv run --frozen ruff format --check .` | 39 files would change |
-| `uv run --frozen ty check` | 27 diagnostics |
-
-Structural checks do not establish factual accuracy or link availability.
+| `uv run --frozen ruff format --check .` | 72 files formatted |
+| `uv run --frozen ty check` | Passed |
+| `uv run --frozen python scripts/check_links.py` | 559 links, 0 failed, 1 rate-limited (LessWrong) |
+| `uv run --frozen python scripts/check_links.py research/*.md` | 182 links, 0 failed |
+| `LAB_TARGET=exercise` on all 16 labs | Fails only with `NotImplementedError` |

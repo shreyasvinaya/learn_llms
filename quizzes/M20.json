@@ -479,7 +479,7 @@
       "prompt": "A looped model trains well with 4 loops but its loss spikes and diverges when you train with 16 loops. According to the Parcae analysis, what is the most likely cause and the fix?",
       "options": [
         {
-          "text": "The injection and state-update parameters have large spectral norms, so each loop can stretch the state a little and the stretch compounds over loops; constrain them (Parcae uses a discretized negative-diagonal parameterization) so the linear part cannot amplify",
+          "text": "The injection parameters have large spectral norms, so each loop can stretch the state a little and the stretch compounds over loops; constrain them (Parcae uses a discretized negative-diagonal parameterization) so the linear part cannot amplify",
           "correct": true,
           "why": "Correct. A gain of 1.1 per loop is harmless once but becomes 1.1^16 = 4.6x over 16 loops and 21x over 32, for activations and for gradients. Keeping the linear part's eigenvalues below 1, as an SSM does for its state decay, makes depth recurrence stable."
         },

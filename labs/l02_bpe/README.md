@@ -17,7 +17,7 @@
 3. **`merge`.** Replace non-overlapping occurrences of a pair, left to right.
 4. **`ByteBPETokenizer.train`.** Split the text on special tokens and drop them (they mark document borders). Start from 256 byte ids. Each round: count pairs, take the most frequent (ties: the smallest pair), give it the next id, apply it to every chunk. Then call `_build_vocab()`.
 5. **`_encode_chunk`.** Apply merges in the order they were learned (lowest id first). This is the subtle part: left-to-right greedy merging gives different, wrong tokens.
-6. **`encode` / `decode`.** Split out special tokens first (longest first) when `allowed_special=True`. Decode by joining bytes and decoding UTF-8 once.
+6. **`encode` / `decode`.** Split out special tokens first (longest first) when `allowed_special=True`. The default is `False`: special-token strings in the text are encoded as plain text, so a user who types `<|endoftext|>` cannot inject a control token. Decode by joining bytes and decoding UTF-8 once.
 7. **`compression_ratio`.** UTF-8 bytes per token.
 
 ## Run

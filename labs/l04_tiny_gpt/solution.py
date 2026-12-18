@@ -401,8 +401,10 @@ def wsd_lr(
     """Warmup-stable-decay: warmup, hold ``max_lr``, then linear decay over the last part.
 
     The decay phase covers the last ``decay_frac * total`` steps and ends at ``min_lr`` at
-    ``total`` (Hu et al. 2024, MiniCPM). The stable phase lets you branch off a decayed
-    checkpoint at any time without planning the run length in advance.
+    ``total``. WSD comes from Hu et al. 2024 (MiniCPM); the linear cooldown used here is
+    one of the shapes Hägele et al. 2024 (arXiv:2405.18392) studied. The stable phase
+    lets you branch off a decayed checkpoint at any time without planning the run length
+    in advance.
 
     Parameters
     ----------

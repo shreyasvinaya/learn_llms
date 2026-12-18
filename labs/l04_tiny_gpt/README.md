@@ -11,7 +11,9 @@ about ln(V) ≈ 3.6 to below 1.0. Training takes about 1 s on a laptop CPU.
 
 - **M07** — the decoder-only transformer, end to end
 - **M10** — normalization, activations and the modern block (RMSNorm, SwiGLU, pre-norm)
-- **M12** — optimizers, LR schedules and clipping (AdamW, cosine, WSD)
+- **M12** — the pretraining recipe: warmup, cosine vs WSD schedules
+- **M02** if AdamW (decoupled weight decay), the schedule formulas or gradient clipping
+  are not fresh: they are taught there
 
 Do lab **L03** first: the GQA + RoPE `Attention` here is the one you built there and is given.
 
