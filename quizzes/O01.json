@@ -1,0 +1,507 @@
+{
+  "lesson": "O01",
+  "questions": [
+    {
+      "id": "O01-q01",
+      "type": "order",
+      "difficulty": 1,
+      "prompt": "Put the stages of a modern frontier LLM pipeline in the order they are run.",
+      "items": [
+        "Data pipeline (extract, filter, dedup, mix)",
+        "Train the tokenizer",
+        "Pretraining on trillions of tokens",
+        "Mid-training / long-context extension",
+        "Supervised fine-tuning (SFT)",
+        "Preference optimization (DPO / RLHF)",
+        "RL with verifiable rewards",
+        "Serving (quantize, batch, deploy)"
+      ],
+      "explanation": "Data comes first because the tokenizer is trained on a sample of the planned data mix. The tokenizer is then frozen and pretraining runs on tokenized data. Mid-training continues pretraining on a higher-quality / long-context mix while the LR anneals. Post-training then goes SFT (format, instruction following) → preference optimization (which answer is better) → RL (long reasoning, tools). Serving comes last. Evaluation is not a single slot: it runs at every stage and feeds back into data and post-training choices.",
+      "ref": "The lifecycle in one picture"
+    },
+    {
+      "id": "O01-q02",
+      "type": "mcq",
+      "difficulty": 1,
+      "prompt": "Which stage puts most of a model's factual knowledge and general skill into its weights?",
+      "options": [
+        {
+          "text": "Pretraining",
+          "correct": true,
+          "why": "Right. Next-token prediction over trillions of tokens is where the model sees almost all the text it will ever learn from; later stages mostly select, format and sharpen."
+        },
+        {
+          "text": "SFT",
+          "correct": false,
+          "why": "SFT uses millions of examples at most (a few billion tokens), under 0.1% of pretraining tokens. It teaches the chat format and instruction following, not most of the knowledge. The misconception is that 'teaching the model' happens when you show it answers."
+        },
+        {
+          "text": "Preference optimization (DPO / RLHF)",
+          "correct": false,
+          "why": "Preference data tells the model which of two answers is better. That shapes style and helpfulness, but the comparisons carry very little new factual information."
+        },
+        {
+          "text": "Serving",
+          "correct": false,
+          "why": "Serving does not change the weights' knowledge at all; it changes latency, throughput and memory (quantization, batching, KV cache). The confusion is between how well a model runs and what it knows."
+        }
+      ],
+      "explanation": "Pretraining is $\\sim 10^{24}$ FLOPs over 10-40T tokens for a 32B-class model; it sets the knowledge ceiling. Everything after it uses orders of magnitude fewer tokens and mainly changes behaviour.",
+      "ref": "Stage by stage: what changes"
+    },
+    {
+      "id": "O01-q03",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "InstructGPT (2022) found that labelers preferred outputs of a 1.3B RLHF-tuned model over the 175B GPT-3 base model. What is the best lesson from this?",
+      "options": [
+        {
+          "text": "Post-training changes how a model uses its knowledge, and that can matter more to users than raw size",
+          "correct": true,
+          "why": "Right. The 1.3B model did not gain 170B parameters of knowledge; it learned to follow instructions and answer in the preferred way, which is what labelers judged."
+        },
+        {
+          "text": "RLHF adds more knowledge than pretraining, so small models with RLHF know more",
+          "correct": false,
+          "why": "This mixes up preference with knowledge. Labelers rated helpfulness of answers to instructions, not factual coverage; on knowledge-heavy tasks the 175B base still knows more."
+        },
+        {
+          "text": "Model size does not matter once you do RLHF",
+          "correct": false,
+          "why": "Over-generalization. Size still matters a lot; the result says a small aligned model can beat a large unaligned one on preference ratings, not that scale is irrelevant."
+        },
+        {
+          "text": "Base models are useless and should never be released",
+          "correct": false,
+          "why": "Base models are the starting point for all fine-tuning and are what researchers evaluate and build on. They are just not good chat assistants out of the box."
+        }
+      ],
+      "explanation": "The result separates two things: what a model knows (set mostly by pretraining) and how it behaves (set by post-training). Users judge behaviour first, so post-training has outsized effect on perceived quality per unit of compute.",
+      "ref": "Stage by stage: what changes"
+    },
+    {
+      "id": "O01-q04",
+      "type": "numeric",
+      "difficulty": 1,
+      "prompt": "Using the Chinchilla rule of thumb of ~20 tokens per parameter, how many tokens are compute-optimal for a 32B-parameter dense model? Answer in **billions of tokens**.",
+      "answer": 640,
+      "tolerance": 0.02,
+      "unit": "billion tokens",
+      "common_errors": [
+        {
+          "value": 64,
+          "why": "You used 2 tokens per parameter or dropped a factor of 10. Chinchilla is about 20 tokens per parameter: 20 × 32B = 640B."
+        },
+        {
+          "value": 192,
+          "why": "You multiplied 32B by 6. The 6 belongs to the compute formula $C=6ND$, not to the token count; the token rule is 20 tokens per parameter."
+        },
+        {
+          "value": 0.64,
+          "why": "You answered in trillions, not billions. 640B tokens = 0.64T tokens."
+        },
+        {
+          "value": 15000,
+          "why": "15T tokens is a typical *over-trained* modern target, not the Chinchilla-optimal value."
+        }
+      ],
+      "explanation": "$D_{opt} \\approx 20N = 20 \\times 32 \\times 10^9 = 6.4 \\times 10^{11}$ = 640B tokens. Remember this is optimal for training compute only; production models train far longer.",
+      "ref": "Worked example: a 32B model end to end, in numbers"
+    },
+    {
+      "id": "O01-q05",
+      "type": "numeric",
+      "difficulty": 2,
+      "prompt": "Estimate the pretraining compute of a 32B dense model trained on 15T tokens with $C \\approx 6ND$. Answer in units of $10^{24}$ FLOPs.",
+      "answer": 2.88,
+      "tolerance": 0.02,
+      "unit": "×10^24 FLOPs",
+      "common_errors": [
+        {
+          "value": 0.96,
+          "why": "You used $2ND$, which is forward-pass compute only. Training also needs the backward pass (~$4N$ per token), so use $6ND$."
+        },
+        {
+          "value": 1.92,
+          "why": "You used $4ND$ (backward only). Add the forward pass: $2N + 4N = 6N$ per token."
+        },
+        {
+          "value": 5.76,
+          "why": "You used $12ND$; perhaps you counted the factor 2 for multiply-add twice. The standard estimate is $6ND$."
+        },
+        {
+          "value": 2880,
+          "why": "Unit slip: $2.88 \\times 10^{24}$ FLOPs is 2.88 in units of $10^{24}$, not 2880."
+        }
+      ],
+      "explanation": "$C = 6 \\times 32 \\times 10^9 \\times 15 \\times 10^{12} = 2.88 \\times 10^{24}$ FLOPs. At 40% MFU on H100s (989 TFLOP/s BF16 peak) that is about 2.0M GPU-hours.",
+      "ref": "The one formula you need: $C \\approx 6ND$"
+    },
+    {
+      "id": "O01-q06",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "DeepSeek-V3 has 671B total parameters and 37B active parameters per token. For estimating its *training compute* with $C \\approx 6ND$, which $N$ should you use, and why?",
+      "options": [
+        {
+          "text": "37B, because each token only passes through the active experts, so FLOPs scale with active parameters",
+          "correct": true,
+          "why": "Right. In an MoE each token is routed to a few experts; the other experts do no arithmetic for that token. $6 \\times 37B \\times 14.8T \\approx 3.3 \\times 10^{24}$ FLOPs, consistent with the reported 2.664M H800-hours at ~35% MFU."
+        },
+        {
+          "text": "671B, because all parameters are trained",
+          "correct": false,
+          "why": "All parameters receive gradients over the run, but each *token* only touches the active ones. Using 671B overestimates compute by ~18x. Total parameters matter for memory, not per-token FLOPs."
+        },
+        {
+          "text": "The average of 37B and 671B",
+          "correct": false,
+          "why": "There is no averaging rule. Per-token FLOPs follow the active path exactly (plus small router and attention costs)."
+        },
+        {
+          "text": "Neither; $6ND$ does not apply to MoE models",
+          "correct": false,
+          "why": "It applies fine with $N$ = active parameters; that is the standard way MoE compute is reported."
+        }
+      ],
+      "explanation": "Rule: compute scales with **active** parameters, memory with **total** parameters. That is the core MoE trade-off: cheap per-token compute, expensive memory and communication.",
+      "ref": "The one formula you need: $C \\approx 6ND$"
+    },
+    {
+      "id": "O01-q07",
+      "type": "numeric",
+      "difficulty": 1,
+      "prompt": "DeepSeek-V3's report lists 2,664K H800 GPU-hours for pretraining, 119K for context extension and 5K for post-training. What percentage of the total is pretraining? Answer in percent.",
+      "answer": 95.55,
+      "tolerance": 0.005,
+      "unit": "%",
+      "common_errors": [
+        {
+          "value": 99.82,
+          "why": "You counted context extension as pretraining. The question asks for the pretraining line only: 2,664 / 2,788 = 95.55%."
+        },
+        {
+          "value": 4.27,
+          "why": "That is the context-extension share (119 / 2,788), not pretraining."
+        },
+        {
+          "value": 0.18,
+          "why": "That is the post-training share (5 / 2,788)."
+        }
+      ],
+      "explanation": "Total = 2,664 + 119 + 5 = 2,788K GPU-hours. Pretraining share = 2,664 / 2,788 = 95.55%. Post-training of the chat model was under 0.2% of the final run.",
+      "ref": "Worked example: where DeepSeek-V3's compute went"
+    },
+    {
+      "id": "O01-q08",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "A headline says 'DeepSeek-V3 cost $5.6M to train'. What does that number actually measure?",
+      "options": [
+        {
+          "text": "The GPU-hours of the final training run (pretraining, context extension, post-training) priced at an assumed $2 per H800-hour",
+          "correct": true,
+          "why": "Right. 2.788M GPU-hours × $2 = $5.58M. The report itself says it excludes prior research and ablation experiments."
+        },
+        {
+          "text": "The total cost of building the model, including researchers, data and hardware",
+          "correct": false,
+          "why": "This is the misreading that made headlines. The figure excludes salaries, failed runs, ablations, data processing and owning the cluster."
+        },
+        {
+          "text": "The cost of the RL stage that made R1",
+          "correct": false,
+          "why": "R1's RL stage was reported separately (about $294K on 512 H800s) in the later Nature paper. $5.6M is the V3 run."
+        },
+        {
+          "text": "The cost of buying 2,048 H800 GPUs",
+          "correct": false,
+          "why": "Buying the GPUs costs far more than $5.6M. The figure is a rental-price conversion of GPU-hours, not capital expense."
+        }
+      ],
+      "explanation": "Always ask 'cost of what?'. Final-run compute cost is a useful, comparable number, but the real cost of a frontier model includes many times more compute for experiments plus people and infrastructure.",
+      "ref": "Worked example: where DeepSeek-V3's compute went"
+    },
+    {
+      "id": "O01-q09",
+      "type": "mcq",
+      "difficulty": 1,
+      "prompt": "You give a *base* model the prompt `Q: What is the capital of France?` with no chat template. What is the most likely behaviour?",
+      "options": [
+        {
+          "text": "It continues the document, e.g. answers and then writes more Q/A pairs, because it imitates text it saw in pretraining",
+          "correct": true,
+          "why": "Right. A base model is a document continuer. Quiz-like text on the web often comes as lists of questions, so it keeps going."
+        },
+        {
+          "text": "It refuses because it has no system prompt",
+          "correct": false,
+          "why": "Refusals are learned in post-training. A base model has no notion of a system prompt or of refusing."
+        },
+        {
+          "text": "It answers 'Paris.' and emits an end-of-turn token",
+          "correct": false,
+          "why": "Stopping cleanly at the end of an answer is behaviour learned in SFT with a chat template. A base model has no end-of-turn habit."
+        },
+        {
+          "text": "It writes a long chain of thought before answering",
+          "correct": false,
+          "why": "Long thinking is trained with RL on verifiable tasks (reasoning models). A base model does not do this by default."
+        }
+      ],
+      "explanation": "Base = continue documents; instruct = answer and stop; reasoning = think, then answer. The difference is post-training, not architecture.",
+      "ref": "Base model"
+    },
+    {
+      "id": "O01-q10",
+      "type": "multi",
+      "difficulty": 2,
+      "prompt": "Which statements about reasoning ('thinking') models are true? Select all that apply.",
+      "options": [
+        {
+          "text": "They trade more inference tokens for higher accuracy on hard problems",
+          "correct": true,
+          "why": "Correct. Thinking tokens cost compute at inference; on math/code they buy accuracy."
+        },
+        {
+          "text": "They are usually built mainly with RL on verifiable tasks such as math and code",
+          "correct": true,
+          "why": "Correct. RLVR (e.g. GRPO with answer checkers and unit tests) is the main tool; DeepSeek-R1-Zero showed reasoning emerging from RL alone."
+        },
+        {
+          "text": "They need a different architecture from instruct models",
+          "correct": false,
+          "why": "Misconception. R1 uses the V3 architecture; Qwen3 uses one set of weights for both thinking and non-thinking modes. The difference is training, not architecture."
+        },
+        {
+          "text": "Reasoning traces from a large reasoning model can be distilled into a smaller model via SFT",
+          "correct": true,
+          "why": "Correct. DeepSeek distilled R1 into Qwen and Llama models; Qwen3 trains its small models by strong-to-weak distillation."
+        },
+        {
+          "text": "A single model can offer both thinking and non-thinking modes",
+          "correct": true,
+          "why": "Correct. Qwen3 and SmolLM3 switch modes through the chat template (e.g. /think and /no_think)."
+        },
+        {
+          "text": "Reasoning models are always better choices than instruct models for every task",
+          "correct": false,
+          "why": "Over-generalization. For simple or latency-sensitive tasks the extra thinking tokens add cost and delay without benefit."
+        }
+      ],
+      "explanation": "Reasoning models share architecture and pretraining with instruct models. They are produced by long-CoT SFT plus RL with verifiable rewards (or by distillation), and can be packaged as separate models or as a mode of a hybrid model.",
+      "ref": "Reasoning (\"thinking\") model"
+    },
+    {
+      "id": "O01-q11",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "Chinchilla-optimal for 32B is ~640B tokens, yet modern 32B models train on 10-36T tokens. Why?",
+      "options": [
+        {
+          "text": "Inference cost scales with model size, so a smaller model trained longer is cheaper to serve for the same quality",
+          "correct": true,
+          "why": "Right. Chinchilla minimizes training compute for a target loss. If the model serves many tokens, total cost (training + inference) is minimized by a smaller, over-trained model."
+        },
+        {
+          "text": "Chinchilla's experiments were wrong and the true optimum is 1,000 tokens per parameter",
+          "correct": false,
+          "why": "The Chinchilla result still holds for its question (training-compute-optimal). The labs answer a different question: total cost including inference. The misconception is that 'optimal' has one meaning."
+        },
+        {
+          "text": "Longer training is needed to avoid overfitting",
+          "correct": false,
+          "why": "Backwards. More unique tokens reduce overfitting risk; the reason to train longer is to push loss down at a fixed model size."
+        },
+        {
+          "text": "Larger datasets make the tokenizer more efficient",
+          "correct": false,
+          "why": "The tokenizer is trained once on a sample and frozen; dataset size does not change its efficiency."
+        }
+      ],
+      "explanation": "Over-training: train past Chinchilla-optimal because loss keeps dropping with more tokens at fixed $N$, and serving cost depends on $N$. Llama 3 8B saw ~15T tokens (~1,900 tokens/param).",
+      "ref": "Worked example: a 32B model end to end, in numbers"
+    },
+    {
+      "id": "O01-q12",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "You want to study exactly which data filters and mixes produced a 32B model, and rerun them. Which release type gives you that?",
+      "options": [
+        {
+          "text": "A fully open release like OLMo 3 (weights + data + code + checkpoints)",
+          "correct": true,
+          "why": "Right. OLMo 3 publishes Dolma 3, Dolci, training code and intermediate checkpoints, so you can inspect and rerun every stage."
+        },
+        {
+          "text": "An open-weight release like Qwen3-32B",
+          "correct": false,
+          "why": "Open weights let you use and fine-tune the model, but the training data and full pipeline are not released. 'Open-weight' is not 'open-source'."
+        },
+        {
+          "text": "A closed model with a detailed system card",
+          "correct": false,
+          "why": "System cards describe evals and safety, not the data pipeline; no weights or data are released."
+        },
+        {
+          "text": "Any model on Hugging Face with an Apache 2.0 license",
+          "correct": false,
+          "why": "A permissive license on the weights says nothing about whether the training data and code are released."
+        }
+      ],
+      "explanation": "Fully open (OLMo, SmolLM, Marin) > open-weight (DeepSeek, Qwen, Llama, Kimi, gpt-oss) > closed (Claude, GPT, Gemini) in terms of what you can learn about *how* the model was built.",
+      "ref": "Fully open labs"
+    },
+    {
+      "id": "O01-q13",
+      "type": "numeric",
+      "difficulty": 3,
+      "prompt": "A 32B dense model has 64 layers, 8 KV heads (GQA) and head dimension 128, with a BF16 KV cache. How much KV-cache memory does ONE sequence of 32,768 tokens need? Answer in **GiB**.",
+      "answer": 8.0,
+      "tolerance": 0.02,
+      "unit": "GiB",
+      "common_errors": [
+        {
+          "value": 4.0,
+          "why": "You forgot the factor 2 for storing both K and V."
+        },
+        {
+          "value": 64.0,
+          "why": "You used 64 query heads instead of the 8 KV heads. With GQA only the KV heads are cached."
+        },
+        {
+          "value": 8.59,
+          "why": "That is GB (10^9 bytes). The question asks GiB (2^30 bytes): 8,589,934,592 bytes = 8.0 GiB."
+        },
+        {
+          "value": 16.0,
+          "why": "You used 4 bytes per value (FP32). The cache is BF16: 2 bytes."
+        }
+      ],
+      "explanation": "Per token: $2 \\text{ (K,V)} \\times 64 \\text{ layers} \\times 8 \\text{ heads} \\times 128 \\times 2 \\text{ bytes} = 262{,}144$ bytes = 256 KiB. Times 32,768 tokens = $8{,}589{,}934{,}592$ bytes = 8 GiB (8.59 GB). Sixteen such sequences need more memory than the 64 GB of BF16 weights.",
+      "ref": "Worked example: a 32B model end to end, in numbers"
+    },
+    {
+      "id": "O01-q14",
+      "type": "mcq",
+      "difficulty": 3,
+      "prompt": "Why is RL post-training expensive per useful training token compared with SFT on the same number of tokens?",
+      "options": [
+        {
+          "text": "Most RL time goes into generating long rollouts (inference), many of which get low reward, before any gradient step",
+          "correct": true,
+          "why": "Right. RL must sample several long attempts per prompt (e.g. a GRPO group), score them, and only then train. Autoregressive generation is memory-bandwidth bound and slow per token, so GPU-hours per learned token are high."
+        },
+        {
+          "text": "RL uses a bigger learning rate, so it needs more steps",
+          "correct": false,
+          "why": "RL typically uses *smaller* learning rates than SFT. Step count is not why RL is costly."
+        },
+        {
+          "text": "RL has to recompute the full pretraining loss at every step",
+          "correct": false,
+          "why": "No pretraining loss is recomputed. Some methods add a KL penalty to a reference model, which costs one extra forward pass, not a pretraining pass."
+        },
+        {
+          "text": "RL needs a separate tokenizer",
+          "correct": false,
+          "why": "The tokenizer is fixed after pretraining; RL uses the same one."
+        }
+      ],
+      "explanation": "RL cost = generation (inference-bound, long sequences, many samples per prompt) + scoring + training. That is why RL frameworks (verl, OpenRLHF) put a fast inference engine like vLLM inside the training loop, and why OLMo 3.1's RL extension alone used ~113K GPU-hours.",
+      "ref": "RL is the stage whose share is growing"
+    },
+    {
+      "id": "O01-q15",
+      "type": "free",
+      "difficulty": 3,
+      "prompt": "A colleague says: 'Post-training is a rounding error in the budget, so we should put all our effort into pretraining.' Using numbers from real reports, argue where they are right and where they are wrong.",
+      "reference_answer": "They are right about compute for a classic chat model: DeepSeek-V3's table shows pretraining at 2,664K of 2,788K H800-hours (~96%), context extension ~4%, and post-training only 5K hours (~0.2%). SmolLM3's SFT used ~8B tokens versus 11.2T pretraining tokens (<0.1%). Pretraining also sets the knowledge ceiling. But they are wrong in three ways. (1) RL for reasoning models is no longer tiny: R1's RL stage was reported at ~$294K on 512 H800s, and OLMo 3.1 Think 32B's RL extension ran ~113K GPU-hours; RL is inference-bound and its share is growing. (2) Post-training determines behaviour users actually see: InstructGPT's 1.3B RLHF model beat 175B GPT-3 base in human preference. (3) The real cost of post-training is people and iteration (data curation, reward/verifier building, evals), not FLOPs. So: put most compute into pretraining, but budget real compute for RL and most of the team's time for data and post-training.",
+      "rubric": [
+        "Cites a concrete compute split showing pretraining dominates for a chat model (e.g. DeepSeek-V3 ~96% pretraining, ~0.2% post-training)",
+        "Notes that RL for reasoning models is a growing, non-trivial compute line with a number or example (R1 RL, OLMo 3.1 RL)",
+        "Explains why RL is expensive (rollout generation / inference-bound)",
+        "Argues that post-training controls user-visible behaviour (e.g. InstructGPT 1.3B vs 175B)",
+        "Mentions that post-training cost is mostly people/data/eval time rather than FLOPs"
+      ],
+      "explanation": "The key is separating compute share from importance. Pretraining dominates compute for chat models, but RL is growing and post-training dominates behaviour and human effort.",
+      "ref": "What each stage costs"
+    },
+    {
+      "id": "O01-q16",
+      "type": "free",
+      "difficulty": 2,
+      "prompt": "Explain how one pretraining run can yield a base model, an instruct model and a reasoning model. For each, say what training produced it and give one situation where you would choose it.",
+      "reference_answer": "All three share the same architecture and pretraining (+ mid-training) run. The base model is the checkpoint right after pretraining/mid-training: a document continuer, used for few-shot/log-likelihood evals and as the starting point for fine-tuning or continued pretraining (choose it when you will fine-tune it yourself). The instruct model is base + SFT on prompt/response pairs with a chat template + preference optimization (DPO/RLHF), sometimes light RL; it answers directly and stops (choose it for low-latency chat, extraction, simple tool use). The reasoning model is trained with long chain-of-thought SFT and RL with verifiable rewards (or R1-Zero style RL directly from base, or distillation of traces from a bigger reasoner); it thinks for many tokens before answering (choose it for hard math, code, multi-step agentic tasks where accuracy beats latency). Some families ship separate models (OLMo 3 Base/Instruct/Think), others one hybrid model with thinking on/off (Qwen3, SmolLM3).",
+      "rubric": [
+        "States that all three share architecture and pretraining; differences come from post-training",
+        "Base: pretraining/mid-training only, continues documents; sensible use case (fine-tuning, few-shot eval)",
+        "Instruct: SFT + preference optimization; answers directly; sensible use case",
+        "Reasoning: long-CoT SFT and/or RL with verifiable rewards (or distillation); spends inference tokens to gain accuracy; sensible use case",
+        "Mentions separate vs hybrid packaging (e.g. OLMo 3 variants vs Qwen3 thinking mode)"
+      ],
+      "explanation": "The point is that behaviour, not architecture, separates the three; post-training is what you change.",
+      "ref": "Base, instruct and reasoning models"
+    },
+    {
+      "id": "O01-q17",
+      "type": "mcq",
+      "difficulty": 1,
+      "prompt": "In this guide, which pair of lessons covers mid-training / continued pretraining?",
+      "options": [
+        {
+          "text": "M14 (modeling) and D09 (long-context and mid-training data)",
+          "correct": true,
+          "why": "Right. M14 covers the method (annealing, long-context extension, CPT) and D09 the data that goes into it."
+        },
+        {
+          "text": "M12 and D07",
+          "correct": false,
+          "why": "M12 is the main pretraining recipe and D07 data mixing for pretraining. Mid-training builds on them but has its own lessons."
+        },
+        {
+          "text": "M15 and D10",
+          "correct": false,
+          "why": "Those cover SFT and SFT data, which come after mid-training."
+        },
+        {
+          "text": "M18 and D13",
+          "correct": false,
+          "why": "Those are inference and eval data/decontamination."
+        }
+      ],
+      "explanation": "The two streams run in parallel along the lifecycle: each modeling lesson for a stage has a matching data lesson (pretraining: M12-M13 with D02-D08; mid-training: M14 with D09; SFT: M15 with D10; preference: M16 with D11; RL: M17 with D12; eval: M21 with D13).",
+      "ref": "The two streams"
+    },
+    {
+      "id": "O01-q18",
+      "type": "mcq",
+      "difficulty": 3,
+      "prompt": "You are a 3-person team with an open 32B base model and a modest GPU budget. What is usually the cheapest effective way to give your model strong reasoning ability?",
+      "options": [
+        {
+          "text": "Generate reasoning traces with a stronger open reasoning model, SFT your model on verified traces, then run a small RLVR stage",
+          "correct": true,
+          "why": "Right. Distillation of verified traces is cheap (SFT-scale compute) and was how DeepSeek and Qwen3 built small reasoners; a short RLVR stage on top then sharpens it."
+        },
+        {
+          "text": "Continue pretraining the base model on 5T more tokens of web text",
+          "correct": false,
+          "why": "More generic pretraining is costly (~$10^{24}$ FLOPs scale) and does not specifically teach long chain-of-thought behaviour."
+        },
+        {
+          "text": "Run large-scale R1-Zero style RL from the base model with no SFT",
+          "correct": false,
+          "why": "It works (R1-Zero) but needs a strong base, a large RL infrastructure and much rollout compute; it also produced readability problems that R1 fixed with cold-start SFT. Not the cheapest path for a small team."
+        },
+        {
+          "text": "Only DPO on general chat preference pairs",
+          "correct": false,
+          "why": "Chat preference pairs mostly shape style and helpfulness; they do not teach multi-step verified reasoning."
+        }
+      ],
+      "explanation": "Distillation then RLVR is the small-team default. Big labs use large RL because they are building the teacher; you can often borrow one (respecting licenses).",
+      "ref": "Reasoning (\"thinking\") model"
+    }
+  ]
+}

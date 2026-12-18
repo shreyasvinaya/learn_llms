@@ -1,0 +1,451 @@
+{
+  "lesson": "M11",
+  "questions": [
+    {
+      "id": "M11-q01",
+      "type": "mcq",
+      "difficulty": 1,
+      "prompt": "Mixtral 8x7B has 8 experts per layer, and Mistral 7B has about 7B parameters. Why does Mixtral have about 46.7B total parameters and not 56B?",
+      "options": [
+        {
+          "text": "Only the MLP blocks are replicated 8 times; attention, norms and embeddings exist once and are shared by all experts",
+          "correct": true,
+          "why": "Right. An MoE replaces only the MLP with experts. Mixtral's experts add up to about 45.1B, and the shared attention (1.34B) and embeddings (0.26B) bring the total to about 46.7B."
+        },
+        {
+          "text": "Mixtral quantizes its experts, so they take fewer parameters",
+          "correct": false,
+          "why": "Quantization changes bytes per parameter, not the number of parameters. This mixes up parameter count with memory size."
+        },
+        {
+          "text": "The router prunes about 9B parameters during training",
+          "correct": false,
+          "why": "The router chooses which experts a token uses; it never removes weights. All 8 experts stay in the model, which is why total parameters stay high."
+        },
+        {
+          "text": "Each expert is a 7B model, but two of them share weights",
+          "correct": false,
+          "why": "Experts in Mixtral do not share weights, and an expert is not a whole 7B model. The misconception is reading '8x7B' as '8 full models'; only the MLP part is copied."
+        }
+      ],
+      "explanation": "Count from the config: one SwiGLU expert is $3 \\times 4096 \\times 14{,}336 = 176.2$M parameters, and $8 \\times 32$ of them give 45.1B. Attention ($32 \\times 41.9$M = 1.34B) and the untied embedding/head (0.26B) are stored once. Total about 46.7B; active (2 experts per layer) about 12.9B.",
+      "ref": "Worked example: Mixtral 8x7B and Qwen3-30B-A3B"
+    },
+    {
+      "id": "M11-q02",
+      "type": "numeric",
+      "difficulty": 2,
+      "prompt": "Qwen3-30B-A3B has about 30.5B total and 3.3B active parameters and was pretrained on about 36T tokens. Estimate its pretraining compute with the standard $C \\approx 6ND$ rule. Give the answer in FLOPs.",
+      "answer": 7.128e23,
+      "tolerance": 0.05,
+      "unit": "FLOPs",
+      "common_errors": [
+        {
+          "value": 6.588e24,
+          "why": "You used the 30.5B total parameters. Each token only passes through its 8 routed experts, so FLOPs per token follow active parameters: $N = 3.3$B."
+        },
+        {
+          "value": 2.376e23,
+          "why": "You used $2ND$, which is the forward pass only. Training adds a backward pass that costs about twice the forward, so the rule is $6ND$."
+        },
+        {
+          "value": 7.128e20,
+          "why": "You used 36B tokens instead of 36T tokens (a factor of 1000). 36T is $3.6 \\times 10^{13}$."
+        }
+      ],
+      "explanation": "$C \\approx 6 N_{\\text{active}} D = 6 \\times 3.3\\times10^{9} \\times 3.6\\times10^{13} \\approx 7.1 \\times 10^{23}$ FLOPs. A dense 32B on the same tokens needs about $7.1 \\times 10^{24}$, ten times more. That gap is the whole reason MoEs exist.",
+      "ref": "Counting total and active parameters"
+    },
+    {
+      "id": "M11-q03",
+      "type": "numeric",
+      "difficulty": 2,
+      "prompt": "In a DeepSeek-V3 MoE layer, $d = 7168$, each expert is a SwiGLU MLP with hidden width $d_e = 2048$, and every token uses 8 routed experts plus 1 shared expert of the same size. How many expert parameters does one token use in one MoE layer? Give the answer in millions of parameters.",
+      "answer": 396.36,
+      "tolerance": 0.02,
+      "unit": "million parameters",
+      "common_errors": [
+        {
+          "value": 352.32,
+          "why": "You counted only the 8 routed experts. The shared expert is always active, so the token uses $8 + 1 = 9$ experts."
+        },
+        {
+          "value": 264.24,
+          "why": "You used 2 matrices per expert ($2 d d_e$), as for a plain ReLU/GELU MLP. SwiGLU has three: gate, up and down, so an expert has $3 d d_e$ parameters."
+        },
+        {
+          "value": 44.04,
+          "why": "That is one expert ($3 \\times 7168 \\times 2048$). Multiply by the 9 experts the token uses."
+        }
+      ],
+      "explanation": "One expert: $3 \\times 7168 \\times 2048 = 44.04$M. Per token per MoE layer: $9 \\times 44.04 = 396.4$M. Across 58 MoE layers that is about 23B of DeepSeek-V3's 37B active parameters; attention (MLA), the 3 dense layers and embeddings make up the rest.",
+      "ref": "Worked example: Mixtral 8x7B and Qwen3-30B-A3B"
+    },
+    {
+      "id": "M11-q04",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "DeepSeek-V3 (256 routed experts) computes router scores with a sigmoid instead of a softmax over all experts. What is the main effect of this choice?",
+      "options": [
+        {
+          "text": "It makes the router differentiable through the top-k selection",
+          "correct": false,
+          "why": "Neither sigmoid nor softmax makes top-k selection differentiable. In both cases gradients reach the router through the gate values of the selected experts. The misconception is that the score function fixes the non-differentiable top-k."
+        },
+        {
+          "text": "Each expert's score is judged on its own in (0, 1), so experts do not compete for a fixed probability mass that becomes tiny when there are hundreds of experts",
+          "correct": true,
+          "why": "Right. With softmax over 256 experts, a uniform score is about 0.004 and raising one expert lowers all others. Sigmoid scores are independent; DeepSeek-V3 then normalizes only the selected scores to form the gates."
+        },
+        {
+          "text": "It removes the need for any load balancing",
+          "correct": false,
+          "why": "The score function does not stop the rich-get-richer feedback that causes routing collapse. DeepSeek-V3 still uses bias-based balancing and a small sequence-wise loss."
+        },
+        {
+          "text": "It lets each token use a variable number of experts, from 0 to 256",
+          "correct": false,
+          "why": "DeepSeek-V3 still selects exactly the top 8 routed experts per token. A sigmoid could in principle support threshold routing, but that is not what the model does."
+        }
+      ],
+      "explanation": "Softmax couples all experts into one distribution; with very many fine-grained experts that coupling makes probabilities tiny and competitive. Sigmoid gives each expert an independent affinity. DeepSeek-V3 picks the top-8 (after adding the balancing bias), normalizes the selected sigmoid scores to sum to 1, and scales the routed output by a constant (2.5 in its config).",
+      "ref": "Sigmoid gating and gate normalization"
+    },
+    {
+      "id": "M11-q05",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "Top-k selection is not differentiable. How does the router's weight matrix $W_r$ still learn which experts are good for which tokens?",
+      "options": [
+        {
+          "text": "Through the gate values $g_i$ of the selected experts: they multiply the expert outputs, so $\\partial \\mathcal{L}/\\partial g_i$ flows back into the router logits",
+          "correct": true,
+          "why": "Right. If an expert's output helps reduce the loss, its gate gets a gradient that raises its score, so it is more likely to be selected for similar tokens."
+        },
+        {
+          "text": "The router is trained with reinforcement learning using the LM loss as reward",
+          "correct": false,
+          "why": "Some early work explored RL-style routing, but standard MoE LLMs train the router with ordinary backprop through the gates. The misconception is that non-differentiable selection forces RL."
+        },
+        {
+          "text": "Only through the load-balancing loss; the LM loss does not reach the router",
+          "correct": false,
+          "why": "The balance loss only pushes toward even load. Without the LM-loss gradient through the gates, the router would learn balance but not which expert suits which token."
+        },
+        {
+          "text": "The router is frozen at initialization and experts adapt to its random assignments",
+          "correct": false,
+          "why": "Routers are trained. A frozen random router is a known baseline (hash routing is a related idea), but it is not how Mixtral, Qwen3 or DeepSeek-V3 work."
+        }
+      ],
+      "explanation": "$y = \\sum_{i \\in \\mathcal{T}} g_i\\,\\mathrm{FFN}_i(x)$, so $\\partial \\mathcal{L}/\\partial g_i = \\langle \\partial \\mathcal{L}/\\partial y, \\mathrm{FFN}_i(x)\\rangle$. The gate is a smooth function of the router logits, so this gradient trains $W_r$. The selection set itself gets no gradient, which is one reason routing can collapse without balancing.",
+      "ref": "Softmax top-k gating"
+    },
+    {
+      "id": "M11-q06",
+      "type": "mcq",
+      "difficulty": 1,
+      "prompt": "DeepSeekMoE splits each of 16 experts into 4 narrower experts (64 total) and routes each token to 8 instead of 2. Compared with the original, what stays the same and what changes?",
+      "options": [
+        {
+          "text": "Total parameters and FLOPs per token stay about the same; the number of possible expert combinations grows from 120 to about 4.4 billion",
+          "correct": true,
+          "why": "Right. Each small expert has 1/4 of the width, and 4 times as many are active, so compute is unchanged. $\\binom{16}{2} = 120$ vs $\\binom{64}{8} \\approx 4.4\\times10^9$."
+        },
+        {
+          "text": "FLOPs per token go up 4 times because 4 times as many experts are active",
+          "correct": false,
+          "why": "This forgets that each expert is 4 times narrower. FLOPs scale with active parameters, and active parameters are unchanged."
+        },
+        {
+          "text": "Total parameters go up 4 times because there are 4 times as many experts",
+          "correct": false,
+          "why": "Count parameters, not experts: 64 experts of width $d_e/4$ have the same parameters as 16 of width $d_e$."
+        },
+        {
+          "text": "Nothing changes except the kernel speed, because the math is identical",
+          "correct": false,
+          "why": "The function class changes: a token can mix many narrow specialists, which DeepSeekMoE shows improves quality at equal cost. Kernel efficiency actually gets slightly worse with smaller matrices."
+        }
+      ],
+      "explanation": "Fine-grained segmentation keeps cost constant and multiplies the number of expert combinations, which lets each expert hold narrower knowledge. All 2025-2026 frontier MoEs (Qwen3, DeepSeek-V3, Kimi K2, Qwen3-Next) use many small experts.",
+      "ref": "Fine-grained segmentation"
+    },
+    {
+      "id": "M11-q07",
+      "type": "numeric",
+      "difficulty": 1,
+      "prompt": "An MoE layer has $E = 4$ experts and top-1 routing. In a batch of 8 tokens the expert counts are $[5, 1, 1, 1]$ and the mean router probabilities are $P = [0.55, 0.15, 0.15, 0.15]$. Compute the Switch-style balance loss $E \\sum_i f_i P_i$ (without the $\\alpha$ coefficient).",
+      "answer": 1.6,
+      "tolerance": 0.01,
+      "common_errors": [
+        {
+          "value": 0.4,
+          "why": "You computed $\\sum_i f_i P_i$ and forgot to multiply by $E = 4$. The factor $E$ makes the loss equal 1 at perfect balance for any number of experts."
+        },
+        {
+          "value": 1.0,
+          "why": "1.0 is the value under perfectly uniform routing. This batch is imbalanced (expert 0 got 5 of 8 tokens), so the loss is above 1."
+        },
+        {
+          "value": 12.8,
+          "why": "You used raw counts $[5,1,1,1]$ instead of fractions $f_i = c_i/(kT)$. Divide the counts by the 8 assignments first."
+        }
+      ],
+      "explanation": "$f = [5,1,1,1]/8 = [0.625, 0.125, 0.125, 0.125]$. $\\sum_i f_i P_i = 0.625 \\times 0.55 + 3 \\times 0.125 \\times 0.15 = 0.34375 + 0.05625 = 0.4$. Times $E = 4$ gives 1.6. At balance $f_i = P_i = 1/4$ and the value is exactly 1.",
+      "ref": "The auxiliary load-balancing loss"
+    },
+    {
+      "id": "M11-q08",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "In auxiliary-loss-free balancing (DeepSeek-V3), each expert has a bias $b_i$. Which statement is correct?",
+      "options": [
+        {
+          "text": "$b_i$ is a learned parameter updated by the optimizer together with the router weights",
+          "correct": false,
+          "why": "The bias gets no gradient. It is changed by a fixed rule from load counts after each step. Putting it in the optimizer would turn it into a different (gradient-driven) method."
+        },
+        {
+          "text": "$b_i$ is added to the scores only to choose the top-k experts; the gate values still use the raw scores, and $b_i$ moves by $\\pm u$ depending on whether the expert was over- or under-loaded",
+          "correct": true,
+          "why": "Right. Selection uses $s_i + b_i$, gates use $s_i$, and $b_i \\leftarrow b_i + u\\,\\mathrm{sign}(\\bar c - c_i)$. Balance is achieved without adding any term to the loss."
+        },
+        {
+          "text": "$b_i$ is added to the gate values, so overloaded experts contribute less to the output",
+          "correct": false,
+          "why": "Adding the bias to the gates would change the function each expert computes and distort training. The method's point is that the bias affects only which experts are chosen."
+        },
+        {
+          "text": "$b_i$ increases for overloaded experts so they can process tokens faster",
+          "correct": false,
+          "why": "The sign is backwards. Overloaded experts get a lower bias so fewer marginal tokens choose them; underloaded experts get a higher bias."
+        }
+      ],
+      "explanation": "The bias is a feedback controller on selection only. DeepSeek-V3 used $u = 0.001$ for the first 14.3T tokens and 0 for the last 500B, plus a tiny sequence-wise balance loss ($\\alpha = 10^{-4}$) to prevent extreme imbalance within one sequence. Because there is no strong auxiliary loss, the LM objective is not fought by a balancing gradient.",
+      "ref": "Auxiliary-loss-free balancing with a routing bias"
+    },
+    {
+      "id": "M11-q09",
+      "type": "numeric",
+      "difficulty": 2,
+      "prompt": "A device processes $T = 2048$ tokens through an MoE layer with $E = 32$ experts, top-$k = 4$ routing and capacity factor 1.25. One popular expert receives 410 token assignments. How many of them are dropped?",
+      "answer": 90,
+      "tolerance": 0.0,
+      "unit": "tokens",
+      "common_errors": [
+        {
+          "value": 154,
+          "why": "You used the balanced load $kT/E = 256$ as the capacity and forgot to multiply by the capacity factor 1.25."
+        },
+        {
+          "value": 330,
+          "why": "You forgot $k$: $T/E \\times 1.25 = 80$. With top-4 routing there are $kT = 8192$ assignments to spread over 32 experts."
+        },
+        {
+          "value": 0,
+          "why": "Modern dropless training would drop nothing, but this question fixes a capacity buffer, as in GShard/Switch. With a buffer, assignments over capacity are dropped."
+        }
+      ],
+      "explanation": "Balanced load: $kT/E = 4 \\times 2048 / 32 = 256$. Capacity: $1.25 \\times 256 = 320$. Dropped: $410 - 320 = 90$. Dropped assignments skip that expert and pass through the residual path. This is why recent models (DeepSeek-V3) train dropless with grouped GEMMs and keep load balanced instead.",
+      "ref": "Capacity factor and token dropping"
+    },
+    {
+      "id": "M11-q10",
+      "type": "mcq",
+      "difficulty": 3,
+      "prompt": "A team computes the load-balancing loss separately on each GPU's micro-batch (2 sequences) and averages it across GPUs. Qwen's 'Demons in the detail' paper argues this is harmful. What is the mechanism?",
+      "options": [
+        {
+          "text": "The averaging across GPUs double-counts tokens, so the loss is too large by a factor equal to the number of GPUs",
+          "correct": false,
+          "why": "Averaging does not double-count; the scale is fine. The problem is what the loss asks for, not its magnitude."
+        },
+        {
+          "text": "With only a couple of sequences per micro-batch, the loss forces each sequence to use all experts evenly, so a code document is pushed onto non-code experts and domain specialization is suppressed",
+          "correct": true,
+          "why": "Right. Balance is wanted at the corpus level, not inside every sequence. Synchronizing $f_i$ over the global batch lets a code sequence use code experts while overall load stays even."
+        },
+        {
+          "text": "Micro-batch losses have no gradient because $f_i$ is computed from a top-k",
+          "correct": false,
+          "why": "$f_i$ has no gradient in either version; the gradient flows through $P_i$ in both. This is not the difference between micro-batch and global-batch losses."
+        },
+        {
+          "text": "It makes the load imbalanced across GPUs because each GPU sees different data",
+          "correct": false,
+          "why": "Micro-batch balancing is, if anything, stricter about balance. The cost is quality (less specialization), not worse systems balance."
+        }
+      ],
+      "explanation": "The global-batch loss adds one small all-reduce of expert counts across micro-batches and then applies $E\\sum f_i P_i$ with those global frequencies. Qwen reports better perplexity and downstream scores (up to 42.8B total parameters, 400B tokens) and clearer domain specialization. Qwen3's MoE models use it.",
+      "ref": "The auxiliary load-balancing loss"
+    },
+    {
+      "id": "M11-q11",
+      "type": "multi",
+      "difficulty": 2,
+      "prompt": "Which statements about expert parallelism (EP) in MoE training are correct? Select all that apply.",
+      "options": [
+        {
+          "text": "Each MoE layer needs an all-to-all dispatch before the experts run and an all-to-all combine after, in both the forward and backward pass",
+          "correct": true,
+          "why": "Correct. Tokens must travel to the GPUs holding their experts and the results must come back, and the backward pass reverses both."
+        },
+        {
+          "text": "All-to-all traffic per layer is fixed by the model shape and does not depend on routing",
+          "correct": false,
+          "why": "The traffic pattern depends on which experts each token picks. Imbalanced routing creates network hot spots and stragglers. All-reduce has fixed volume; all-to-all under MoE routing does not."
+        },
+        {
+          "text": "Node-limited routing (each token's experts on at most M nodes) caps the expensive cross-node InfiniBand traffic per token",
+          "correct": true,
+          "why": "Correct. DeepSeek-V3 limits each token to 4 nodes; a token crosses IB once per node and then fans out over the faster NVLink inside the node."
+        },
+        {
+          "text": "Sending dispatch activations in FP8 instead of BF16 halves the dispatch bytes",
+          "correct": true,
+          "why": "Correct. 1 byte instead of 2 per value. DeepSeek-V3 dispatches in FP8 but keeps the combine in BF16 for precision."
+        },
+        {
+          "text": "With EP you no longer need data parallelism for attention",
+          "correct": false,
+          "why": "Attention layers are still dense and are typically run data-parallel (often with pipeline parallelism too). EP only distributes the experts."
+        }
+      ],
+      "explanation": "EP gives each GPU a subset of experts and moves tokens to them with two all-to-alls per layer per pass. Volume depends on $k$, $d$, tokens per GPU and the routing pattern. DeepSeek-V3 reports a computation-to-communication ratio near 1:1 even after node-limited routing and FP8 dispatch, so it overlaps communication with computation (DualPipe).",
+      "ref": "Dispatch and combine"
+    },
+    {
+      "id": "M11-q12",
+      "type": "numeric",
+      "difficulty": 3,
+      "prompt": "During decoding, a batch of $B = 16$ tokens goes through one Qwen3-30B-A3B MoE layer ($E = 128$, $k = 8$). Assume routing is uniform and independent across tokens. What fraction of the 128 experts is used by at least one token? Give a fraction between 0 and 1.",
+      "answer": 0.644,
+      "tolerance": 0.02,
+      "common_errors": [
+        {
+          "value": 1.0,
+          "why": "You computed $Bk/E = 16 \\times 8/128 = 1$ and treated it as a fraction. That is the expected number of assignments per expert, not the fraction of experts touched; many tokens pick the same experts."
+        },
+        {
+          "value": 0.356,
+          "why": "That is $(1 - k/E)^B$, the probability an expert is *not* used. Subtract it from 1."
+        },
+        {
+          "value": 0.0625,
+          "why": "That is $k/E$, the fraction for a single token ($B = 1$). With 16 tokens many more experts are touched."
+        }
+      ],
+      "explanation": "An expert is missed by one token with probability $1 - 8/128 = 0.9375$. Missed by all 16: $0.9375^{16} = 0.356$. Used by at least one: $1 - 0.356 = 0.644$. At $B = 32$ it is 87% and at $B = 64$ 98%: at modest batch sizes you load almost all expert weights each step while each expert sees only a few tokens.",
+      "ref": "Batch size and expert coverage"
+    },
+    {
+      "id": "M11-q13",
+      "type": "order",
+      "difficulty": 1,
+      "prompt": "Put the steps of one MoE layer's forward pass under expert parallelism in order.",
+      "items": [
+        "Router computes a score for every expert from the token's hidden state",
+        "Top-k experts are selected (with the balancing bias, if used) and gates are computed",
+        "All-to-all dispatch sends each token to the GPUs holding its experts",
+        "Each GPU runs its local experts on the received tokens (grouped GEMM)",
+        "All-to-all combine sends expert outputs back to each token's home GPU",
+        "Outputs are weighted by the gates, summed with the shared expert, and added to the residual stream"
+      ],
+      "explanation": "Routing happens first on the token's home GPU (scores, then selection and gates). Then tokens travel (dispatch), experts compute, results travel back (combine), and the home GPU forms $y = \\text{shared}(x) + \\sum g_i\\,\\mathrm{FFN}_i(x)$ and adds it to the residual stream. The backward pass runs both all-to-alls again in reverse.",
+      "ref": "Dispatch and combine"
+    },
+    {
+      "id": "M11-q14",
+      "type": "mcq",
+      "difficulty": 3,
+      "prompt": "A serving engineer sees that Qwen3-30B-A3B needs 3.2 GB of KV cache for a 32k-token sequence while Qwen3-32B needs 8.6 GB, and concludes: 'the MoE design cuts KV cache by 2.7x'. What is wrong?",
+      "options": [
+        {
+          "text": "Nothing; sparse experts store fewer keys and values",
+          "correct": false,
+          "why": "Experts are MLPs and store no keys or values. The KV cache belongs to attention layers. This is the misconception the question targets."
+        },
+        {
+          "text": "The KV cache is set by attention: layers × KV heads × head size. Qwen3-30B-A3B has 48 layers with 4 KV heads; Qwen3-32B has 64 layers with 8 KV heads. A dense model with the same attention would have the same cache",
+          "correct": true,
+          "why": "Right. $2 \\times 48 \\times 4 \\times 128 \\times 2$ B = 96 KiB/token vs $2 \\times 64 \\times 8 \\times 128 \\times 2$ B = 256 KiB/token. The ratio comes from attention shape, not sparsity."
+        },
+        {
+          "text": "The numbers are wrong; MoE models need a KV cache for every expert, so their cache is larger",
+          "correct": false,
+          "why": "There is one attention block per layer regardless of experts, so there is one KV cache per layer. Experts do not multiply it."
+        },
+        {
+          "text": "The difference comes from MoE models using fewer tokens of context",
+          "correct": false,
+          "why": "Both numbers are for the same 32k-token sequence. Context length is held fixed in the comparison."
+        }
+      ],
+      "explanation": "KV bytes per token $= 2 \\times L \\times n_{kv} \\times d_h \\times$ bytes. Sparsity changes MLP cost and weight reads, not the cache. When you compare a dense and an MoE design, separate what comes from attention (M09, M18) from what comes from experts.",
+      "ref": "Memory vs compute"
+    },
+    {
+      "id": "M11-q15",
+      "type": "mcq",
+      "difficulty": 1,
+      "prompt": "You want to serve gpt-oss-120b (about 117B total, 5.1B active). How much weight memory do you need compared with a 5.1B dense model in the same number format?",
+      "options": [
+        {
+          "text": "About the same, because only 5.1B parameters are active per token",
+          "correct": false,
+          "why": "Active parameters set compute per token, not storage. Different tokens pick different experts, so all experts must be in memory. This confuses compute with capacity."
+        },
+        {
+          "text": "About 23 times more, because all 117B parameters must be stored even though each token uses 5.1B",
+          "correct": true,
+          "why": "Right. $117/5.1 \\approx 23$. gpt-oss fits one 80 GB GPU only because its expert weights (over 90% of parameters) are stored in MXFP4, about 4.25 bits per parameter."
+        },
+        {
+          "text": "About 2 times more, for the router and shared expert",
+          "correct": false,
+          "why": "The router is tiny and gpt-oss has no shared expert. The big cost is the 128 experts per layer, all of which are stored."
+        },
+        {
+          "text": "Less, because the experts can be loaded from disk on demand at no cost",
+          "correct": false,
+          "why": "Paging experts from disk or CPU is possible but very slow at real batch sizes, because almost all experts are touched every step. It is not free."
+        }
+      ],
+      "explanation": "MoE trades memory for compute: memory follows total parameters, FLOPs follow active parameters. That is why MoE weights are often quantized more aggressively (gpt-oss MXFP4, DeepSeek-V4 FP4 experts) than attention weights.",
+      "ref": "Memory vs compute"
+    },
+    {
+      "id": "M11-q16",
+      "type": "free",
+      "difficulty": 2,
+      "prompt": "Explain why the Switch-style balance loss is written as $E \\sum_i f_i P_i$ (why both $f$ and $P$, and why the factor $E$), and then explain how auxiliary-loss-free balancing reaches balance differently and what problem it avoids.",
+      "reference_answer": "$f_i$ is the fraction of token assignments that went to expert $i$; it measures the actual load but comes from a hard top-k, so it has no gradient. $P_i$ is the mean router probability for expert $i$; it is differentiable. The product $\\sum_i f_i P_i$, with $f$ treated as a constant each step, gives a gradient that lowers the probabilities of experts that are already overloaded (large $f_i$) the most, which moves load toward uniform. Under perfect balance $f_i = P_i = 1/E$ and $\\sum f_i P_i = 1/E$, so multiplying by $E$ makes the loss equal 1 at balance for any number of experts, which keeps the coefficient $\\alpha$ comparable across designs. The problem is that this term is added to the LM loss: a large enough $\\alpha$ to guarantee balance pushes tokens to experts that are worse for them and hurts perplexity. Auxiliary-loss-free balancing adds a per-expert bias $b_i$ to the scores only when choosing the top-k; gates still use the raw scores, and the bias is updated outside the optimizer by $b_i \\leftarrow b_i + u\\,\\mathrm{sign}(\\bar c - c_i)$ after each step. It is a feedback controller on selection: overloaded experts lose marginal tokens, underloaded ones gain them, and no balancing gradient competes with the LM gradient. DeepSeek-V3 uses it with $u = 0.001$ plus a tiny sequence-wise loss ($10^{-4}$) only to stop extreme per-sequence imbalance.",
+      "rubric": [
+        "States that f_i is the actual load fraction and is non-differentiable, while P_i is the differentiable mean router probability",
+        "Explains that the gradient through P weighted by f pushes down overloaded experts",
+        "Explains that the factor E makes the loss equal 1 under uniform routing, independent of the number of experts",
+        "Identifies the trade-off: a large auxiliary coefficient hurts the LM objective",
+        "Describes the bias method correctly: bias used only for selection, gates use raw scores, updated by a sign rule from load counts with no gradient"
+      ],
+      "explanation": "The key idea is separating 'measure load' (f, non-differentiable) from 'something to push on' (P, differentiable), and then noticing that any balancing gradient competes with the LM loss. The bias method moves the balancing out of the loss into a controller on selection.",
+      "ref": "The auxiliary load-balancing loss"
+    },
+    {
+      "id": "M11-q17",
+      "type": "free",
+      "difficulty": 3,
+      "prompt": "You have a fixed budget of about $3 \\times 10^{24}$ training FLOPs, a 6-person team new to large-scale training, about 15T tokens of good data, and you must serve the model to enterprise users on single 8×H100 nodes. Choose between a dense ~32B and an MoE such as 30B-A3B (or another MoE shape), and justify the choice with numbers on compute, data, memory, serving and engineering risk.",
+      "reference_answer": "A dense 32B on 15T tokens costs about $6 \\times 32.8\\text{B} \\times 15\\text{T} \\approx 3 \\times 10^{24}$ FLOPs, which exactly uses the budget and the data. A 30B-A3B MoE on the same 15T tokens needs only about $3 \\times 10^{23}$ FLOPs, ten times less, but to spend the full budget it would need about 150T tokens, which we do not have; repeating 15T tokens 10 times hurts. The MoE's quality at equal total size is lower: Qwen reports MoE bases match dense bases with about 5x the activated parameters, so 30B-A3B is roughly a 15B-dense-class model. To use the compute with our data, an MoE would need roughly 30B active, i.e. a 200-300B total model, whose weights (400-600 GB in BF16) and expert parallelism would strain single-node serving and our team. Memory: dense 32B is about 65 GB in BF16 and serves easily on an 8×H100 node with tensor parallelism and plenty of KV cache space; the 30B-A3B would also fit and decode faster at small batch (about 6.7 GB vs 65 GB of weights read per token) but needs very large batches or wide EP to be efficient at throughput. Engineering: MoE adds routers, balancing, all-to-all, grouped GEMMs and more instability, which is a real risk for a first run. Recommendation: dense 32B for the main run, with a small MoE as a learning project. If the budget or team were much larger, a ~30B-active MoE with 200B+ total would be the better compute-quality trade.",
+      "rubric": [
+        "Computes or estimates training FLOPs for both options using active parameters (about 3e24 for dense 32B on 15T vs about 3e23 for 3B active)",
+        "Notices that spending the full budget on a 3B-active MoE would need roughly 10x more tokens than available, or that a compute-matched MoE would be much larger in total size",
+        "Compares quality at equal total parameters using the reported ~5x active-parameter equivalence or similar reasoning",
+        "Addresses serving: weight memory follows total parameters, decode bandwidth follows active parameters, and MoE throughput needs large batches or EP",
+        "Weighs engineering risk (routing, balancing, all-to-all, instability) for a new team and makes a clear, justified recommendation"
+      ],
+      "explanation": "A good answer separates what is fixed (compute, data, serving memory, team) and shows that at this budget and data size the dense 32B uses everything well, while a compute-matched MoE would be a much larger, harder model.",
+      "ref": "How to decide for your 30-40B model"
+    }
+  ]
+}

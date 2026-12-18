@@ -1,0 +1,462 @@
+{
+  "lesson": "M13",
+  "questions": [
+    {
+      "id": "M13-q01",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "Where the memory goes",
+      "prompt": "In standard BF16 mixed-precision training with Adam, which breakdown gives the ~16 bytes per parameter of model states?",
+      "options": [
+        {
+          "text": "4 (FP32 weights) + 4 (FP32 grads) + 4 (Adam $m$) + 4 (Adam $v$)",
+          "correct": false,
+          "why": "This is pure FP32 training. It also sums to 16, which is why people confuse them, but in mixed precision the weights used in the matmuls and the gradients are BF16, and the FP32 copy lives in the optimizer as master weights."
+        },
+        {
+          "text": "2 (BF16 weights) + 2 (BF16 grads) + 4 (FP32 master weights) + 4 (Adam $m$) + 4 (Adam $v$)",
+          "correct": true,
+          "why": "Right. The optimizer keeps an FP32 master copy and two FP32 moments (12 bytes, the ZeRO paper's $K=12$), and the forward/backward use BF16 weights and produce BF16 gradients (2 + 2)."
+        },
+        {
+          "text": "2 (BF16 weights) + 2 (BF16 grads) + 2 (BF16 $m$) + 2 (BF16 $v$) + 8 (activations)",
+          "correct": false,
+          "why": "Activations are not a per-parameter cost: they scale with tokens (sequence length × batch), not with $N$. And the standard recipe keeps Adam moments in FP32 (DeepSeek-V3's BF16 moments are a deliberate memory optimization, not the baseline)."
+        },
+        {
+          "text": "2 (BF16 weights) + 14 (KV cache)",
+          "correct": false,
+          "why": "The KV cache is an inference structure (M18). During training the full sequence is processed in parallel; there is no KV cache to store."
+        }
+      ],
+      "explanation": "Model states = BF16 weights (2) + BF16 gradients (2) + FP32 master weights, Adam first and second moments (4 + 4 + 4 = 12). Total $2\\Psi + 2\\Psi + 12\\Psi = 16\\Psi$ bytes. Activations come on top and scale with tokens."
+    },
+    {
+      "id": "M13-q02",
+      "type": "numeric",
+      "difficulty": 1,
+      "ref": "Where the memory goes",
+      "prompt": "Qwen3-32B has $N \\approx 32.76 \\times 10^9$ parameters. How many GB (1 GB = $10^9$ bytes) of model states does plain data-parallel training with mixed-precision Adam need on each GPU?",
+      "answer": 524.2,
+      "tolerance": 0.02,
+      "unit": "GB",
+      "common_errors": [
+        {
+          "value": 65.5,
+          "why": "That is only the BF16 weights (2 bytes/param). Training also stores BF16 gradients and the 12 bytes/param of FP32 optimizer state."
+        },
+        {
+          "value": 131.0,
+          "why": "That counts weights and gradients (2 + 2 bytes) but forgets the optimizer: FP32 master weights plus two Adam moments add 12 bytes/param, the biggest part."
+        },
+        {
+          "value": 393.1,
+          "why": "That is only the optimizer part ($K=12$). Add 2 bytes of BF16 weights and 2 bytes of BF16 gradients."
+        },
+        {
+          "value": 488.2,
+          "why": "You converted to GiB ($2^{30}$ bytes). The question asks for GB ($10^9$ bytes); 524 GB = 488 GiB."
+        }
+      ],
+      "explanation": "$16 \\times 32.76 \\times 10^9 = 5.24 \\times 10^{11}$ bytes $\\approx 524$ GB. Plain DDP replicates all of it on every GPU, which is why a 32B model cannot be trained with DDP on 80 GB GPUs."
+    },
+    {
+      "id": "M13-q03",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "ZeRO stages 1-3 and FSDP",
+      "prompt": "Why does ZeRO-1 (sharding only the optimizer states) cost the same gradient-communication volume as plain DDP?",
+      "options": [
+        {
+          "text": "Because ZeRO-1 compresses the optimizer states to BF16 before sending them to the other data-parallel ranks",
+          "correct": false,
+          "why": "ZeRO does not compress anything, and optimizer states are never communicated in ZeRO-1: each GPU updates only its own slice. The misconception is that sharded state must be moved around every step."
+        },
+        {
+          "text": "Because ZeRO-1 only communicates once every few steps",
+          "correct": false,
+          "why": "ZeRO-1 synchronizes every optimizer step exactly like DDP. Infrequent synchronization is a different family of methods (local SGD / DiLoCo) that changes the optimization math."
+        },
+        {
+          "text": "It does not: ZeRO-1 costs 1.5× DDP's communication",
+          "correct": false,
+          "why": "1.5× is ZeRO-3/FSDP, which also all-gathers the parameters a second time for the backward pass. ZeRO-1 and ZeRO-2 match DDP."
+        },
+        {
+          "text": "All-reduce = reduce-scatter + all-gather; ZeRO-1 does the two halves with the sharded optimizer step in between",
+          "correct": true,
+          "why": "Right. Each GPU reduce-scatters the gradients to get the summed slice it owns, updates that slice, then all-gathers the updated weights. Same bytes as one all-reduce."
+        }
+      ],
+      "explanation": "All-reduce = reduce-scatter + all-gather. ZeRO-1/2 split the all-reduce into its two halves and put the (sharded) optimizer step in the middle, so the volume is $2\\Psi$ as in DDP. ZeRO-3 adds one more parameter all-gather (for backward), giving $3\\Psi$ = 1.5×."
+    },
+    {
+      "id": "M13-q04",
+      "type": "numeric",
+      "difficulty": 2,
+      "ref": "ZeRO stages 1-3 and FSDP",
+      "prompt": "Same 32.76B model, sharded with ZeRO-3 / FSDP over $N_d = 64$ GPUs. How many GB of model states does each GPU hold (ignore temporary gathered layers)?",
+      "answer": 8.19,
+      "tolerance": 0.02,
+      "unit": "GB",
+      "common_errors": [
+        {
+          "value": 137.2,
+          "why": "That is ZeRO-1: only the 12 optimizer bytes are sharded, while BF16 weights and gradients (4 bytes) stay replicated. ZeRO-3 shards all 16 bytes."
+        },
+        {
+          "value": 72.7,
+          "why": "That is ZeRO-2: optimizer states and gradients are sharded but the 2-byte BF16 weights are still replicated. ZeRO-3 also shards the parameters."
+        },
+        {
+          "value": 1.02,
+          "why": "You sharded only the BF16 weights. ZeRO-3 shards all 16 bytes/param (weights, grads, master weights and moments)."
+        },
+        {
+          "value": 65.5,
+          "why": "You divided by 8 (GPUs per node) instead of the 64-way data-parallel degree over which the states are sharded."
+        }
+      ],
+      "explanation": "ZeRO-3 shards every model-state byte: $16N/N_d = 524 / 64 \\approx 8.19$ GB per GPU. Activations are not included and are not sharded by ZeRO."
+    },
+    {
+      "id": "M13-q05",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "The cost model",
+      "prompt": "With a ring all-reduce of an $S$-byte buffer over $P$ GPUs, how does the number of bytes each GPU sends change as $P$ grows from 8 to 1,024?",
+      "options": [
+        {
+          "text": "It grows linearly with $P$, because every GPU must receive every other GPU's gradients",
+          "correct": false,
+          "why": "That is the naive 'everyone sends everything to everyone' picture. The ring sends only $S/P$-sized chunks per step, and each GPU's total stays $\\approx 2S$."
+        },
+        {
+          "text": "It stays almost constant at about $2S$ (exactly $2(P-1)S/P$)",
+          "correct": true,
+          "why": "Right. Each GPU sends $(P-1)/P \\cdot S$ in the reduce-scatter and the same in the all-gather. As $P$ grows this tends to $2S$, which is why data parallelism scales."
+        },
+        {
+          "text": "It shrinks like $S/P$, because each GPU handles only $1/P$ of the buffer",
+          "correct": false,
+          "why": "Each step moves only $S/P$ bytes, but there are $2(P-1)$ steps. The total per GPU is $\\approx 2S$, not $S/P$."
+        },
+        {
+          "text": "It grows like $\\log P$, because NCCL uses trees",
+          "correct": false,
+          "why": "Tree algorithms reduce the latency term (number of steps) to $O(\\log P)$; the bandwidth term, bytes per GPU, is still about $2S$."
+        }
+      ],
+      "explanation": "Ring all-reduce = reduce-scatter ($P-1$ steps of $S/P$) + all-gather ($P-1$ steps of $S/P$): $2(P-1)S/P \\approx 2S$ bytes per GPU, time $\\approx 2S/B$. Latency grows with $P$, bandwidth cost does not."
+    },
+    {
+      "id": "M13-q06",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "Megatron column and row splits",
+      "prompt": "A team proposes TP=32 across 4 HGX H100 nodes (8 GPUs each, NVLink inside, 400 Gb/s InfiniBand per GPU between nodes) for a 32B dense model. What is the main problem?",
+      "options": [
+        {
+          "text": "Every layer then waits on activation all-reduces over InfiniBand, which is 10-20× slower than NVLink",
+          "correct": true,
+          "why": "Right. In the lesson's 32B example the TP traffic is ~19 GB per GPU per micro-batch: ~42 ms on NVLink, ~376 ms on IB versus ~250 ms of compute. Keep TP inside the NVLink domain and cross nodes with PP or FSDP."
+        },
+        {
+          "text": "Megatron TP only supports degrees that are powers of 2 up to 8",
+          "correct": false,
+          "why": "Degree limits come from dimensions (heads, KV heads, hidden size divisibility), not a hard-coded cap of 8. The real limit is bandwidth."
+        },
+        {
+          "text": "TP=32 would not reduce parameter or optimizer memory at all, only activation memory, so the 524 GB of model states would still be replicated",
+          "correct": false,
+          "why": "TP divides weights, gradients, optimizer states and (with SP) activations by $t$. Memory is not the problem; communication speed is."
+        },
+        {
+          "text": "TP requires the global batch to be divisible by 32",
+          "correct": false,
+          "why": "TP splits each matmul, not the batch, so it imposes no batch-divisibility constraint. That constraint belongs to DP and PP micro-batching."
+        }
+      ],
+      "explanation": "TP all-reduces activation tensors (size $s\\cdot b\\cdot h$) 4 times per layer, on the critical path. Inside a node NVLink makes this cheap; across nodes InfiniBand is 10-20× slower (and 400 Gb/s is 50 GB/s, not 400 GB/s). Hence the rule TP ≤ GPUs per NVLink domain."
+    },
+    {
+      "id": "M13-q07",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "Megatron column and row splits",
+      "prompt": "In Megatron's MLP $Y = \\phi(XA)B$, why is $A$ split by columns and $B$ by rows (and not the other way round)?",
+      "options": [
+        {
+          "text": "Row-splitting $A$ and column-splitting $B$ would also need just one all-reduce; the order is only a convention from the original Megatron code",
+          "correct": false,
+          "why": "Row-splitting $A$ gives partial sums $X_iA_i$ that must be added before $\\phi$, because $\\phi(a+b) \\neq \\phi(a)+\\phi(b)$. That forces an extra all-reduce before the nonlinearity."
+        },
+        {
+          "text": "Because column-split matmuls are faster on tensor cores",
+          "correct": false,
+          "why": "Both splits are ordinary matmuls of the same total size. The choice is about where communication is needed, not kernel speed."
+        },
+        {
+          "text": "Because $B$ is larger than $A$",
+          "correct": false,
+          "why": "With the usual $f = 4h$ (or SwiGLU) the two matrices have the same number of parameters. Size does not decide the split."
+        },
+        {
+          "text": "So the element-wise $\\phi$ can run on each GPU's slice locally, leaving one all-reduce at the end",
+          "correct": true,
+          "why": "Right. $\\phi(XA) = [\\phi(XA_1),\\dots,\\phi(XA_t)]$ because $\\phi$ acts element-wise; then $Y = \\sum_i \\phi(XA_i)B_i$, one all-reduce forward and one backward."
+        }
+      ],
+      "explanation": "The nonlinearity is element-wise, so keep the hidden dimension $f$ sharded through it: column-split $A$ (no comm), row-split $B$ (partial sums), all-reduce once. Attention uses the same idea with heads as the column split and $W_O$ row-split."
+    },
+    {
+      "id": "M13-q08",
+      "type": "numeric",
+      "difficulty": 2,
+      "ref": "GPipe and the bubble",
+      "prompt": "A 1F1B pipeline has $p = 8$ stages and $m = 32$ micro-batches per step. Using Megatron's definition (bubble time divided by ideal compute time), what is the bubble fraction? Give a decimal.",
+      "answer": 0.21875,
+      "tolerance": 0.02,
+      "common_errors": [
+        {
+          "value": 0.1794871794871795,
+          "why": "$(p-1)/(m+p-1)$ is the bubble's share of the total step time, a different (also valid) definition. The question asks for bubble / ideal time, $(p-1)/m$."
+        },
+        {
+          "value": 0.25,
+          "why": "You used $p/m$. Only $p-1$ stages idle during fill and drain: the first micro-batch keeps one stage busy."
+        },
+        {
+          "value": 0.0546875,
+          "why": "$(p-1)/(vm)$ is for the interleaved schedule with $v$ virtual stages per GPU. Plain 1F1B has the same bubble as GPipe, $(p-1)/m$."
+        }
+      ],
+      "explanation": "1F1B has the same bubble as GPipe, $(p-1)/m = 7/32 \\approx 0.219$; it only reduces activation memory (at most $p$ micro-batches in flight). To shrink the bubble, raise $m$ or interleave ($v=4$ gives $7/128 \\approx 0.055$)."
+    },
+    {
+      "id": "M13-q09",
+      "type": "mcq",
+      "difficulty": 3,
+      "ref": "Sequence parallelism",
+      "prompt": "What is the difference between Megatron's sequence parallelism (SP) and context parallelism (CP)?",
+      "options": [
+        {
+          "text": "They are two names for the same technique: NVIDIA calls it sequence parallelism and Meta calls it context parallelism",
+          "correct": false,
+          "why": "The names are confusingly similar, which is the trap. SP lives inside a TP group and leaves attention computed on the full sequence per head-shard; CP splits attention itself across GPUs."
+        },
+        {
+          "text": "SP shards only norm/dropout/residual activations inside a TP group at no extra comm; CP splits every layer, attention included, and exchanges K/V",
+          "correct": true,
+          "why": "Right. SP turns TP's all-reduce into reduce-scatter + all-gather (same volume). CP is an independent mesh dimension that needs ring or all-gather K/V exchange (or Ulysses all-to-all)."
+        },
+        {
+          "text": "SP is for training and CP is for inference",
+          "correct": false,
+          "why": "Both are training techniques for reducing activation memory. (Context parallelism is also used in long-context inference, but that does not distinguish them.)"
+        },
+        {
+          "text": "CP needs no communication because each GPU only attends within its own chunk",
+          "correct": false,
+          "why": "With causal attention, a query in chunk $i$ must attend to all keys in chunks $\\le i$. Dropping that would change the model; CP must pass or gather K/V."
+        }
+      ],
+      "explanation": "Megatron SP: activations outside the attention/MLP matmuls are sharded by sequence within the TP group; communication volume unchanged. CP: every layer works on a sequence chunk; attention needs K/V from other chunks (ring attention, all-gather as in Llama 3, or Ulysses all-to-all)."
+    },
+    {
+      "id": "M13-q10",
+      "type": "multi",
+      "difficulty": 2,
+      "ref": "ZeRO stages 1-3 and FSDP",
+      "prompt": "Which statements about ZeRO-3 / FSDP are true? Select all that apply.",
+      "options": [
+        {
+          "text": "It all-gathers each layer's parameters before that layer's forward pass and again before its backward pass (unless you skip resharding after forward)",
+          "correct": true,
+          "why": "Correct. Parameters are sharded at rest; each layer is materialized just in time, then freed. Llama 3 skipped the reshard after forward to avoid the second all-gather."
+        },
+        {
+          "text": "Its total communication per step is about 1.5× that of DDP",
+          "correct": true,
+          "why": "Correct: two parameter all-gathers ($\\Psi$ each) plus a gradient reduce-scatter ($\\Psi$) = $3\\Psi$ vs DDP's $2\\Psi$."
+        },
+        {
+          "text": "It removes the need for activation recomputation because activations are sharded too",
+          "correct": false,
+          "why": "ZeRO shards model states only. Each GPU still computes full layers on its own sequences and stores their activations; that is the most common misconception about FSDP."
+        },
+        {
+          "text": "HSDP shards within a group of GPUs and replicates across groups, keeping the frequent all-gathers on faster links",
+          "correct": true,
+          "why": "Correct. Only one gradient all-reduce crosses groups per step."
+        },
+        {
+          "text": "It splits each matmul across GPUs like tensor parallelism",
+          "correct": false,
+          "why": "FSDP gathers the full weight before computing, so each GPU runs the whole matmul on its own data. Splitting the matmul is TP."
+        }
+      ],
+      "explanation": "FSDP = data parallelism with model states sharded and gathered just in time: 1.5× DDP traffic, 16/N_d bytes per param, no effect on activations, and HSDP to keep traffic local. TP is what splits computation inside a matmul."
+    },
+    {
+      "id": "M13-q11",
+      "type": "order",
+      "difficulty": 1,
+      "ref": "The device mesh",
+      "prompt": "Order these parallelism dimensions from innermost (fastest links, most frequent blocking communication) to outermost (slowest links, least frequent communication), as in Llama 3's layout.",
+      "items": [
+        "Tensor parallelism (TP)",
+        "Context parallelism (CP)",
+        "Pipeline parallelism (PP)",
+        "Data parallelism (DP / FSDP)"
+      ],
+      "explanation": "TP all-reduces activations in every layer on the critical path, so it goes on NVLink. CP exchanges K/V once per attention layer. PP sends small point-to-point activations once per micro-batch per stage boundary, so it can cross nodes. DP synchronizes gradients once per step and overlaps with backward, so it spans the whole cluster. Llama 3 used exactly [TP, CP, PP, DP]."
+    },
+    {
+      "id": "M13-q12",
+      "type": "numeric",
+      "difficulty": 2,
+      "ref": "Worked example: sizing a 32B run",
+      "prompt": "Pretrain a dense model with $N = 32.76 \\times 10^9$ on $D = 15 \\times 10^{12}$ tokens using H100s (989 TFLOP/s dense BF16) at 40% MFU. How many **million** GPU-hours does it take? Use $C = 6ND$.",
+      "answer": 2.07,
+      "tolerance": 0.03,
+      "unit": "million GPU-hours",
+      "common_errors": [
+        {
+          "value": 0.828,
+          "why": "You assumed 100% MFU. Real runs reach ~40%: divide by $0.40 \\times$ peak."
+        },
+        {
+          "value": 0.69,
+          "why": "You used $2ND$, the forward-only cost. Training is forward + backward: $6ND$."
+        },
+        {
+          "value": 1.035,
+          "why": "You used NVIDIA's 1,979 TFLOP/s, which is the 'with sparsity' number. Dense BF16 training uses ~989 TFLOP/s."
+        },
+        {
+          "value": 2.76,
+          "why": "You added recomputation FLOPs ($8N$). MFU is defined on the model's $6N$ FLOPs; recomputation shows up as a lower MFU, not as more model FLOPs."
+        }
+      ],
+      "explanation": "$C = 6 \\times 32.76\\times10^9 \\times 15\\times10^{12} = 2.95\\times10^{24}$ FLOPs. Effective per-GPU rate $0.4 \\times 989\\times10^{12} = 3.96\\times10^{14}$ FLOP/s. GPU-seconds $= 7.45\\times10^{9}$, i.e. $\\approx 2.07$M GPU-hours (≈42 days on 2,048 GPUs)."
+    },
+    {
+      "id": "M13-q13",
+      "type": "mcq",
+      "difficulty": 3,
+      "ref": "Activation recomputation",
+      "prompt": "You turn on full activation recomputation. Throughput in tokens/s drops by about 25%. What happens to MFU and HFU?",
+      "options": [
+        {
+          "text": "Both stay the same, because the GPUs are equally busy and both metrics are measured against the same hardware peak",
+          "correct": false,
+          "why": "Busy GPUs are what HFU measures. MFU only credits FLOPs the model needs, so slower tokens/s means lower MFU."
+        },
+        {
+          "text": "MFU drops; HFU stays roughly the same, since it also counts recomputed FLOPs",
+          "correct": true,
+          "why": "Right. MFU uses $6N$ per token regardless of recomputation, so it falls with tokens/s. HFU counts ~$8N$ per token, so the extra forward work is credited."
+        },
+        {
+          "text": "MFU rises because the GPU does more FLOPs",
+          "correct": false,
+          "why": "The extra FLOPs are recomputation, which MFU deliberately excludes so that runs with and without recomputation are comparable."
+        },
+        {
+          "text": "HFU drops and MFU stays the same",
+          "correct": false,
+          "why": "Reversed. MFU is defined from tokens/s × $6N$; it must fall when tokens/s falls at fixed hardware."
+        }
+      ],
+      "explanation": "MFU = tokens/s × (model FLOPs per token) / peak. Recomputation adds hardware work but no model work, so it lowers MFU while keeping HFU high. Compare runs by MFU."
+    },
+    {
+      "id": "M13-q14",
+      "type": "numeric",
+      "difficulty": 3,
+      "ref": "Fault tolerance and checkpointing",
+      "prompt": "Your 2,048-GPU job has an MTBF of 25 hours. Each checkpoint blocks training for $\\delta = 120$ s. Using Young's approximation $\\tau \\approx \\sqrt{2\\delta M}$, what checkpoint interval should you use, in **minutes**?",
+      "answer": 77.5,
+      "tolerance": 0.03,
+      "unit": "minutes",
+      "common_errors": [
+        {
+          "value": 54.8,
+          "why": "You dropped the factor 2 inside the square root. Young's formula is $\\sqrt{2\\delta M}$."
+        },
+        {
+          "value": 1.29,
+          "why": "You computed the right interval but converted to hours, not minutes."
+        },
+        {
+          "value": 360000.0,
+          "why": "You forgot the square root: $2\\delta M$ has units of seconds squared."
+        }
+      ],
+      "explanation": "$M = 25 \\times 3600 = 90{,}000$ s. $\\tau = \\sqrt{2 \\times 120 \\times 90{,}000} = \\sqrt{2.16\\times10^7} \\approx 4{,}648$ s $\\approx 77.5$ min. Checkpointing more often wastes time writing; less often wastes more recomputed work after each failure. Async checkpointing shrinks $\\delta$ and so the optimal interval."
+    },
+    {
+      "id": "M13-q15",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "Expert parallelism",
+      "prompt": "DeepSeek-V3 trained a 671B-total MoE on 2,048 H800s with PP=16, EP=64 and ZeRO-1, and no tensor parallelism. Which explanation best fits their design?",
+      "options": [
+        {
+          "text": "Tensor parallelism cannot be combined with mixture-of-experts layers because the router needs the full hidden state on every GPU",
+          "correct": false,
+          "why": "TP can be applied to attention and experts in MoE models (Megatron supports it). DeepSeek chose not to because of bandwidth and overhead, not impossibility."
+        },
+        {
+          "text": "With FP8 training, TP is mathematically incorrect",
+          "correct": false,
+          "why": "FP8 changes number formats, not the algebra of splitting matmuls. TP works with FP8 (TorchTitan combines them)."
+        },
+        {
+          "text": "EP=64 already gives 64-way tensor parallelism for free",
+          "correct": false,
+          "why": "EP places whole experts on different GPUs; each expert's matmul runs on one GPU. It is a different axis from TP and needs all-to-all, not all-reduce."
+        },
+        {
+          "text": "Weak H800 NVLink (160 GB/s) made per-layer TP all-reduces costly; EP plus node-limited routing and DualPipe handle the experts",
+          "correct": true,
+          "why": "Right. Their memory savings (recomputing RMSNorm and MLA up-projections, EMA on CPU) let them avoid 'costly Tensor Parallelism'."
+        }
+      ],
+      "explanation": "DeepSeek-V3's export H800s have weak NVLink (160 GB/s). They avoid TP entirely, put experts on 64 GPUs across 8 nodes, cap each token at 4 nodes, write all-to-all kernels that use only 20 of 132 SMs, and overlap communication with DualPipe."
+    },
+    {
+      "id": "M13-q16",
+      "type": "free",
+      "difficulty": 3,
+      "ref": "Worked example: sizing a 32B run",
+      "prompt": "You must run the 32K-token long-context stage of a Qwen3-32B-shaped dense model (64 layers, $d=5120$, 64 query / 8 KV heads) on 1,024 H100 80 GB GPUs (128 nodes of 8). Propose a parallel layout (degrees of TP, CP, PP, DP/FSDP, recomputation) and justify it with rough memory and communication numbers.",
+      "reference_answer": "At 32K tokens the activations dominate: about 45·s·b·h bytes per layer ≈ 0.95 GB × 8 ≈ 7.6 GB per layer, ~485 GB per sequence for 64 layers without recomputation. Model states are 524 GB total. Layout: TP=8 inside each node with sequence parallelism (TP=8 matches the 8 KV heads and divides weights, grads and activations by 8, so activations drop to ~61 GB per sequence and weights+grads to ~16 GB per GPU). That still does not fit with other buffers, so add selective or full recomputation (full: ~2.7 GB of layer inputs per sequence ÷ 8 plus one layer's working set) and/or CP=2-4 with zig-zag load balancing and all-gather K/V (K/V is 1/8 of Q with GQA, so the all-gather is cheap relative to O(s²) attention compute). Keep PP=1 if memory allows, to avoid bubbles; otherwise PP=2-4 with interleaving across nodes. The rest is DP with ZeRO-1 or FSDP across nodes, e.g. TP=8 × CP=2 × DP=64. Keep the global batch in tokens about the same as before (fewer sequences, each 8× longer), check that the per-DP-rank batch still hides gradient communication, and expect lower MFU because attention FLOPs now rival the 6N term (Llama 3 went 43%→38%).",
+      "rubric": [
+        "Identifies activations (not model states) as the binding constraint at 32K, with a roughly right magnitude (hundreds of GB per sequence without TP/recompute)",
+        "Keeps TP ≤ 8 inside the NVLink node and uses sequence parallelism with it",
+        "Uses CP and/or activation recomputation for the long sequence, and mentions causal load balancing or K/V exchange cost",
+        "Uses DP/ZeRO/FSDP across nodes (and PP only if needed, mentioning the bubble)",
+        "Mentions keeping the global batch in tokens and/or expected MFU drop from attention FLOPs"
+      ],
+      "explanation": "The key reasoning: map communication-heavy axes to fast links (TP, CP inside nodes), shard what dominates memory (activations at long context), and use DP outside. Numbers from the lesson: ~61 GB activations per 4K sequence, ×8 at 32K; TP+SP divides by 8; full recompute keeps only layer inputs."
+    },
+    {
+      "id": "M13-q17",
+      "type": "free",
+      "difficulty": 2,
+      "ref": "Activation memory",
+      "prompt": "Explain why, for long sequences, activation memory rather than model-state memory decides your parallelism, and compare three ways to reduce activation memory with their costs.",
+      "reference_answer": "Model states are 16 bytes/param and independent of sequence length; activations scale with tokens: roughly 34-45·s·b·h bytes per layer (plus 5·a·s²·b without FlashAttention). For a 32B model at 4K tokens that is ~61 GB per sequence, ~8× more at 32K, so it quickly exceeds the per-GPU memory left after sharding model states (FSDP reduces those to a few GB). Remedies: (1) activation recomputation: store only layer inputs and recompute the forward in backward; full recomputation costs ~33% more FLOPs (lower MFU), selective recomputation costs less but saves less. (2) Tensor parallelism with sequence parallelism: divides all activations by t at no extra communication beyond TP's all-reduces, but TP adds blocking per-layer communication and must stay within the NVLink domain. (3) Context parallelism: splits the sequence across GPUs including attention; costs K/V exchange each attention layer (ring or all-gather) and needs load balancing for causal masks. Pipeline parallelism also divides activations by layers per GPU but 1F1B holds up to p micro-batches and adds a bubble. ZeRO/FSDP does not help with activations.",
+      "rubric": [
+        "States that model states scale with N while activations scale with s·b·h (and s² without FlashAttention)",
+        "Gives a magnitude or the formula (e.g. sbh(34+5as/h)) showing activations can exceed model states",
+        "Explains recomputation and its ~33% (one extra forward) compute cost",
+        "Explains TP+SP dividing activations by t and its intra-node communication cost",
+        "Explains CP (or PP) and its communication cost; notes ZeRO/FSDP does not shard activations"
+      ],
+      "explanation": "Activation memory grows with sequence length and batch; sharding model states does nothing for it. Recompute (FLOPs), TP+SP (NVLink comm), CP (K/V exchange) and PP (bubble) are the four levers."
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "lesson": "T01",
+  "questions": [
+    {"id": "T01-q01", "type": "mcq", "difficulty": 1, "prompt": "What do we divide $QK^\\top$ by?",
+     "options": [
+       {"text": "$\\sqrt{d_k}$", "correct": true, "why": "It keeps the variance of the scores near 1."},
+       {"text": "$d_k$", "correct": false, "why": "Dividing by $d_k$ over-shrinks: the standard deviation grows like $\\sqrt{d_k}$, not $d_k$."},
+       {"text": "$n$, the sequence length", "correct": false, "why": "Length does not change the variance of a single dot product."},
+       {"text": "Nothing", "correct": false, "why": "Without scaling, large scores saturate softmax."}
+     ],
+     "explanation": "The variance of $q \\cdot k$ is $d_k$, so dividing by $\\sqrt{d_k}$ gives unit variance.",
+     "ref": "Why scale by $\\sqrt{d_k}$"},
+    {"id": "T01-q02", "type": "numeric", "difficulty": 2, "prompt": "With $d_k = 64$, what is the scale factor $1/\\sqrt{d_k}$?",
+     "answer": 0.125, "tolerance": 0.02, "unit": "",
+     "common_errors": [{"value": 0.015625, "why": "You divided by $d_k$ instead of $\\sqrt{d_k}$."}],
+     "explanation": "$\\sqrt{64} = 8$, so the factor is $1/8 = 0.125$.", "ref": "Scaled dot-product attention"},
+    {"id": "T01-q03", "type": "free", "difficulty": 2, "prompt": "Explain why attention scores are scaled by $\\sqrt{d_k}$.",
+     "reference_answer": "For random q and k with unit-variance entries, $q \\cdot k$ has variance $d_k$. Dividing by $\\sqrt{d_k}$ brings the variance back to 1, so softmax does not saturate and gradients stay useful.",
+     "rubric": ["States that the dot product variance grows with d_k", "Says dividing by sqrt(d_k) restores unit variance", "Connects large scores to softmax saturation and vanishing gradients"],
+     "explanation": "Scaling keeps softmax in its sensitive range.", "ref": "Why scale by $\\sqrt{d_k}$"}
+  ]
+}

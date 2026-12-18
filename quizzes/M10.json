@@ -1,0 +1,443 @@
+{
+  "lesson": "M10",
+  "questions": [
+    {
+      "id": "M10-q01",
+      "type": "mcq",
+      "difficulty": 1,
+      "prompt": "How does RMSNorm differ from LayerNorm?",
+      "options": [
+        {
+          "text": "It divides by the root-mean-square and applies a gain; no mean subtraction, no bias.",
+          "correct": true,
+          "why": "Correct. The idea is that controlling activation scale is what matters for stability; re-centering adds little, and dropping it saves a reduction and the bias parameter."
+        },
+        {
+          "text": "It normalizes each feature across the batch dimension instead of across the feature dimension of each token.",
+          "correct": false,
+          "why": "That describes BatchNorm. Both LayerNorm and RMSNorm normalize each token's vector over its $d$ features, independently of other examples."
+        },
+        {
+          "text": "It subtracts the per-token mean but does not divide by any measure of scale.",
+          "correct": false,
+          "why": "That is the opposite: RMSNorm keeps the scaling and drops the mean subtraction."
+        },
+        {
+          "text": "It has no learned parameters at all, which is why it is cheaper than LayerNorm.",
+          "correct": false,
+          "why": "RMSNorm has a learned gain $g \\in \\mathbb{R}^d$. It is LayerNorm's bias it drops. (OLMo's older non-parametric LayerNorm had no parameters, which may cause this confusion.)"
+        }
+      ],
+      "explanation": "$\\operatorname{RMSNorm}(x) = x / \\sqrt{\\tfrac1d \\sum_i x_i^2 + \\epsilon} \\odot g$. Every model in this lesson uses it, usually with the statistic computed in fp32.",
+      "ref": "Pre-norm and RMSNorm"
+    },
+    {
+      "id": "M10-q02",
+      "type": "numeric",
+      "difficulty": 1,
+      "prompt": "A model has $d = 6144$. What SwiGLU hidden size $d_{ff}$ has the **same parameter count** as a classic two-matrix MLP with hidden size $4d$?",
+      "answer": 16384,
+      "tolerance": 0.01,
+      "common_errors": [
+        {
+          "value": 24576,
+          "why": "That is $4d$. SwiGLU has three matrices ($W_{gate}, W_{up}, W_{down}$), so at $4d$ it has $12d^2$ parameters, 1.5x the classic MLP's $8d^2$."
+        },
+        {
+          "value": 12288,
+          "why": "That is $2d$, which gives $6d^2$, too few. Solve $3 d\\, d_{ff} = 8 d^2$."
+        },
+        {
+          "value": 21504,
+          "why": "That is $3.5d$, Llama 3's ratio, which is wider than parameter-matched."
+        }
+      ],
+      "explanation": "Classic MLP: $2 \\cdot d \\cdot 4d = 8d^2$. SwiGLU: $3 d\\, d_{ff}$. Setting equal: $d_{ff} = \\tfrac{8}{3} d = \\tfrac{8}{3} \\cdot 6144 = 16{,}384$. Real models usually go wider (3.5x to 5.4x).",
+      "ref": "SwiGLU feed-forward"
+    },
+    {
+      "id": "M10-q03",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "Qwen3-32B has $d = 5120$ but 64 query heads of size 128, so $n_h d_h = 8192$. OLMo 2 32B has 40 heads of size 128, so $n_h d_h = 5120$. Both have 64 layers. What follows?",
+      "options": [
+        {
+          "text": "Qwen3-32B must have a larger KV cache, because it has more query heads.",
+          "correct": false,
+          "why": "The KV cache depends on KV heads, and both have 8 KV heads of size 128. More query heads cost FLOPs and $W_Q, W_O$ parameters, not cache."
+        },
+        {
+          "text": "Qwen3-32B has about 60% more parameters than OLMo 2 32B, because its attention is 60% wider.",
+          "correct": false,
+          "why": "Attention is a small part of each block. Qwen offsets it with a narrower MLP (25,600 vs 27,648), so the totals match."
+        },
+        {
+          "text": "Qwen3 moves parameters from the MLP into attention; per-block totals are equal (487.6M).",
+          "correct": true,
+          "why": "Correct. Qwen: 94.4M attention + 393.2M MLP. OLMo: 62.9M + 424.7M. Same budget, different split."
+        },
+        {
+          "text": "Qwen3-32B's config is invalid, because an 8192-dimensional attention output cannot be added to a 5120-dimensional residual stream.",
+          "correct": false,
+          "why": "$W_O$ maps the 8192-dim concatenated heads back to 5120, so the shapes work. Attention width is a free hyperparameter."
+        }
+      ],
+      "explanation": "$n_h d_h$ (attention width) and $d$ (residual width) are independent choices. Use the full parameter formula, not $12Ld^2$, to compare such configs.",
+      "ref": "Head dimension and number of heads"
+    },
+    {
+      "id": "M10-q04",
+      "type": "numeric",
+      "difficulty": 3,
+      "prompt": "Count the total parameters (in billions) of this config: $L = 48$, $d = 6144$, 48 query heads and 8 KV heads with $d_h = 128$, SwiGLU with $d_{ff} = 24576$, vocabulary $V = 152{,}064$, **untied** embeddings, QK-norm, two RMSNorms per block, one final norm, no biases.",
+      "answer": 27.84,
+      "tolerance": 0.01,
+      "unit": "B",
+      "common_errors": [
+        {
+          "value": 26.91,
+          "why": "You tied the embeddings. Untied means a separate LM head of $V d = 0.93$B parameters."
+        },
+        {
+          "value": 30.86,
+          "why": "You gave K and V 48 heads (MHA). With GQA there are only 8 KV heads, so $W_K, W_V$ are $6144 \\times 1024$ each."
+        },
+        {
+          "value": 20.59,
+          "why": "You counted a two-matrix MLP. SwiGLU has three matrices: $3 d\\, d_{ff}$."
+        },
+        {
+          "value": 21.74,
+          "why": "That is the GPT shortcut $12Ld^2$, which assumes MHA and a $4d$ two-matrix MLP and ignores embeddings."
+        },
+        {
+          "value": 25.97,
+          "why": "That is the non-embedding count. Add $2 V d = 1.87$B for the untied embedding and LM head."
+        }
+      ],
+      "explanation": "Attention: $W_Q$ $6144 \\cdot 6144 = 37.7$M, $W_K + W_V$ $2 \\cdot 6144 \\cdot 1024 = 12.6$M, $W_O$ 37.7M, total 88.1M. MLP: $3 \\cdot 6144 \\cdot 24576 = 453.0$M. Norms: $2 \\cdot 6144 + 2 \\cdot 128$. Per block about 541.1M; $\\times 48 = 25.97$B. Embeddings: $2 \\cdot 152064 \\cdot 6144 = 1.87$B. Total $\\approx 27.84$B.",
+      "ref": "Counting parameters"
+    },
+    {
+      "id": "M10-q05",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "What does the z-loss term $\\lambda_z \\log^2 Z$ (with $Z = \\sum_j e^{z_j}$ over output logits) do?",
+      "options": [
+        {
+          "text": "It pushes $\\log Z$ toward 0, pinning the logits' free additive constant so they cannot drift.",
+          "correct": true,
+          "why": "Correct. Softmax is invariant to adding a constant to all logits, so nothing else stops that drift. z-loss gives it a gentle restoring force."
+        },
+        {
+          "text": "It acts like label smoothing: it makes the predicted distribution less confident by penalizing large probabilities.",
+          "correct": false,
+          "why": "Label smoothing changes the target distribution. z-loss acts on the normalizer $Z$, which a constant shift of the logits can change without changing the probabilities at all."
+        },
+        {
+          "text": "It penalizes large attention logits inside every layer, which is how it prevents attention-logit growth.",
+          "correct": false,
+          "why": "That is the job of QK-norm or soft-capping on attention. z-loss acts only on the final output softmax."
+        },
+        {
+          "text": "It replaces cross-entropy, so the model is trained to make $Z = 1$ instead of predicting the next token.",
+          "correct": false,
+          "why": "It is added to cross-entropy with a small weight (around $10^{-4}$); next-token prediction is still the main objective."
+        }
+      ],
+      "explanation": "PaLM introduced it with $\\lambda_z = 10^{-4}$; OLMo 2 uses it; Wortsman et al. show it fixes output-logit divergence at high learning rates. Gradient: $2\\lambda_z \\log Z \\cdot p_i$ for each logit.",
+      "ref": "Output-logit divergence and z-loss"
+    },
+    {
+      "id": "M10-q06",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "Why does QK-norm prevent attention-logit growth?",
+      "options": [
+        {
+          "text": "It clips every attention logit above a fixed threshold to the threshold value before the softmax is applied.",
+          "correct": false,
+          "why": "That describes hard clipping (or soft-capping). QK-norm normalizes the vectors before the dot product; no explicit threshold."
+        },
+        {
+          "text": "It divides the attention logits by $d_h$ instead of $\\sqrt{d_h}$, which keeps them small at every head dimension.",
+          "correct": false,
+          "why": "The $1/\\sqrt{d_h}$ scale is unchanged. A different constant would not stop logits growing with weight norms."
+        },
+        {
+          "text": "It removes RoPE from the queries and keys so that position information cannot inflate the logits at long range.",
+          "correct": false,
+          "why": "RoPE is a rotation and preserves norms; QK-norm is applied before RoPE, which is kept."
+        },
+        {
+          "text": "Normalized $q$ and $k$ bound the logit by learned gains, not by growing weight norms.",
+          "correct": true,
+          "why": "Correct. Logit growth came from weight norms growing during training; normalization cuts that path."
+        }
+      ],
+      "explanation": "Dehghani et al. (ViT-22B) saw logits grow until softmax became one-hot and training diverged. Normalizing $q$ and $k$ per head bounds the logit; Wortsman et al. showed it makes the loss far less sensitive to the learning rate.",
+      "ref": "Attention-logit growth and QK-norm"
+    },
+    {
+      "id": "M10-q07",
+      "type": "mcq",
+      "difficulty": 3,
+      "prompt": "Kimi K2 uses MLA and controlled attention logits with QK-Clip instead of QK-norm. What makes standard QK-norm a poor fit for MLA?",
+      "options": [
+        {
+          "text": "QK-norm is mathematically incompatible with the Muon optimizer that Kimi K2 used for pretraining.",
+          "correct": false,
+          "why": "The constraint is architectural (absorbed keys), not the optimizer. QK-Clip happens to be implemented inside MuonClip."
+        },
+        {
+          "text": "QK-norm only works with GQA, because it needs a small fixed number of KV heads such as 8.",
+          "correct": false,
+          "why": "QK-norm works with any head count, including MHA. The issue is that MLA's per-head keys do not exist at inference."
+        },
+        {
+          "text": "At inference MLA's per-head keys are absorbed into the query and never materialized.",
+          "correct": true,
+          "why": "Correct. Absorption is what makes MLA cheap; a normalization between $W^{UK}$ and the dot product would break it. QK-Clip rescales $W_Q, W_K$ in the optimizer instead, leaving the forward pass unchanged."
+        },
+        {
+          "text": "MLA keys are already unit norm because they are reconstructed from a latent that passes through RMSNorm.",
+          "correct": false,
+          "why": "The latent is RMS-normalized but the reconstructed keys are not unit norm, and logits can still grow; K2's QK-Clip was active early in training."
+        }
+      ],
+      "explanation": "QK-Clip: after each step, heads whose max logit exceeded $\\tau = 100$ get their $W_Q$ and $W_K$ scaled down so the logit returns to $\\tau$. K2 reports zero loss spikes over 15.5T tokens.",
+      "ref": "Attention-logit growth and QK-norm"
+    },
+    {
+      "id": "M10-q08",
+      "type": "numeric",
+      "difficulty": 1,
+      "prompt": "Gemma 2 soft-caps final logits with $c = 30$: $z \\leftarrow c \\tanh(z / c)$. What does a raw logit of $z = 60$ become? Give 2 decimals.",
+      "answer": 28.92,
+      "tolerance": 0.01,
+      "common_errors": [
+        {
+          "value": 30.0,
+          "why": "That is a hard clip. Soft-capping approaches 30 only asymptotically: $30 \\tanh(2) \\approx 28.92$."
+        },
+        {
+          "value": 60.0,
+          "why": "You left the logit unchanged. The cap is applied to every logit; it is close to identity only when $|z| \\ll c$."
+        },
+        {
+          "value": 27.73,
+          "why": "You computed $60 \\tanh(0.5)$, swapping the roles of $z$ and $c$."
+        }
+      ],
+      "explanation": "$30 \\tanh(60/30) = 30 \\tanh(2) = 30 \\cdot 0.964 = 28.92$. Small logits pass nearly unchanged (e.g. $z = 3 \\to 2.99$), large ones are squashed toward $\\pm 30$.",
+      "ref": "Logit soft-capping"
+    },
+    {
+      "id": "M10-q09",
+      "type": "multi",
+      "difficulty": 2,
+      "prompt": "Which choices are shared by **all** seven families in this lesson (Llama 3, Qwen3, DeepSeek-V3, Gemma 3, gpt-oss, Kimi K2, OLMo 2/3)? Select all that apply.",
+      "options": [
+        {
+          "text": "QK-norm",
+          "correct": false,
+          "why": "No. Llama 3 and DeepSeek-V3 do not use it, and Kimi K2 uses QK-Clip instead."
+        },
+        {
+          "text": "Untied input and output embeddings",
+          "correct": false,
+          "why": "No. Gemma ties its embeddings; the others untie at these sizes."
+        },
+        {
+          "text": "No biases anywhere in attention",
+          "correct": false,
+          "why": "No. gpt-oss has attention biases (`attention_bias: true`)."
+        },
+        {
+          "text": "Sandwich (pre + post) norm",
+          "correct": false,
+          "why": "No. Only Gemma uses sandwich norm; OLMo 2/3 use output norm; the rest pre-norm."
+        },
+        {
+          "text": "RMSNorm",
+          "correct": true,
+          "why": "Yes. Every model uses RMSNorm; they differ only in where it is placed."
+        },
+        {
+          "text": "A gated MLP (SwiGLU or GeGLU)",
+          "correct": true,
+          "why": "Yes. Gemma uses GeGLU, the rest SwiGLU (gpt-oss a clamped variant), all gated with three matrices."
+        }
+      ],
+      "explanation": "Settled: decoder-only, RMSNorm, gated MLP, RoPE in (most) layers, GQA/MLA instead of MHA. Still varying: norm placement, QK-norm, biases in gpt-oss, tying, vocabulary size, RoPE base, local/global ratio.",
+      "ref": "What the table tells you"
+    },
+    {
+      "id": "M10-q10",
+      "type": "mcq",
+      "difficulty": 1,
+      "prompt": "Qwen3 ties embeddings at 0.6B-4B but not at 8B and above. What is the main reason the trade-off flips with size?",
+      "options": [
+        {
+          "text": "Tied embeddings are mathematically incompatible with grouped-query attention, which all large Qwen3 models use.",
+          "correct": false,
+          "why": "Tying concerns the embedding and LM head, not attention. Gemma ties and uses GQA."
+        },
+        {
+          "text": "Large models cannot share weights between layers because of tensor parallelism.",
+          "correct": false,
+          "why": "Frameworks handle tied embeddings under tensor parallelism; Gemma 2 ties at 27B."
+        },
+        {
+          "text": "Untied embeddings make each training step faster, which matters more at large scale than at small scale.",
+          "correct": false,
+          "why": "The LM head matmul costs the same either way; tying only changes the parameter count and what gradients the matrix receives."
+        },
+        {
+          "text": "At small size $Vd$ is a big share of parameters; at 32B it is only a few percent.",
+          "correct": true,
+          "why": "Correct. For $V = 151{,}936$ and $d = 5120$, untying costs 0.78B parameters, 2.4% of a 32B model."
+        }
+      ],
+      "explanation": "Tie when $Vd$ is a big fraction (small models, big vocabularies); untie when it is small. Google is the notable exception, tying even at 27B-31B.",
+      "ref": "Tied vs untied embeddings"
+    },
+    {
+      "id": "M10-q11",
+      "type": "mcq",
+      "difficulty": 1,
+      "prompt": "At a fixed ~32B parameter budget, you consider 64 layers with $d = 5120$ or 48 layers with $d \\approx 5900$. What should drive the choice?",
+      "options": [
+        {
+          "text": "Always the wider model, because wide matmuls run at higher GPU utilization and width is therefore free.",
+          "correct": false,
+          "why": "Width is efficient for matmuls but not free: more memory per layer and diminishing returns. Very wide, shallow models lose some quality."
+        },
+        {
+          "text": "Whichever gives a power-of-two number of layers, because GPUs require it.",
+          "correct": false,
+          "why": "Layer counts like 61, 62 and 126 are common. What matters is divisibility by your pipeline stages and dimensions being multiples of 128."
+        },
+        {
+          "text": "Mostly systems constraints; loss is nearly flat over a wide range of aspect ratios.",
+          "correct": true,
+          "why": "Correct. Kaplan et al. found width and depth 'have minimal effects within a wide range' at fixed parameters; real models at this size use 60-64 layers with $d \\approx 5$k."
+        },
+        {
+          "text": "Always the deeper model, because depth is what gives a transformer its multi-step reasoning ability.",
+          "correct": false,
+          "why": "There is no evidence of a large depth advantage at fixed parameters in this range; deeper also means more sequential latency per token."
+        }
+      ],
+      "explanation": "Choose $L$ to divide evenly into pipeline stages, keep $d$, $d_{ff}$, $n_h d_h$ multiples of 128 and of the tensor-parallel degree, and stay near the proven $d/L \\approx 80$-$100$ band.",
+      "ref": "Depth vs width"
+    },
+    {
+      "id": "M10-q12",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "Why have vocabularies grown from 32K (Llama 2) to 128K-262K (Llama 3, Qwen3, gpt-oss, Gemma 3)?",
+      "options": [
+        {
+          "text": "Tokenizers with more entries never need retraining when the data mix changes.",
+          "correct": false,
+          "why": "A tokenizer is fit to its training data; changing the mix (e.g. adding languages) may still call for a new tokenizer, which is why it should be decided early."
+        },
+        {
+          "text": "Fewer tokens per byte, broader language coverage, and the optimal vocabulary grows with model size.",
+          "correct": true,
+          "why": "Correct. Tao et al. (2024) predicted Llama2-70B's optimal vocabulary at 216K or more; fewer tokens per byte also makes training and inference cheaper and context effectively longer."
+        },
+        {
+          "text": "Larger vocabularies are required for RoPE to work at long context, because positions are indexed by token IDs.",
+          "correct": false,
+          "why": "RoPE acts on positions, not token IDs. Vocabulary size is unrelated to RoPE."
+        },
+        {
+          "text": "Embedding parameters are free because the embedding is a lookup that performs no floating-point operations.",
+          "correct": false,
+          "why": "The input embedding is a lookup, but the LM head is a $d \\times V$ matmul for every token, and both matrices cost memory. Bigger vocabularies are a trade-off, not free."
+        }
+      ],
+      "explanation": "Costs: $Vd$ parameters per matrix and softmax compute. Benefits: compression, multilingual coverage, better use of compute at large scale. Pad $V$ to a multiple of 128 (Qwen3: 151,669 tokens, 151,936 rows).",
+      "ref": "Vocabulary size"
+    },
+    {
+      "id": "M10-q13",
+      "type": "order",
+      "difficulty": 2,
+      "prompt": "Order the operations of one attention sub-layer in a Qwen3-style pre-norm block, from the residual-stream input $x$ to the updated residual stream.",
+      "items": [
+        "Apply RMSNorm to $x$",
+        "Project to queries, keys and values with $W_Q, W_K, W_V$ (no biases)",
+        "Apply per-head RMSNorm (QK-norm) to queries and keys",
+        "Apply RoPE to queries and keys",
+        "Compute causal softmax attention with GQA and multiply by $V$",
+        "Apply the output projection $W_O$ and add the result to $x$"
+      ],
+      "explanation": "Pre-norm normalizes only the branch input. QK-norm comes after the projections and before RoPE (RoPE is a rotation, so normalizing first is natural). Attention then runs over the 8 shared K/V heads, and $W_O$ maps the concatenated heads back to $d$ before the residual add.",
+      "ref": "QK-norm"
+    },
+    {
+      "id": "M10-q14",
+      "type": "mcq",
+      "difficulty": 3,
+      "prompt": "Gemma 3 replaced Gemma 2's **attention** soft-capping with QK-norm, but the 2026 Gemma 4 31B config still has `final_logit_softcapping: 30.0`. What best explains keeping one and dropping the other?",
+      "options": [
+        {
+          "text": "Soft-capping on the final logits is required for tied input and output embeddings to train stably.",
+          "correct": false,
+          "why": "Tying and soft-capping are unrelated; many untied models use z-loss or nothing on final logits."
+        },
+        {
+          "text": "QK-norm could also be applied to the final logits, but it was measured to be too slow at a 262k vocabulary.",
+          "correct": false,
+          "why": "QK-norm normalizes query and key vectors; there are no queries or keys in the output layer."
+        },
+        {
+          "text": "Attention soft-capping was found to cause loss divergence in Gemma 2, so it had to be removed.",
+          "correct": false,
+          "why": "Gemma 2 trained stably with it; the reports present the replacement as a simplification, not a fix for divergence."
+        },
+        {
+          "text": "Attention capping must live inside the fused attention kernel; final-logit capping is one cheap op.",
+          "correct": true,
+          "why": "Correct. The cost of a stability trick depends on where it sits: inside FlashAttention-style kernels it is a burden; on the final logits it is trivial."
+        }
+      ],
+      "explanation": "Both tricks bound logits. Prefer the one that fits standard kernels: QK-norm for attention, z-loss or a cheap tanh cap for final logits.",
+      "ref": "Logit soft-capping"
+    },
+    {
+      "id": "M10-q15",
+      "type": "free",
+      "difficulty": 2,
+      "prompt": "Compare pre-norm, sandwich norm and OLMo 2's output norm: write each block update, say what weakness of pre-norm the latter two address, and name one model that uses each.",
+      "reference_answer": "Pre-norm: $x' = x + F(\\operatorname{Norm}(x))$ (Llama 3, Qwen3, DeepSeek-V3, gpt-oss). It keeps the residual path clean, so it trains stably at depth, but the branch output $F(\\cdot)$ is added unnormalized, so a block whose output grows can make the residual stream (and gradients) grow with depth and contribute to spikes. Sandwich norm: $x' = x + \\operatorname{Norm}_{post}(F(\\operatorname{Norm}_{pre}(x)))$ (Gemma 2 and 3; from CogView) normalizes both input and output of each sub-layer, bounding what each block adds. Output (reordered) norm: $x' = x + \\operatorname{Norm}(F(x))$ (OLMo 2 and OLMo 3) drops the input norm and normalizes only the output; OLMo 2 reports that together with QK-norm it reduced gradient-norm growth and spikes. All three keep normalization off the residual highway itself, unlike the original post-norm $\\operatorname{Norm}(x + F(x))$.",
+      "rubric": [
+        "Writes correct update formulas for pre-norm, sandwich norm and output norm.",
+        "Identifies the weakness: unnormalized branch outputs can grow and inflate the residual stream/gradients.",
+        "Names a correct model for each (e.g. Llama 3/Qwen3 pre-norm, Gemma 2/3 sandwich, OLMo 2/3 output norm).",
+        "Notes that all keep the residual path itself clean (unlike post-norm)."
+      ],
+      "explanation": "Pre-norm $x + F(\\operatorname{Norm}(x))$ (Llama 3, Qwen3) keeps the residual clean but adds unnormalized branch outputs, which can grow with depth. Sandwich norm $x + \\operatorname{Norm}(F(\\operatorname{Norm}(x)))$ (Gemma 2/3) and output norm $x + \\operatorname{Norm}(F(x))$ (OLMo 2/3) bound what each block adds; OLMo 2 reports output norm plus QK-norm reduced gradient-norm spikes. None put a norm on the residual sum itself, unlike the 2017 post-norm.",
+      "ref": "Sandwich norm and OLMo 2's output norm"
+    },
+    {
+      "id": "M10-q16",
+      "type": "free",
+      "difficulty": 3,
+      "prompt": "You have 256 H100s (8 per node) and want a dense ~32B model for multilingual chat and code, served at up to 64k context. Propose a full architecture config (layers, width, heads, KV heads, head dim, MLP, vocabulary, tying, norms, stability tricks, RoPE, attention pattern) and justify each choice in one line. Then say how you would de-risk it before the full run.",
+      "reference_answer": "Config: 64 layers (divides into 8 pipeline stages of 8, if needed), $d = 5120$ ($d/L = 80$, multiple of 128), 40 query heads (or 64 for more attention capacity) with $d_h = 128$ (kernel sweet spot, enough RoPE frequencies), 8 KV heads (GQA; one KV head per GPU at TP=8; 256 KiB/token KV cache), SwiGLU with $d_{ff} = 27648$ (5.4x, as OLMo 2/3; GQA made attention cheap so put parameters in the MLP), vocabulary 128K-160K BPE trained on the multilingual+code mix, padded to a multiple of 128, untied (embeddings are ~4% of params). Pre-norm RMSNorm (or OLMo 2 output norm), QK-norm (attention-logit growth), z-loss around 1e-4 (output-logit drift), no biases, init N(0, 0.02). RoPE theta 500k for 8k pretraining, then raise theta / YaRN in a long-context mid-training stage to 64k. Attention: full GQA, optionally 3:1 sliding window (4096) to global from the start (OLMo 3) to cut the 64k KV cache from 16 GiB to about 4.75 GiB per sequence; it is hard to add later. Total about 32.5B params, 65 GB bf16 weights, 6N ≈ 2e11 FLOPs/token. De-risk: train the identical architecture at ~1B parameters on 20-100B tokens of the real data mix with the real optimizer at a slightly high learning rate; check smooth loss, monitor max attention logit, output log Z and gradient norm; verify throughput/MFU of the parallel layout on a few nodes; change one thing at a time relative to a known recipe.",
+      "rubric": [
+        "Gives a complete, internally consistent config in the 30-40B range (about 60-64 layers, d about 5k-6k, d_h 128, GQA with about 8 KV heads, SwiGLU with a stated ratio).",
+        "Justifies dimensions with hardware/parallelism constraints (multiples of 128, layers divisible by pipeline stages, KV heads vs tensor-parallel degree).",
+        "Includes stability choices (QK-norm, z-loss, no biases, norm placement) with the failure each prevents.",
+        "Handles 64k context sensibly: RoPE base plus later extension (YaRN or theta increase) and/or local:global interleaving with the KV-cache effect.",
+        "Proposes a concrete small-scale de-risking plan (proxy model at high LR, monitoring logits and gradient norm)."
+      ],
+      "explanation": "A safe answer copies the Qwen3-32B / OLMo 2 32B shape (64 layers, $d = 5120$, $d_h = 128$, GQA-8, SwiGLU about 5x, 128-160K untied vocabulary), adds the stability set (QK-norm, z-loss, no biases, pre- or output-norm RMSNorm), handles 64k context with a RoPE base of 500k plus later YaRN or base increase and optionally 3:1 sliding-window layers, keeps every dimension divisible for TP=8 and the pipeline stages, and de-risks with a ~1B proxy of the exact architecture at a slightly high learning rate while monitoring max attention logit, $\\log Z$ and gradient norm.",
+      "ref": "Picking an architecture for your 30-40B model"
+    }
+  ]
+}

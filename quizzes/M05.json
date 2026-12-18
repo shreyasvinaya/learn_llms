@@ -1,0 +1,436 @@
+{
+  "lesson": "M05",
+  "questions": [
+    {
+      "id": "M05-q01",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "Teacher forcing",
+      "prompt": "During pretraining, a decoder-only LM computes the loss for all 8,192 positions of a sequence in one forward pass. What makes this possible?",
+      "options": [
+        {
+          "text": "Teacher forcing: the true prefix is known for every position, and a causal mask stops each position from seeing later tokens, so all next-token predictions can be computed in parallel.",
+          "correct": true,
+          "why": "Correct. Because the input is the real text (not the model's own samples), every prefix exists up front; the causal mask makes the T predictions independent problems that share one pass."
+        },
+        {
+          "text": "The model generates the 8,192 tokens one by one, but gradients are accumulated and applied once at the end.",
+          "correct": false,
+          "why": "This confuses training with generation. Sequential sampling is only needed at inference time; training never samples, it reads the true tokens."
+        },
+        {
+          "text": "Next-token prediction is approximated by predicting all tokens jointly from a single pooled vector of the sequence.",
+          "correct": false,
+          "why": "There is no pooling and no approximation: the chain-rule factorization is exact, and each position has its own output distribution."
+        },
+        {
+          "text": "The loss is computed only at the last position, and the other positions get no gradient.",
+          "correct": false,
+          "why": "Every position is a training example; that is why a 15T-token corpus gives about 15T predictions. Only computing the last position would waste almost all of the data."
+        }
+      ],
+      "explanation": "With teacher forcing the input at every position is the true prefix $x_{<t}$, so all $T$ prefixes are available at once. The causal mask (M06) ensures position $t$ attends only to positions $\\le t$, and the targets are the inputs shifted by one. One forward pass therefore yields all $T$ predictions. Generation, by contrast, must be sequential because each new token depends on the previously sampled one."
+    },
+    {
+      "id": "M05-q02",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "Next-token prediction as cross-entropy",
+      "prompt": "You initialize a new model with Llama 3's tokenizer ($V = 128{,}256$) and the first logged training loss is 31.4. What is the most likely conclusion?",
+      "options": [
+        {
+          "text": "Something is wrong with initialization or output scaling: a near-uniform initial distribution should give a loss near $\\ln V \\approx 11.8$ nats.",
+          "correct": true,
+          "why": "Correct. A freshly initialized model with small output logits is close to uniform, and uniform over $V$ gives $\\ln V$. A loss far above that means the logits are large and confidently wrong."
+        },
+        {
+          "text": "That is normal; initial loss is roughly $\\log_2 V$ squared.",
+          "correct": false,
+          "why": "There is no squared term. The uniform-distribution loss is $\\ln V$ nats (or $\\log_2 V \\approx 17$ bits); neither is near 31."
+        },
+        {
+          "text": "That is normal because the loss is summed over the sequence, not averaged.",
+          "correct": false,
+          "why": "Reported LM loss is the mean per-token cross-entropy (as in `F.cross_entropy` with default reduction). A summed loss over thousands of tokens would be in the tens of thousands, not 31."
+        },
+        {
+          "text": "The tokenizer vocabulary is too large; 128k tokens always gives loss above 30 at the start.",
+          "correct": false,
+          "why": "Vocabulary size enters only logarithmically: even $V = 10^6$ gives $\\ln V \\approx 13.8$. A big vocabulary cannot explain 31."
+        }
+      ],
+      "explanation": "For a uniform distribution, every token has probability $1/V$, so the cross-entropy is $-\\ln(1/V) = \\ln V \\approx 11.76$ nats for $V = 128{,}256$. A sane initialization starts close to this. A much larger loss means the output logits have large variance (bad init scale, missing final norm, wrong output-layer scaling)."
+    },
+    {
+      "id": "M05-q03",
+      "type": "numeric",
+      "difficulty": 2,
+      "ref": "Worked example: converting loss to bits-per-byte",
+      "prompt": "Your model's validation loss is 2.0 nats per token. On this validation set your tokenizer averages 4.0 UTF-8 bytes per token. What is the bits-per-byte (BPB)?",
+      "answer": 0.7213,
+      "tolerance": 0.02,
+      "unit": "bits/byte",
+      "common_errors": [
+        {
+          "value": 0.5,
+          "why": "You divided nats by bytes per token but did not convert nats to bits. Divide by $\\ln 2 \\approx 0.693$ as well."
+        },
+        {
+          "value": 11.5416,
+          "why": "You multiplied by bytes per token instead of dividing. Each token covers 4 bytes, so the bits are spread over 4 bytes: divide."
+        },
+        {
+          "value": 2.8854,
+          "why": "That is bits per token. You still need to divide by the 4.0 bytes per token."
+        },
+        {
+          "value": 7.389,
+          "why": "That is the perplexity $e^{2.0}$, not bits-per-byte."
+        }
+      ],
+      "explanation": "BPB $= \\mathcal{L}_{\\text{token}} / (\\text{bytes per token} \\cdot \\ln 2) = 2.0 / (4.0 \\times 0.6931) \\approx 0.721$. First convert nats to bits (2.0 / 0.693 = 2.885 bits per token), then spread over 4 bytes."
+    },
+    {
+      "id": "M05-q04",
+      "type": "mcq",
+      "difficulty": 3,
+      "ref": "Bits-per-byte and why it compares across tokenizers",
+      "prompt": "Model A (vocabulary 32k) has validation perplexity 9.0. Model B (vocabulary 200k) has validation perplexity 12.0 on the same text. Which statement is right?",
+      "options": [
+        {
+          "text": "You cannot tell which model is better from these numbers; convert both to bits-per-byte using each tokenizer's bytes per token.",
+          "correct": true,
+          "why": "Correct. Perplexity is per token, and B's tokens are longer, so each of its predictions covers more text. Only a per-byte (or per-character) normalization compares them."
+        },
+        {
+          "text": "A is better, because its perplexity is lower on the same text.",
+          "correct": false,
+          "why": "This assumes a token means the same thing for both models. B's larger vocabulary makes fewer, harder predictions per document, so its per-token perplexity is naturally higher even if it assigns the text the same or higher total probability."
+        },
+        {
+          "text": "B is better, because a larger vocabulary always gives a better model.",
+          "correct": false,
+          "why": "Vocabulary size has costs (embedding parameters, output-head FLOPs, under-trained rare tokens), and the numbers given do not show which model compresses the text better."
+        },
+        {
+          "text": "They are equal, because perplexity is already normalized by sequence length.",
+          "correct": false,
+          "why": "It is normalized by the number of tokens, and that number differs between the two tokenizers for the same text. That is exactly why perplexity does not transfer across tokenizers."
+        }
+      ],
+      "explanation": "The total negative log-likelihood of a document does not depend on how it is cut into tokens, but perplexity divides it by the number of tokens, which does. Bits-per-byte divides by the number of UTF-8 bytes instead: BPB $= \\ln(\\mathrm{PPL}) / (\\text{bytes per token} \\cdot \\ln 2)$. Compute that for both models before comparing."
+    },
+    {
+      "id": "M05-q05",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "n-grams, sparsity and smoothing",
+      "prompt": "Why did count-based n-gram models stop at small $n$ (typically 3-5), even with huge corpora?",
+      "options": [
+        {
+          "text": "The table has $V^n$ possible contexts-plus-next-token entries, almost all unseen, and there is no sharing between similar contexts; long context is out of reach.",
+          "correct": true,
+          "why": "Correct. Sparsity grows exponentially with $n$, and two contexts that differ by one similar word are unrelated rows, so the model cannot generalize."
+        },
+        {
+          "text": "Counting n-grams needs gradient descent, which is too slow for large $n$.",
+          "correct": false,
+          "why": "n-gram models are estimated by counting, not gradient descent. Counting is cheap; the problem is that the counts are mostly zero."
+        },
+        {
+          "text": "The softmax over $V$ outputs becomes numerically unstable for $n > 5$.",
+          "correct": false,
+          "why": "Count-based n-grams do not use a softmax; their probabilities are normalized counts. The limit is data sparsity, not numerics."
+        },
+        {
+          "text": "Smoothing is impossible beyond trigrams.",
+          "correct": false,
+          "why": "Smoothing (add-one, Kneser-Ney with backoff) works for any $n$. It only redistributes probability; it cannot invent the missing evidence that large $n$ needs."
+        }
+      ],
+      "explanation": "An n-gram model conditions on the last $n-1$ symbols, so it needs statistics for up to $V^{n-1}$ contexts. With a 128k subword vocabulary even the bigram table has $1.6 \\times 10^{10}$ cells. Smoothing assigns non-zero probability to unseen events but cannot generalize across similar contexts; neural LMs do that with dense representations and, with attention, read the whole context."
+    },
+    {
+      "id": "M05-q06",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "Byte-level BPE",
+      "prompt": "What is the main reason GPT-2 and most later LLMs run BPE on UTF-8 bytes rather than on Unicode characters?",
+      "options": [
+        {
+          "text": "With a 256-symbol base vocabulary, every possible string is encodable, so there is never an unknown token, without spending vocabulary on ~150k code points.",
+          "correct": true,
+          "why": "Correct. Bytes cover everything; merges then build multi-byte characters and words as frequency justifies."
+        },
+        {
+          "text": "Byte-level BPE gives better compression than character-level BPE at the same vocabulary size for every language.",
+          "correct": false,
+          "why": "Compression depends mainly on the merges and the training data, not on the base alphabet. Byte-level BPE spends some merges rebuilding multi-byte characters, so it is not uniformly better at compression."
+        },
+        {
+          "text": "Bytes make the model tokenizer-free, so no merges are needed.",
+          "correct": false,
+          "why": "Byte-level BPE still learns tens of thousands of merges. Tokenizer-free models (BLT, H-Net) are a different design."
+        },
+        {
+          "text": "GPUs can only process 8-bit integers efficiently.",
+          "correct": false,
+          "why": "Token ids are integers indexing an embedding table; their range is set by the vocabulary size, not by GPU integer formats."
+        }
+      ],
+      "explanation": "Character-level BPE must either include every Unicode code point in the base vocabulary or map rare characters to `<UNK>`. Byte-level BPE starts from the 256 byte values: any UTF-8 string, including emoji and rare scripts, is a byte sequence, so it can always be encoded. SentencePiece reaches a similar result with byte fallback."
+    },
+    {
+      "id": "M05-q07",
+      "type": "order",
+      "difficulty": 1,
+      "ref": "BPE",
+      "prompt": "Put the steps of training a byte-level BPE tokenizer in order.",
+      "items": [
+        "Split the training text into chunks with the pre-tokenization regex",
+        "Convert each chunk to UTF-8 bytes (base vocabulary of 256 ids)",
+        "Count every adjacent pair of symbols, weighted by chunk frequency",
+        "Merge the most frequent pair into a new id and record the merge rule",
+        "Replace that pair everywhere and repeat counting until the target vocabulary size",
+        "Add special tokens (end-of-text, chat roles, FIM) as reserved ids"
+      ],
+      "explanation": "Pre-tokenization comes first so that merges never cross chunk boundaries. Each chunk becomes a byte sequence. The trainer then loops: count pairs, merge the most frequent, replace it, record the rule, until the vocabulary reaches its target size. Special tokens are added directly as reserved ids; they are never learned from merges, so ordinary text cannot produce them."
+    },
+    {
+      "id": "M05-q08",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "Pre-tokenization regex",
+      "prompt": "GPT-4's `cl100k_base` pre-tokenization regex contains `\\p{N}{1,3}`. What does that choice do?",
+      "options": [
+        {
+          "text": "It splits digit runs into chunks of at most 3 digits, so there are at most 1,110 number tokens and long numbers tokenize consistently.",
+          "correct": true,
+          "why": "Correct. Merges cannot cross chunk boundaries, so no token contains more than 3 digits."
+        },
+        {
+          "text": "It forces every number to be split into single digits.",
+          "correct": false,
+          "why": "That is the Llama 1/2 and Gemma choice. `{1,3}` allows 1, 2 or 3 digits per chunk."
+        },
+        {
+          "text": "It groups digits from right to left so place values line up.",
+          "correct": false,
+          "why": "The regex matches left to right, so '1234' becomes '123' + '4'. Singh and Strouse showed that right-to-left grouping (forced with commas) improves arithmetic precisely because the default is left to right."
+        },
+        {
+          "text": "It removes numbers from the text before BPE training.",
+          "correct": false,
+          "why": "Pre-tokenization only splits text; it never deletes it. Numbers are kept and become chunks of 1-3 digits."
+        }
+      ],
+      "explanation": "`\\p{N}{1,3}` matches 1-3 numeric characters. Since BPE merges cannot cross pre-token boundaries, every digit token has length 1-3: 10 + 100 + 1,000 = 1,110 possible number tokens. The grouping is left to right, which misaligns place value for arithmetic."
+    },
+    {
+      "id": "M05-q09",
+      "type": "numeric",
+      "difficulty": 2,
+      "ref": "Worked example: what vocabulary size costs a 32B model",
+      "prompt": "Qwen3-32B has hidden size $d = 5{,}120$, an embedding table with $151{,}936$ rows and untied input embedding and output head. How many parameters (in billions) do the input embedding and output head hold together?",
+      "answer": 1.5558,
+      "tolerance": 0.02,
+      "unit": "billion parameters",
+      "common_errors": [
+        {
+          "value": 0.7779,
+          "why": "That is one matrix. The input embedding and the output head are separate (untied) matrices of the same shape, so count both."
+        },
+        {
+          "value": 2.4893,
+          "why": "You used 8,192 (the query projection width, 64 heads x 128) as the model width. The embedding width is the hidden size, 5,120."
+        },
+        {
+          "value": 32.8,
+          "why": "That is the whole model. The question asks only for the embedding and output-head matrices."
+        }
+      ],
+      "explanation": "One matrix: $151{,}936 \\times 5{,}120 \\approx 777.9$M parameters. Untied input and output: $2 \\times 777.9\\text{M} \\approx 1.556$B, about 4.7% of the 32.8B total."
+    },
+    {
+      "id": "M05-q10",
+      "type": "multi",
+      "difficulty": 2,
+      "ref": "Vocabulary size trade-offs",
+      "prompt": "You consider growing your 32B model's vocabulary from 64k to 256k. Which effects should you expect? Select all that apply.",
+      "options": [
+        {
+          "text": "Fewer tokens per document, especially for non-English text and code.",
+          "correct": true,
+          "why": "Correct. More merges mean longer tokens; the gain is largest where a small vocabulary had poor coverage."
+        },
+        {
+          "text": "More parameters in the embedding and output matrices, and more output-head FLOPs per token.",
+          "correct": true,
+          "why": "Correct. Each extra row costs $d$ parameters per matrix, and the output head costs $2dV$ FLOPs per token."
+        },
+        {
+          "text": "More under-trained rare tokens, unless the tokenizer's training data matches the pretraining mixture.",
+          "correct": true,
+          "why": "Correct. Rows that seldom appear get few gradient updates; that is how glitch tokens arise."
+        },
+        {
+          "text": "A quadratic increase in attention cost per token, because attention is over the vocabulary.",
+          "correct": false,
+          "why": "Attention is over sequence positions, not vocabulary entries. A larger vocabulary actually shortens sequences, which reduces attention cost."
+        },
+        {
+          "text": "The model can no longer represent unseen Unicode characters.",
+          "correct": false,
+          "why": "Byte-level BPE always keeps the 256 byte tokens, so any string remains encodable at every vocabulary size."
+        }
+      ],
+      "explanation": "A larger vocabulary trades compression (fewer, longer tokens) against embedding/output parameters and compute and the risk of under-trained tokens. Tao et al. (2024) found that the compute-optimal vocabulary grows with model size; at 30-40B, 128k-260k vocabularies cost a few percent of parameters. Attention cost depends on sequence length, which falls as the vocabulary grows."
+    },
+    {
+      "id": "M05-q11",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "Multilingual fertility",
+      "prompt": "Your tokenizer has fertility 1.3 tokens/word in English and 5.2 tokens/word in Hindi. What is NOT a consequence for Hindi users and training?",
+      "options": [
+        {
+          "text": "The model's weights for Hindi are quantized to lower precision.",
+          "correct": true,
+          "why": "Correct — this is NOT a consequence. Fertility affects sequence length, cost and context, not the numeric precision of any weights."
+        },
+        {
+          "text": "The same 32k-token context window holds about 4x fewer Hindi words.",
+          "correct": false,
+          "why": "This IS a consequence: context is counted in tokens, so higher fertility means fewer words fit."
+        },
+        {
+          "text": "API users pay about 4x more per Hindi sentence when billed per token.",
+          "correct": false,
+          "why": "This IS a consequence; per-token billing makes high-fertility languages more expensive (the 'tokenization premium')."
+        },
+        {
+          "text": "Each Hindi word needs about 4x more sequential decoding steps to generate.",
+          "correct": false,
+          "why": "This IS a consequence: one forward pass produces one token, so more tokens per word means more steps."
+        }
+      ],
+      "explanation": "Fertility multiplies everything counted in tokens: context length, compute per word, generation latency and per-token cost. Petrov et al. found up to 15x differences between languages. The fix is to include enough of the language in the tokenizer's training sample and give it vocabulary (Llama 3 added 28k non-English tokens)."
+    },
+    {
+      "id": "M05-q12",
+      "type": "mcq",
+      "difficulty": 3,
+      "ref": "Glitch tokens and under-trained tokens",
+      "prompt": "Your new model behaves erratically whenever a prompt contains one specific token. Its embedding row has an unusually small norm compared with other rows. What is the most likely root cause, and the fix for the next run?",
+      "options": [
+        {
+          "text": "The token was common in the tokenizer's training data but almost absent from the model's training data, so its embedding stayed near initialization; train the tokenizer on the pretraining mixture and audit per-token counts.",
+          "correct": true,
+          "why": "Correct. Under-trained rows barely move from init; Land and Bartolo (2024) detect them through such weight statistics."
+        },
+        {
+          "text": "The token is a special token that users are not allowed to type; escape it in the chat template.",
+          "correct": false,
+          "why": "Special-token injection is a real problem, but it does not explain an under-trained embedding row. Special tokens used during training get plenty of updates."
+        },
+        {
+          "text": "The learning rate was too high and the embedding row exploded; lower the learning rate.",
+          "correct": false,
+          "why": "An exploding row would have a large norm, not a small one, and would affect frequent tokens too. The symptom points to too few updates, not too-large updates."
+        },
+        {
+          "text": "Weight tying failed; untie the embedding and output head.",
+          "correct": false,
+          "why": "Tying or untying does not create rows that never see data. The cause is that the token barely appears in the training corpus."
+        }
+      ],
+      "explanation": "A glitch token (e.g. ` SolidGoldMagikarp`) exists in the vocabulary but is rare in the model's training data, so its embedding gets almost no gradient and stays close to its initial value. The model has never learned what to do with it. The fix is upstream: build the tokenizer from the same data mixture as pretraining, and after tokenizing the corpus count every id and remove or investigate near-zero ones."
+    },
+    {
+      "id": "M05-q13",
+      "type": "mcq",
+      "difficulty": 3,
+      "ref": "Byte Latent Transformer",
+      "prompt": "In the Byte Latent Transformer, how are patch boundaries chosen, and why does that save compute?",
+      "options": [
+        {
+          "text": "A small byte LM computes next-byte entropy; a new patch starts where entropy is high, so predictable bytes share one patch and the large latent transformer runs once per patch.",
+          "correct": true,
+          "why": "Correct. Compute follows difficulty: easy continuations of a word cost little, hard positions (e.g. the start of an answer) get their own patch."
+        },
+        {
+          "text": "Patches are fixed blocks of 4 bytes, so the large transformer sees a 4x shorter sequence.",
+          "correct": false,
+          "why": "Fixed-stride patching is a baseline BLT compares against; it cannot adapt patch size to content. BLT's contribution is dynamic, entropy-based patching."
+        },
+        {
+          "text": "A BPE tokenizer defines the patches, and the model re-encodes each token as bytes.",
+          "correct": false,
+          "why": "BLT has no fixed vocabulary; it learns patch representations directly from bytes. Using BPE boundaries would bring back the tokenizer."
+        },
+        {
+          "text": "Boundaries are learned end to end with a cosine-similarity router and a ratio loss.",
+          "correct": false,
+          "why": "That is H-Net's dynamic chunking. BLT uses a separately trained entropy model with a threshold."
+        }
+      ],
+      "explanation": "BLT runs a small autoregressive byte model to estimate $H(x_i)$, the entropy of the next byte, and starts a new patch where it exceeds a threshold (or jumps relative to the previous byte). A light local encoder pools bytes into patches, the large latent transformer runs over patches, and a local decoder predicts bytes. Since the expensive model runs per patch, average patch size directly controls FLOPs."
+    },
+    {
+      "id": "M05-q14",
+      "type": "free",
+      "difficulty": 3,
+      "ref": "Vocabulary size trade-offs",
+      "prompt": "You are designing the tokenizer for a 32B dense model that must be strong in English, code and about 20 other languages, trained on about 15T tokens. Propose an algorithm, a vocabulary size, a pre-tokenization policy (including numbers) and a plan to validate the tokenizer before pretraining. Justify each choice with the trade-offs.",
+      "reference_answer": "Use byte-level BPE (as Llama 3, Qwen3, DeepSeek-V3, gpt-oss do): 256-byte base, so no unknown tokens, mature fast tooling. Vocabulary about 128k-160k (or up to ~200k if the 20 languages matter a lot): at d≈5,120 a 150k vocabulary costs ~0.78B parameters per matrix (~1.6B untied, ~5% of 32B) and ~2% of forward FLOPs, but gives much better compression on code and non-English text; Tao et al. show the optimal vocabulary grows with compute, and 32k is far too small at this scale. Pad the embedding to a multiple of 128. Pre-tokenization: a GPT-4/Llama 3-style regex — letters with optional leading space/punctuation, contractions, separate handling of newlines and whitespace runs (so code indentation becomes few tokens), and numbers as 1-3 digit chunks or single digits; consider right-aligned grouping or single digits and test arithmetic on a small ablation, since left-to-right 3-digit groups misalign place value. Reserve special tokens now: document boundary, chat roles, tool calls, thinking delimiters, FIM, plus a few hundred unused ids; ensure user text cannot produce them. Train the tokenizer on a sample of the actual pretraining mixture, upweighting the target languages and code. Validate: round-trip on arbitrary Unicode; bytes/token and fertility per language and per domain against a reference tokenizer (e.g. Llama 3, Qwen3); count each token id over the tokenized corpus and remove near-zero ones (glitch-token risk); small-model ablations (e.g. 1B on 100B tokens) comparing BPB and downstream scores across 2-3 candidate tokenizers.",
+      "rubric": [
+        "Chooses byte-level BPE (or SentencePiece with byte fallback) and explains the no-unknown-token benefit",
+        "Picks a vocabulary in roughly the 100k-260k range and justifies it with compression vs embedding/output-head cost, ideally with a parameter estimate",
+        "Specifies pre-tokenization including an explicit number policy and whitespace/code handling, with the reason",
+        "Reserves special tokens up front and notes that user text must not produce them",
+        "Trains the tokenizer on the pretraining mixture and validates with per-language/domain compression or fertility, round-trip tests, token-count audit for under-trained tokens, and/or small-scale BPB ablations"
+      ],
+      "explanation": "A good answer copies the 2024-2026 consensus (byte-level BPE, 128k-200k vocabulary, GPT-4-style regex, generous special tokens) and backs each choice with a cost estimate and a validation step. The key ideas: compression vs embedding cost, number and whitespace policy, matching tokenizer data to model data, and comparing candidates in bits-per-byte."
+    },
+    {
+      "id": "M05-q15",
+      "type": "free",
+      "difficulty": 2,
+      "ref": "Bits-per-byte and why it compares across tokenizers",
+      "prompt": "Explain why bits-per-byte is a fair metric for comparing a byte-level model (such as BLT or H-Net) against a BPE-token model, while perplexity is not. Give the formula and say what quantity it holds fixed.",
+      "reference_answer": "Perplexity is $\\exp$ of the average loss per token, so it depends on how many tokens the text is cut into. A byte-level model makes one prediction per byte, a BPE model one per ~4 bytes, so their per-token losses measure different things: predicting one byte is much easier than predicting a whole token, and the byte model's perplexity would look far lower even if it modeled the text worse. The total negative log-likelihood of a document is what both models must pay to encode it, and it does not depend on the segmentation. Bits-per-byte divides that total (converted to bits) by the number of UTF-8 bytes, which is the same for both models: BPB $= \\sum_t -\\ln p(x_t\\mid x_{<t}) / (N_{bytes} \\ln 2) = \\mathcal{L}_{token}/(\\text{bytes per token}\\cdot \\ln 2)$. It holds the amount of text fixed, so it measures compression of the same data.",
+      "rubric": [
+        "States that perplexity is normalized per token and that tokens differ in length between the models",
+        "Notes that the total log-likelihood of the text is segmentation-independent",
+        "Gives BPB as total NLL in bits divided by number of UTF-8 bytes (or per-token loss divided by bytes per token and ln 2)",
+        "Says BPB holds the text (bytes) fixed and so measures compression of the same data"
+      ],
+      "explanation": "Normalizing by a tokenizer-independent unit (bytes) is the only way to compare models whose prediction units differ. This is why the BLT and H-Net papers report BPB."
+    },
+    {
+      "id": "M05-q16",
+      "type": "numeric",
+      "difficulty": 1,
+      "ref": "Next-token prediction as cross-entropy",
+      "prompt": "A model outputs the uniform distribution over Llama 3's vocabulary of $V = 128{,}256$ tokens. What is its cross-entropy loss in nats per token, as `F.cross_entropy` would report it?",
+      "answer": 11.7618,
+      "tolerance": 0.01,
+      "unit": "nats",
+      "common_errors": [
+        {
+          "value": 16.969,
+          "why": "You used $\\log_2$, which gives bits. `F.cross_entropy` uses the natural log, so the answer is $\\ln V$."
+        },
+        {
+          "value": 5.108,
+          "why": "You used $\\log_{10}$. Cross-entropy in PyTorch uses the natural log."
+        },
+        {
+          "value": 128256,
+          "why": "That is the perplexity of the uniform model, $e^{\\ln V} = V$, not the loss."
+        }
+      ],
+      "explanation": "Uniform gives every token probability $1/V$, so the loss is $-\\ln(1/V) = \\ln 128{,}256 \\approx 11.76$ nats. Its perplexity is exactly $V$."
+    }
+  ]
+}

@@ -1,0 +1,442 @@
+{
+  "lesson": "D01",
+  "questions": [
+    {
+      "id": "D01-q01",
+      "type": "order",
+      "difficulty": 1,
+      "prompt": "Put the stages of a standard pretraining data pipeline in the order they usually run.",
+      "items": [
+        "URL filtering (blocklists, spam and adult domains)",
+        "Text extraction (HTML/PDF to text)",
+        "Language identification",
+        "Heuristic quality filters (Gopher / C4-style rules)",
+        "Deduplication (exact and MinHash near-dup)",
+        "Model-based quality filtering (classifiers)",
+        "Decontamination against eval sets",
+        "Mixing, tokenizing and sharding"
+      ],
+      "explanation": "Cheap steps run first so expensive steps see less data. URL filtering needs only the URL, so it runs before you pay for extraction. You need text before you can identify its language, and you route by language before applying language-specific heuristic rules. Dedup then runs on the smaller, cleaner set. Model-based classifiers are the most expensive per document, so they come late. Decontamination is done on the near-final set so nothing added later reintroduces benchmark text. Finally the kept data is mixed by weight, tokenized and written as shuffled shards for the loader.",
+      "ref": "The pipeline in one diagram"
+    },
+    {
+      "id": "D01-q02",
+      "type": "mcq",
+      "difficulty": 1,
+      "prompt": "What is the basic unit of data for RL with verifiable rewards (RLVR)?",
+      "options": [
+        {
+          "text": "A prompt plus a way to score the model's answer (reference answer and checker, unit tests, or an environment)",
+          "correct": true,
+          "why": "Right. In RL the model generates its own responses; the dataset only has to supply the questions and a reward signal for any answer."
+        },
+        {
+          "text": "A prompt and one ideal human-written response",
+          "correct": false,
+          "why": "That is SFT data. The misconception is that RL imitates fixed answers; it does not. It samples the model's own responses and rewards the good ones, so a single gold response is not what drives learning."
+        },
+        {
+          "text": "A prompt with a chosen and a rejected response",
+          "correct": false,
+          "why": "That is preference data for reward models and DPO. It compares two fixed responses; RLVR instead scores fresh rollouts from the current policy with a programmatic checker."
+        },
+        {
+          "text": "Raw documents for next-token prediction",
+          "correct": false,
+          "why": "That is pretraining and mid-training data. Next-token loss on documents has no notion of reward; RL needs a score per sampled answer."
+        }
+      ],
+      "explanation": "Each stage has its own data unit: documents (pretraining, mid-training), conversations (SFT), (prompt, chosen, rejected) triples (preference), and prompts with a verifier or environment (RL). Tülu 3's RLVR set is just 29,946 prompts, each with a checkable answer or constraint.",
+      "ref": "RL prompts, verifiers and environments"
+    },
+    {
+      "id": "D01-q03",
+      "type": "mcq",
+      "difficulty": 1,
+      "prompt": "Which order of magnitude best describes a typical 2024-2025 SFT dataset for an open frontier-style model?",
+      "options": [
+        {
+          "text": "Hundreds of thousands to a few million examples (a few billion tokens)",
+          "correct": true,
+          "why": "Right. Tülu 3 SFT used 939,344 prompts, DeepSeek-V3 1.5M instances, SmolLM3 1.8B tokens."
+        },
+        {
+          "text": "Trillions of tokens",
+          "correct": false,
+          "why": "That is the pretraining scale. The mix-up comes from thinking post-training must be as big as pretraining to have an effect; in fact SFT is about 0.02% of pretraining tokens."
+        },
+        {
+          "text": "A few hundred examples",
+          "correct": false,
+          "why": "Small curated sets (LIMA-style) can teach format, but production instruct and reasoning models use far more to cover many skills, languages, tool calls and safety behaviour."
+        },
+        {
+          "text": "Billions of examples",
+          "correct": false,
+          "why": "Billions of examples would be trillions of tokens, back at pretraining scale. Nobody can write or verify that many high-quality demonstrations."
+        }
+      ],
+      "explanation": "Scale per stage: pretraining $10^{13}$ tokens, mid-training $10^{11}$, SFT $10^5$-$10^6$ examples ($10^9$-$10^{10}$ tokens), preference $10^5$-$10^6$ pairs, RL $10^4$-$10^5$ prompts, eval $10^1$-$10^4$ items per benchmark.",
+      "ref": "Scale at a glance"
+    },
+    {
+      "id": "D01-q04",
+      "type": "numeric",
+      "difficulty": 1,
+      "prompt": "Using the Chinchilla rule of thumb ($D_{\\text{opt}} \\approx 20N$), how many training tokens are compute-optimal for a 36B-parameter dense model? Answer in **billions** of tokens.",
+      "answer": 720,
+      "tolerance": 0.02,
+      "unit": "billion tokens",
+      "common_errors": [
+        {
+          "value": 640,
+          "why": "That is the answer for a 32B model. Use N = 36B: 20 x 36B = 720B."
+        },
+        {
+          "value": 0.72,
+          "why": "You answered in trillions. 720B tokens = 0.72T, but the question asks for billions."
+        },
+        {
+          "value": 216,
+          "why": "You multiplied by 6 (from C = 6ND) instead of 20. The 6 is FLOPs per parameter per token; the Chinchilla ratio is about 20 tokens per parameter."
+        },
+        {
+          "value": 1.8,
+          "why": "You divided N by 20 instead of multiplying. Chinchilla says tokens should be about 20 times the parameter count."
+        }
+      ],
+      "explanation": "$D_{\\text{opt}} = 20 \\times 36 \\times 10^9 = 7.2 \\times 10^{11} = 720$B tokens. Real 30-40B models in 2025-2026 train on 10-20T tokens, far past this, because Chinchilla minimizes training compute only and ignores inference cost.",
+      "ref": "Chinchilla-optimal vs over-trained"
+    },
+    {
+      "id": "D01-q05",
+      "type": "numeric",
+      "difficulty": 2,
+      "prompt": "You plan to pretrain a 34B dense model on 17T tokens. How many tokens per parameter is that?",
+      "answer": 500,
+      "tolerance": 0.02,
+      "unit": "tokens/parameter",
+      "common_errors": [
+        {
+          "value": 0.002,
+          "why": "You divided parameters by tokens. Tokens per parameter is D / N = 17e12 / 34e9."
+        },
+        {
+          "value": 5000,
+          "why": "Off by 10x: check the exponents. 17T = 1.7e13 and 34B = 3.4e10, so the ratio is 5e2."
+        },
+        {
+          "value": 25,
+          "why": "You divided by 20 (the Chinchilla ratio) somewhere. The question asks for D / N itself; 500 is 25 times Chinchilla-optimal."
+        }
+      ],
+      "explanation": "$D/N = 17 \\times 10^{12} / 34 \\times 10^{9} = 500$. That is 25x the Chinchilla ratio of 20, comparable to OLMo 2 32B (~190) and well below Llama 3 8B (~1,900). Over-training trades extra training compute for a smaller, cheaper-to-serve model.",
+      "ref": "Chinchilla-optimal vs over-trained"
+    },
+    {
+      "id": "D01-q06",
+      "type": "numeric",
+      "difficulty": 2,
+      "prompt": "Your pretraining budget is 16T tokens and you give code a mix weight of 8%. You have 0.5T unique tokens of deduplicated, permissively licensed code. How many epochs over your code pool does this imply?",
+      "answer": 2.56,
+      "tolerance": 0.02,
+      "unit": "epochs",
+      "common_errors": [
+        {
+          "value": 0.39,
+          "why": "You divided the pool by the code tokens (0.5T / 1.28T). Epochs = tokens you will train on / unique tokens available."
+        },
+        {
+          "value": 32,
+          "why": "You divided the whole 16T budget by the code pool and forgot the 8% mix weight. Only 0.08 x 16T = 1.28T tokens come from code."
+        },
+        {
+          "value": 1.28,
+          "why": "That is the number of code tokens in trillions (0.08 x 16T), not the epoch count. Divide by the 0.5T pool."
+        }
+      ],
+      "explanation": "Code tokens trained on = $0.08 \\times 16\\text{T} = 1.28\\text{T}$. Epochs = $1.28\\text{T} / 0.5\\text{T} = 2.56$. That is under the ~4-epoch range where repeated data is nearly as good as fresh data (Muennighoff et al., 2023), so this weight is acceptable. Every mix weight implies an epoch count like this; always check it.",
+      "ref": "Worked example: where 15T tokens come from"
+    },
+    {
+      "id": "D01-q07",
+      "type": "numeric",
+      "difficulty": 3,
+      "prompt": "A data ablation trains a 1B-parameter model on 50B tokens. Using $C \\approx 6ND$, an H100 dense BF16 peak of 989 TFLOP/s and 40% MFU, how many H100-hours does one ablation run cost?",
+      "answer": 210.7,
+      "tolerance": 0.03,
+      "unit": "H100-hours",
+      "common_errors": [
+        {
+          "value": 70.2,
+          "why": "You used 2ND (forward pass only). Training needs forward + backward, about 6ND FLOPs."
+        },
+        {
+          "value": 35.1,
+          "why": "You dropped the factor 6 entirely (used N x D). Training costs about 6 FLOPs per parameter per token."
+        },
+        {
+          "value": 84.3,
+          "why": "You assumed 100% MFU. Real large runs reach about 35-45% of peak, so divide by 0.40 x peak."
+        },
+        {
+          "value": 758342,
+          "why": "That is GPU-seconds. Divide by 3,600 to get GPU-hours."
+        }
+      ],
+      "explanation": "$C = 6 \\times 10^9 \\times 5 \\times 10^{10} = 3 \\times 10^{20}$ FLOPs. Effective throughput per GPU-hour = $989 \\times 10^{12} \\times 0.40 \\times 3600 = 1.424 \\times 10^{18}$ FLOPs. Hours = $3 \\times 10^{20} / 1.424 \\times 10^{18} \\approx 211$ H100-hours, about one 8-GPU node for a day. A 32B / 15T main run is about 10,000x more, so hundreds of ablations cost only a few percent of the main run.",
+      "ref": "Ablations with small-model proxies"
+    },
+    {
+      "id": "D01-q08",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "Nemotron-CC found that a strict high-quality subset beat DCLM by 5.6 MMLU points at a 1T-token horizon, yet for a 15T-token run they used a larger 6.3T-token set with rephrased lower-quality data. Why?",
+      "options": [
+        {
+          "text": "At a long horizon a strict filter leaves too few unique tokens, so the small set would be repeated many times; a larger ranked and rephrased set gives more useful unique tokens",
+          "correct": true,
+          "why": "Right. Quality vs quantity depends on the token horizon. Filters that keep ~10% of the web are ideal for short runs but force too many epochs in a 15T-token run."
+        },
+        {
+          "text": "Strict filtering stops working at large model sizes, so quality does not matter for big models",
+          "correct": false,
+          "why": "The issue is token count, not model size; quality still matters at every scale. The misconception is reading 'use more data' as 'quality is irrelevant'. Nemotron-CC still ranks by quality and upsamples the best buckets."
+        },
+        {
+          "text": "Rephrased synthetic data is always better than real data",
+          "correct": false,
+          "why": "Synthetic rephrasing is used to stretch scarce data, not because it beats good real text. Nemotron-CC is about 70% real tokens, and over-reliance on synthetic data risks lost diversity."
+        },
+        {
+          "text": "MMLU stops being a useful benchmark after 1T tokens",
+          "correct": false,
+          "why": "MMLU remained informative: the 15T-token Nemotron-CC model beat Llama 3.1 8B by 5 MMLU points. The change in recipe is about unique-token supply, not the benchmark."
+        }
+      ],
+      "explanation": "At fixed compute, quality wins, but only while you have enough unique high-quality tokens. Model-based filters remove about 90% of web data. For a 15T run that would mean many epochs of the same documents, past the ~4-epoch limit. Keeping more data, ranked into quality buckets, upsampling the best and rephrasing the medium, gives the best result at long horizons.",
+      "ref": "Quality vs quantity"
+    },
+    {
+      "id": "D01-q09",
+      "type": "mcq",
+      "difficulty": 3,
+      "prompt": "FineWeb found that deduplicating globally across 96 Common Crawl snapshots (leaving ~4T tokens) gave little gain over no dedup, while deduplicating each snapshot separately (~20T tokens) matched RefinedWeb. What is the best explanation?",
+      "options": [
+        {
+          "text": "Global dedup removed many good documents that legitimately recur across crawls and left a residue of lower-quality unique pages",
+          "correct": true,
+          "why": "Right. Content that appears in many crawls is often popular and good; content that appears exactly once across years is enriched for junk. So global dedup changed the quality mix, not just the size."
+        },
+        {
+          "text": "MinHash is too inaccurate to work at a global scale",
+          "correct": false,
+          "why": "The algorithm worked as designed; it found and removed near-duplicates. The misconception is that a disappointing result means the tool failed, when it was the interaction with data quality that mattered."
+        },
+        {
+          "text": "Duplicates are always good for training, so dedup should be avoided",
+          "correct": false,
+          "why": "Per-snapshot dedup still helped, and heavy duplication wastes compute and increases memorization. The lesson is about where and how much to dedup, not to skip it."
+        },
+        {
+          "text": "The 4T-token set was too small to train any model on",
+          "correct": false,
+          "why": "The ablations compared at equal training tokens on small models; 4T tokens is plenty for a ~28B-350B-token ablation. The difference was in what kind of documents survived, not raw size."
+        }
+      ],
+      "explanation": "Pipeline boxes interact. Dedup is usually good, but where you apply it changes which documents survive. This is why every pipeline decision is checked with small-model ablations instead of reasoning about each step in isolation (D04 covers dedup in depth).",
+      "ref": "Yield: how much survives"
+    },
+    {
+      "id": "D01-q10",
+      "type": "multi",
+      "difficulty": 2,
+      "prompt": "You are running a data ablation to decide whether a new quality filter helps. Which practices are correct? Select all that apply.",
+      "options": [
+        {
+          "text": "Train both arms for the same number of tokens",
+          "correct": true,
+          "why": "Right. Equal tokens means equal compute; otherwise you measure 'more training' instead of 'better data'."
+        },
+        {
+          "text": "Keep the tokenizer, model size, hyperparameters and eval suite fixed",
+          "correct": true,
+          "why": "Right. Change only one thing (the data) so any difference can be attributed to it."
+        },
+        {
+          "text": "Run more than one seed when the difference is small",
+          "correct": true,
+          "why": "Right. Seed noise on small benchmarks can be a point or more, as large as the effect you are trying to measure."
+        },
+        {
+          "text": "Train both arms on the same number of documents",
+          "correct": false,
+          "why": "A filter changes average document length and the number of epochs. Matching documents instead of tokens confounds data quality with dataset size and compute."
+        },
+        {
+          "text": "Use only validation loss on Wikipedia as the decision metric",
+          "correct": false,
+          "why": "A filter that keeps Wikipedia-like text lowers Wikipedia loss while hurting code, math and diverse skills. Use a suite of downstream evals that move at small scale, with loss only as a sanity check."
+        },
+        {
+          "text": "Confirm the top few options at a larger scale before the big run",
+          "correct": true,
+          "why": "Right. Screen many options cheaply, then confirm the best 2-3 at a bigger scale; some effects change with scale."
+        }
+      ],
+      "explanation": "An ablation is a controlled experiment: one change (the data), equal tokens, same everything else, multiple seeds for close calls, a downstream eval suite with early signal, and a larger-scale confirmation for the finalists.",
+      "ref": "Ablations with small-model proxies"
+    },
+    {
+      "id": "D01-q11",
+      "type": "mcq",
+      "difficulty": 3,
+      "prompt": "Your 150M-parameter ablation models all score about 25% on 4-option MMLU in letter-answer format. What should you change to get a useful signal?",
+      "options": [
+        {
+          "text": "Use continuous likelihood metrics (for example the probability of the correct answer text, cloze-style) instead of letter accuracy",
+          "correct": true,
+          "why": "Right. Letter accuracy is stuck at chance for small models, while the likelihood of the correct answer still moves. DataDecide found continuous likelihood metrics made MMLU and others more than 80% predictable at 1B from tiny runs."
+        },
+        {
+          "text": "Conclude that the data choices make no difference",
+          "correct": false,
+          "why": "25% is chance for 4 options: the metric has no resolution at this scale, so it cannot show a difference. Absence of signal is not evidence of no effect."
+        },
+        {
+          "text": "Skip evals and decide by training loss on the training data",
+          "correct": false,
+          "why": "Training loss on different datasets is not comparable: a dataset of easy, repetitive text gives low loss and a worse model. You need a fixed held-out evaluation."
+        },
+        {
+          "text": "Run every ablation at 32B so the benchmark works",
+          "correct": false,
+          "why": "That costs thousands of times more per ablation and lets you run only a handful. The point of small proxies is to run many cheap experiments; fix the metric, not the scale."
+        }
+      ],
+      "explanation": "Pick evals that move at small scale: cloze-format multiple choice, continuous likelihood metrics, benchmarks like HellaSwag and ARC that rise early. DataDecide: a single 150M-parameter ranking predicted the best corpus at 1B about 80% of the time.",
+      "ref": "Which signals to trust at small scale"
+    },
+    {
+      "id": "D01-q12",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "Why do Llama 3 and DeepSeek-R1 build post-training data in repeated rounds (a flywheel) instead of collecting one large dataset up front?",
+      "options": [
+        {
+          "text": "Each new model generates better candidates, and data sampled from the current model (on-policy) teaches it about its own mistakes",
+          "correct": true,
+          "why": "Right. Rejection sampling and preference collection on the latest model give targeted, on-policy data, and better models produce better training data for the next round."
+        },
+        {
+          "text": "Annotators can only work in small batches, so rounds are a scheduling convenience",
+          "correct": false,
+          "why": "Scheduling is not the reason. The data itself changes between rounds because it is generated by the latest model; a single up-front dataset could not contain those outputs."
+        },
+        {
+          "text": "Repeated rounds are needed to reach trillions of post-training tokens",
+          "correct": false,
+          "why": "Post-training data stays small (millions of examples at most). The rounds are about quality and on-policy-ness, not volume."
+        },
+        {
+          "text": "Each round retrains the model from scratch on a new pretraining corpus",
+          "correct": false,
+          "why": "The rounds reuse the same base model; only SFT, preference and RL data change. Pretraining is far too expensive to repeat per round."
+        }
+      ],
+      "explanation": "The loop: prompts → current model samples K responses → humans, reward models, verifiers or LLM judges select → new SFT, preference and RL data → train next model → evaluate weak skills → targeted prompts. Llama 3 ran six such rounds; DeepSeek-R1 used its RL checkpoint to generate about 600K reasoning SFT samples.",
+      "ref": "The post-training data flywheel"
+    },
+    {
+      "id": "D01-q13",
+      "type": "mcq",
+      "difficulty": 1,
+      "prompt": "Two 2025 open-weight 32B dense models use almost the same architecture (RMSNorm, SwiGLU, RoPE, GQA) but differ by 10 points on a reasoning benchmark. Where should you look first?",
+      "options": [
+        {
+          "text": "Their training data: pretraining mix, mid-training data and post-training data",
+          "correct": true,
+          "why": "Right. The architecture recipe has converged and frameworks are open; the corpus, the mix and the post-training data are what labs do not share and what differs most."
+        },
+        {
+          "text": "The activation function",
+          "correct": false,
+          "why": "Both use SwiGLU here, and even when activations differ the effect is small (fractions of a point to a point). The misconception is that architecture tweaks are the main source of large capability gaps."
+        },
+        {
+          "text": "The tokenizer's vocabulary size alone",
+          "correct": false,
+          "why": "Vocabulary size affects efficiency and multilingual coverage, but rarely explains a 10-point reasoning gap between similar models. Data does."
+        },
+        {
+          "text": "The number of GPUs used",
+          "correct": false,
+          "why": "The GPU count changes wall-clock time, not what the model learns. Total compute matters, but the same compute on different data gives very different models (DCLM matched Llama 3 8B MMLU with 6.6x less compute)."
+        }
+      ],
+      "explanation": "Data is the main differentiator: filtered corpora, mixes and schedules, and especially post-training data (human preferences, SFT demonstrations, RL prompt sets and environments) are rarely released and cost the most effort.",
+      "ref": "Data as the differentiator between labs"
+    },
+    {
+      "id": "D01-q14",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "Your 15T-token plan gives math a 7% weight, but you have only 150B unique math tokens, so math would be seen 7 times. Which fix is the best?",
+      "options": [
+        {
+          "text": "Lower the overall math weight, add synthetic and rephrased math, and put more of the math in a late stage",
+          "correct": true,
+          "why": "Right. This brings epochs back under ~4 while keeping math strong where it matters most, as SmolLM3 did by raising math from 3% to 13% only in the final stage."
+        },
+        {
+          "text": "Keep 7 epochs; repetition is free",
+          "correct": false,
+          "why": "Repetition is nearly free only up to about 4 epochs; after that the value of repeated tokens decays toward zero and memorization rises (Muennighoff et al., 2023)."
+        },
+        {
+          "text": "Drop math entirely since you cannot get enough",
+          "correct": false,
+          "why": "Math data is one of the strongest levers for reasoning. Too few tokens is a reason to stretch and schedule them, not to give them up."
+        },
+        {
+          "text": "Increase the total budget to 30T tokens so math gets more variety",
+          "correct": false,
+          "why": "A bigger budget at the same 7% weight means 2.1T math tokens and 14 epochs: it makes the repetition problem worse, not better."
+        }
+      ],
+      "explanation": "Epochs = weight x budget / unique tokens = $0.07 \\times 15\\text{T} / 0.15\\text{T} = 7$. Fixes: reduce the weight (4% gives 4 epochs), grow the pool (synthetic problems, rephrased math pages, more extraction from PDFs), and concentrate math in a late stage where its effect is largest.",
+      "ref": "Worked example: where 15T tokens come from"
+    },
+    {
+      "id": "D01-q15",
+      "type": "free",
+      "difficulty": 2,
+      "prompt": "Contrast SFT data, preference data and RL (RLVR) data: for each, give the unit of one example, a typical dataset size, and what it changes in the model. Then explain why RL prompt sets can be much smaller than SFT sets yet still produce a lot of training signal.",
+      "reference_answer": "SFT: one example is a conversation (prompt and an ideal assistant response, maybe multi-turn with tool calls), loss on assistant tokens; typical size 10^5-10^6 examples, a few billion tokens (Tülu 3: 939K prompts; DeepSeek-V3: 1.5M). It teaches format, instruction following and, with long-CoT traces, the habit of reasoning before answering. Preference: one example is (prompt, chosen, rejected) or a ranking; typical size 10^5-10^6 pairs (Tülu 3 8B: 271K). It changes which of several plausible answers the model prefers: helpfulness, tone, safety, length. RLVR: one example is a prompt plus a checker (reference answer, unit tests, constraint checker) or an environment; typical size 10^4-10^5 prompts (Tülu 3: ~30K). It improves long reasoning, self-correction and tool use. RL sets can be small because the model generates its own training data: each prompt is sampled many times (e.g. 8-64 rollouts), every rollout is scored, and the prompts are reused across many training steps as the policy changes, so a small prompt set yields millions of scored on-policy tokens.",
+      "rubric": [
+        "Gives the correct unit for each: conversation/response for SFT, chosen-vs-rejected pair (or ranking) for preference, prompt plus checker/environment for RL",
+        "Gives plausible sizes: SFT ~10^5-10^6 examples, preference ~10^5-10^6 pairs, RL ~10^4-10^5 prompts",
+        "States what each changes: SFT format/instruction following, preference which answer is preferred (style, helpfulness, safety), RL reasoning/tool use/persistence",
+        "Explains that RL generates its own on-policy rollouts, many per prompt, scored by the verifier, so few prompts give much training signal"
+      ],
+      "explanation": "The key distinction is who writes the response. In SFT the dataset contains the response; in preference data it contains two responses and a judgment; in RL it contains only the question and a scoring rule, and the model writes the responses itself.",
+      "ref": "What data each stage needs"
+    },
+    {
+      "id": "D01-q16",
+      "type": "free",
+      "difficulty": 3,
+      "prompt": "You must choose the threshold of a new web quality classifier (keep top 10%, 25% or 50% of documents) for a 32B model that will train on 15T tokens. Design the experiment: model size and tokens for the ablations, how many runs, what to measure, an approximate cost, and how the 15T-token horizon affects your final decision.",
+      "reference_answer": "Run small-model ablations: e.g. a ~1-2B model on ~30-50B tokens per arm (FineWeb used 1.71B / 28B tokens). Three thresholds x 2 seeds = 6 runs, plus a no-filter baseline (2 more). Keep tokenizer, hyperparameters, token count and eval suite fixed; compare at equal training tokens. Measure downstream evals that move at small scale (HellaSwag, ARC, cloze-format MMLU, continuous likelihood metrics) and a held-out loss sanity check; also look at samples of what each threshold removes (e.g. does it drop code or math pages). Cost: 6ND for 1.71B x 28B is 2.9e20 FLOPs, about 200 H100-hours each at 40% MFU, so 8 runs are ~1,600 H100-hours, well under 0.1% of the 32B main run (~2M H100-hours). Confirm the top two at a larger scale (e.g. 7B, or longer runs ~350B tokens). The 15T horizon matters: compute the unique tokens each threshold keeps and the implied epochs at the planned mix weight. If top-10% gives the best small-scale score but would be repeated 5+ times in 15T, prefer a looser threshold, or use buckets: upsample the top bucket a few epochs and fill the rest with the 25-50% buckets (possibly rephrased), as Nemotron-CC did.",
+      "rubric": [
+        "Uses small proxy models with a concrete size and token count, one change at a time, equal tokens across arms",
+        "Includes multiple seeds and/or a baseline, and a larger-scale confirmation of finalists",
+        "Names suitable small-scale metrics (cloze/continuous likelihood, HellaSwag, ARC) and inspection of removed data",
+        "Gives a cost estimate from 6ND with GPU-hours of roughly the right magnitude and compares it to the main run",
+        "Explains that at 15T tokens the strictest filter may force too many epochs, so the decision must weigh quality against unique tokens (ranked buckets, upsampling, rephrasing)"
+      ],
+      "explanation": "A good answer treats the threshold as an experiment with a budget, and then corrects the small-scale winner for the long horizon: the best quality filter at 28B tokens is not automatically the best for a 15T-token run.",
+      "ref": "Ablations with small-model proxies"
+    }
+  ]
+}

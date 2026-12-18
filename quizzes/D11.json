@@ -1,0 +1,260 @@
+{
+  "lesson": "D11",
+  "questions": [
+    {
+      "id": "D11-q01",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "From labels to a training signal",
+      "prompt": "You train a Bradley-Terry reward model. After training, you add $+5$ to the reward of **every** response. What happens to the model's predicted preference probabilities and its training loss?",
+      "options": [
+        {"text": "Nothing changes: Bradley-Terry depends only on the difference $r(x,y_w) - r(x,y_l)$, so a constant shift cancels.", "correct": true, "why": "Correct. $\\sigma((r_w+5) - (r_l+5)) = \\sigma(r_w - r_l)$. This is also why RM scales are arbitrary and raw scores should not be compared across prompts without normalising."},
+        {"text": "Every response now looks better, so all preference probabilities rise toward 1.", "correct": false, "why": "This treats the reward as an absolute probability of being good. A preference is a comparison: both sides rise by 5, so the gap and the probability are unchanged."},
+        {"text": "The loss falls, because larger rewards give larger sigmoid values.", "correct": false, "why": "The sigmoid is applied to the difference of rewards, not to each reward. A uniform shift leaves the difference, and so the loss, exactly the same."},
+        {"text": "The probabilities stay the same but the loss changes, because the loss uses raw rewards.", "correct": false, "why": "The loss is $-\\log\\sigma(r_w - r_l)$; it also uses only the difference. Nothing in Bradley-Terry sees the absolute level."}
+      ],
+      "explanation": "Bradley-Terry: $P(y_w \\succ y_l) = \\sigma(r(x,y_w) - r(x,y_l))$, loss $-\\log\\sigma(r_w - r_l)$. Any constant added to all rewards cancels in the difference. Consequence: RM outputs are identified only up to a per-prompt offset, so before you use them as RL rewards you normalise (e.g. subtract a per-prompt baseline)."
+    },
+    {
+      "id": "D11-q02",
+      "type": "numeric",
+      "difficulty": 1,
+      "ref": "Rankings and ratings",
+      "prompt": "An annotator gives a full ranking of $K = 7$ responses to one prompt. How many (chosen, rejected) preference pairs does this ranking imply?",
+      "answer": 21,
+      "tolerance": 0.0,
+      "unit": "pairs",
+      "common_errors": [
+        {"value": 42, "why": "You counted ordered pairs $K(K-1)$. Each unordered pair gives one (chosen, rejected) example because the ranking already says which one wins, so divide by 2."},
+        {"value": 6, "why": "You counted only adjacent pairs (1 vs 2, 2 vs 3, ...). A full ranking also says 1 beats 3, 1 beats 7, and so on: every pair is ordered."},
+        {"value": 49, "why": "You used $K^2$, which includes each response paired with itself and both orders. Use $\\binom{K}{2} = K(K-1)/2$."}
+      ],
+      "explanation": "A full ranking orders every pair, so the number of pairs is $\\binom{7}{2} = 7 \\cdot 6 / 2 = 21$. InstructGPT used $K = 4$ to $9$ (6 to 36 pairs). These pairs are correlated, so InstructGPT trained on all pairs from one prompt as one batch element."
+    },
+    {
+      "id": "D11-q03",
+      "type": "numeric",
+      "difficulty": 2,
+      "ref": "Worked example: what one score gap means",
+      "prompt": "A reward model scores the chosen response $0.8$ and the rejected response $-0.4$. Under Bradley-Terry, what probability does it assign to the chosen response winning? Give a number between 0 and 1.",
+      "answer": 0.7685,
+      "tolerance": 0.01,
+      "common_errors": [
+        {"value": 0.5987, "why": "You computed $\\sigma(0.8 + (-0.4)) = \\sigma(0.4)$: you added the rewards. Bradley-Terry uses the difference $0.8 - (-0.4) = 1.2$."},
+        {"value": 0.2315, "why": "That is the probability that the rejected response wins, $\\sigma(-1.2)$. The chosen side gets $\\sigma(+1.2)$."},
+        {"value": 1.2, "why": "That is the score gap (the logit), not a probability. Apply the sigmoid: $\\sigma(1.2) \\approx 0.769$."},
+        {"value": 0.2633, "why": "That is the per-pair loss $-\\log\\sigma(1.2)$ in nats, not the probability."}
+      ],
+      "explanation": "Gap $= 0.8 - (-0.4) = 1.2$. $P = \\sigma(1.2) = 1/(1 + e^{-1.2}) \\approx 0.769$. The loss on this pair is $-\\log 0.769 \\approx 0.263$ nats."
+    },
+    {
+      "id": "D11-q04",
+      "type": "numeric",
+      "difficulty": 2,
+      "ref": "Measuring agreement",
+      "prompt": "Two annotators label the same 1,000 pairs. They agree on 78% of them. Each annotator independently picks \"response A\" 60% of the time and \"response B\" 40% of the time. What is Cohen's $\\kappa$?",
+      "answer": 0.5417,
+      "tolerance": 0.02,
+      "common_errors": [
+        {"value": 0.56, "why": "You assumed chance agreement $p_e = 0.5$. With 60/40 label frequencies, $p_e = 0.6^2 + 0.4^2 = 0.52$."},
+        {"value": 0.78, "why": "That is raw agreement $p_o$. Kappa subtracts the agreement you would get by chance: $\\kappa = (p_o - p_e)/(1 - p_e)$."},
+        {"value": 0.26, "why": "You computed $p_o - p_e$ but forgot to divide by $1 - p_e = 0.48$."}
+      ],
+      "explanation": "Chance agreement: both say A with probability $0.6 \\times 0.6 = 0.36$, both say B with $0.4 \\times 0.4 = 0.16$, so $p_e = 0.52$. $\\kappa = (0.78 - 0.52)/(1 - 0.52) = 0.26/0.48 \\approx 0.54$: moderate agreement. Raw agreement looks higher than it is when one label is more common."
+    },
+    {
+      "id": "D11-q05",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "Measuring agreement",
+      "prompt": "On your helpfulness task, two independent annotators agree on 70% of pairs. Your 32B reward model agrees with a held-out annotator's labels on 69% of pairs. A teammate proposes training a 70B reward model to push accuracy to 80%. What is the best response?",
+      "options": [
+        {"text": "The RM is already near the human agreement ceiling; a bigger RM will mostly fit label noise. Improve the labels instead: filter near-ties, use more annotators per item, sharpen guidelines.", "correct": true, "why": "Correct. If humans agree 70% of the time, the label itself is wrong or arbitrary on a large fraction of pairs. Llama 2's RM shows the pattern: 80.7% on 'significantly better' pairs but 54.7% on near-ties."},
+        {"text": "Train the 70B RM: RM accuracy scales with parameters, so 80% is a reasonable target.", "correct": false, "why": "Scale helps only when there is learnable signal left. With 70% inter-annotator agreement, about 30% of labels are disputed, so an 80% 'agreement' target on this distribution is not meaningful."},
+        {"text": "Train longer: 69% means the RM is underfitting.", "correct": false, "why": "RMs overfit quickly (InstructGPT saw overfitting after one epoch). Matching the human-human agreement level is a sign of a ceiling, not underfitting."},
+        {"text": "Replace the humans with an LLM judge, which will give 100% self-consistent labels.", "correct": false, "why": "Self-consistency is not correctness. Judges have their own position and length biases, and UltraFeedback measured only 59.7% GPT-4 agreement with individual humans."}
+      ],
+      "explanation": "Inter-annotator agreement bounds how well any model can predict a single annotator's label on the same distribution. The productive levers are label quality (multiple annotators, aggregation, dropping near-ties, better guidelines) and choosing clearer pairs, not RM size."
+    },
+    {
+      "id": "D11-q06",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "From labels to a training signal",
+      "prompt": "InstructGPT collected rankings of $K = 4$ to $9$ responses. Why did they train on all $\\binom{K}{2}$ pairs from one prompt as **one batch element** instead of shuffling the pairs into the dataset?",
+      "options": [
+        {"text": "The pairs from one ranking are highly correlated; shuffled, each response appeared in up to $K-1$ separate updates and the RM overfit within one epoch. One batch element per prompt also needs only $K$ forward passes.", "correct": true, "why": "Correct. Both reasons are stated in the paper: overfitting from correlated comparisons, and compute (one forward pass per response, not per pair)."},
+        {"text": "Shuffling would break the causal attention mask across pairs.", "correct": false, "why": "Each pair is scored by separate forward passes; nothing about attention masks links different pairs. The problem is statistical correlation, not masking."},
+        {"text": "Bradley-Terry cannot be applied to more than two responses, so they had to merge them.", "correct": false, "why": "They still apply Bradley-Terry per pair, just grouped. The multi-item generalisation (Plackett-Luce) exists, but that is not why they batched."},
+        {"text": "To give each prompt equal weight regardless of $K$, since larger $K$ is lower quality.", "correct": false, "why": "Equal weighting is a side effect, not the stated reason, and there is no claim that larger $K$ is lower quality. The reasons were overfitting from correlated pairs and compute."}
+      ],
+      "explanation": "A ranking of $K$ responses produces $\\binom{K}{2}$ pairs that share the prompt and responses. Treated as independent examples they cause overfitting in one pass. Grouping them per prompt fixed this and saved compute: one forward pass per response, then all pairwise losses computed from the $K$ scalars."
+    },
+    {
+      "id": "D11-q07",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "Why on-policy matters",
+      "prompt": "You run DPO on your 32B SFT model using a public preference set where chosen responses come from GPT-4-class models and rejected responses come from small 2023 open models. Gains are small. What is the most likely data-level reason?",
+      "options": [
+        {"text": "The pairs are off-policy: DPO pushes down rejected responses your model would almost never generate, and the easiest feature separating chosen from rejected is source style, not quality.", "correct": true, "why": "Correct. The gradient acts where your model puts probability. Lowering the likelihood of text it never writes changes little, and 'sounds like GPT-4' is a cheaper feature than 'is more correct'."},
+        {"text": "The chosen responses are too good; DPO only works when chosen and rejected are both from your model.", "correct": false, "why": "Strong chosen responses are fine (delta learning even shows weak-vs-weaker pairs work). The issue is that the rejected side and style are far from your model's distribution."},
+        {"text": "The dataset is too small; public sets need at least 10M pairs to help a 32B model.", "correct": false, "why": "Size is not the bottleneck: HelpSteer2 with about 10k pairs trained a strong RM. Distribution match and label clarity matter more than raw count."},
+        {"text": "DPO requires a reward model; without one, preference pairs cannot help.", "correct": false, "why": "DPO's whole point is to optimise the Bradley-Terry likelihood directly with an implicit reward. No separate RM is needed (M16)."}
+      ],
+      "explanation": "Off-policy pairs mismatch your model's distribution. Tülu 3 showed adding on-policy SFT samples improved downstream DPO; Llama 2/3 re-collected data on the latest checkpoint every round. Fix: sample at least one response per pair from your own latest checkpoint and label it."
+    },
+    {
+      "id": "D11-q08",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "Iterative rounds",
+      "prompt": "In Llama 3's six post-training rounds, which preference data went into reward-model training and which into DPO?",
+      "options": [
+        {"text": "RM: all preference data collected so far. DPO: mainly the most recent batches, collected with the best models from the previous round.", "correct": true, "why": "Correct. An RM benefits from broad accumulated coverage; DPO needs data close to the current policy, so it uses the freshest batches."},
+        {"text": "RM: only the latest batch. DPO: all data from every round.", "correct": false, "why": "This reverses the rule. Old pairs are off-policy for DPO but still useful coverage for a classifier like the RM."},
+        {"text": "Both used only the first round's data, to keep the target fixed.", "correct": false, "why": "A fixed first-round set becomes off-policy as the model improves; Llama 2 warned RM accuracy degrades if not exposed to the new sample distribution."},
+        {"text": "Both used only open-source preference sets such as UltraFeedback.", "correct": false, "why": "Llama 3 relied on in-house human annotation on its own models each round; open sets bootstrapped Llama 2's RMs early, but were not the main source."}
+      ],
+      "explanation": "Practical rule from Llama 3: RM data can accumulate (more coverage of the response space), DPO data should be fresh (on-policy). Both used only pairs labelled 'significantly better' or 'better'."
+    },
+    {
+      "id": "D11-q09",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "Position bias and self-preference in judges",
+      "prompt": "You use an LLM judge to label 500k pairs. On a check set, swapping the order of the two responses flips the verdict 30% of the time. What is the standard fix?",
+      "options": [
+        {"text": "Query the judge in both orders and average the two preference probabilities (or call it a tie when they disagree), and drop low-confidence pairs.", "correct": true, "why": "Correct. This is the RLAIF and MT-Bench approach. It cancels position bias, and disagreement across orders is a free signal that the pair is a near-tie."},
+        {"text": "Always put the response you expect to be better in the second slot, because judges prefer the last thing they read.", "correct": false, "why": "The direction of bias differs across judges (MT-Bench found most favour the first slot), and putting your guess in a slot injects your own bias into labels."},
+        {"text": "Raise the sampling temperature of the judge so its errors average out.", "correct": false, "why": "Temperature adds random noise; position bias is systematic, so it does not average out. You must remove it by design (both orders)."},
+        {"text": "Use a smaller judge, since small models have less capacity to form biases.", "correct": false, "why": "The opposite holds: RLAIF found PaLM 2 XS preferred the same position after a swap 56% of the time versus 18% for PaLM 2 L. Smaller judges are more position-biased."}
+      ],
+      "explanation": "Position bias is systematic, so you remove it by symmetric evaluation: score (A, B) and (B, A), average $p_{AB}$ and $1 - p_{BA}$. Use a judge stronger than the policy and from a different family to also limit self-preference."
+    },
+    {
+      "id": "D11-q10",
+      "type": "mcq",
+      "difficulty": 3,
+      "ref": "Worked example: is your RM just a length detector?",
+      "prompt": "On a 2,000-pair RM test set, the chosen response is longer in 70% of pairs. Your RM has 74% overall accuracy. On the 600 pairs where the chosen response is **shorter**, its accuracy is 45%. What should you conclude?",
+      "options": [
+        {"text": "The RM has mostly learned 'longer is better'; it beats a length-only rule overall but is worse than chance when quality and length disagree. Rebalance or control length in the training pairs before using it for RL.", "correct": true, "why": "Correct. Below 50% on the length-flipped slice means length overrides quality for this RM. An RL policy would exploit this by writing longer answers."},
+        {"text": "The RM is fine: 74% is above the 70% length baseline, which proves it uses content.", "correct": false, "why": "Overall accuracy hides the failure. A small margin over a length rule, plus sub-chance accuracy when length points the wrong way, shows length dominates."},
+        {"text": "The 600-pair slice is too small to say anything; ignore it.", "correct": false, "why": "With 600 pairs the standard error is about $\\sqrt{0.45 \\cdot 0.55/600} \\approx 2$ points, so 45% is clearly below 50%. The slice is informative."},
+        {"text": "The labels on the shorter-chosen pairs must be wrong, so drop those pairs from the test set.", "correct": false, "why": "Shorter answers are often genuinely better (concise and correct). Dropping them hides the bias instead of fixing it; they are exactly the pairs an RL policy needs the RM to get right."}
+      ],
+      "explanation": "Compare against trivial baselines and evaluate on slices where a nuisance feature points the wrong way. If the RM fails the length-flipped slice, fix the data: balance 'chosen longer' near 50%, cap length gaps (OLMo 3: 100 tokens), and instruct judges not to reward length."
+    },
+    {
+      "id": "D11-q11",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "Delta learning: pairs without a judge",
+      "prompt": "You build DPO pairs with delta learning: chosen from Qwen3 32B, rejected from Qwen3 0.6B, with no judge. What is the main data risk to check before training?",
+      "options": [
+        {"text": "The pairs also differ in nuisance features such as length and style, so the model can learn 'be longer / sound like the big model' along with real quality. Check and cap length differences.", "correct": true, "why": "Correct. OLMo 3 observed that delta-learning pairs had a length bias (bigger models write longer) and capped the chosen-minus-rejected gap at 100 tokens for chat pairs."},
+        {"text": "Because both responses are weaker than your final model, the pairs can carry no useful signal.", "correct": false, "why": "This is the misconception delta learning refutes: the difference between two weak responses can still improve a stronger student (Geng et al. 2025), even when SFT on the chosen side hurts."},
+        {"text": "The 0.6B response is sometimes better, so the labels are always wrong.", "correct": false, "why": "Some labels will be wrong, but 'always' is false. The recipe relies on the strong model being better on average; spot-check with a judge if needed."},
+        {"text": "DPO requires both responses to come from the policy, so cross-model pairs are invalid.", "correct": false, "why": "DPO accepts any pair; on-policy data tends to help, but off-policy pairs are valid inputs. OLMo 3 used exactly these cross-model pairs successfully."}
+      ],
+      "explanation": "Delta learning gets labels for free from a known capability gap. The cost: every systematic difference between the two models becomes a learnable feature. Measure length and style gaps and control them."
+    },
+    {
+      "id": "D11-q12",
+      "type": "multi",
+      "difficulty": 2,
+      "ref": "Length bias",
+      "prompt": "Which of these are valid ways to reduce length bias in a preference dataset or in evaluation built on it? Select all that apply.",
+      "options": [
+        {"text": "Rebalance so that, within each category, the chosen response is longer in roughly half of the pairs.", "correct": true, "why": "Correct. If length does not predict the label, the RM cannot use it as a shortcut."},
+        {"text": "Cap the token-length difference between chosen and rejected (e.g. 100 tokens).", "correct": true, "why": "Correct. OLMo 3 did exactly this for its chat and multi-turn preference subsets."},
+        {"text": "Fit a regression of the judge's preference on length difference and report the preference at zero length difference.", "correct": true, "why": "Correct. This is Length-Controlled AlpacaEval; it raised correlation with Chatbot Arena from 0.94 to 0.98."},
+        {"text": "Tell judges and annotators to prefer the shortest response that fully answers the request.", "correct": true, "why": "Correct. Guidelines are a first line of defence, though you must still measure because instructions are not always followed."},
+        {"text": "Always pick the longer response as chosen, since longer answers contain more information.", "correct": false, "why": "This hard-codes the bias. Length correlates with detail but also with padding; Singhal et al. showed a length-only reward reproduces most RLHF gains in their settings, which is a warning, not a recipe."},
+        {"text": "Train the reward model for more epochs so it learns past the length shortcut.", "correct": false, "why": "More epochs on the same biased data reinforce the shortcut and add overfitting. The fix is in the data, not the training length."}
+      ],
+      "explanation": "Length bias is a data property: the label is correlated with length. Remove the correlation (rebalance, cap gaps), tell labellers what you want, and control for length at evaluation time with regression. Training harder on biased data does not help."
+    },
+    {
+      "id": "D11-q13",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "RewardBench 2",
+      "prompt": "RewardBench gives each item one chosen and one rejected response; RewardBench 2 gives one correct and three incorrect responses (best-of-4). What is the random-guess accuracy on RewardBench 2, and why the change?",
+      "options": [
+        {"text": "25%; a lower chance baseline leaves more headroom and makes scores harder to saturate.", "correct": true, "why": "Correct. The RM must rank the correct response above all three distractors; random picks succeed 1 time in 4."},
+        {"text": "50%; it is still a binary decision per pair.", "correct": false, "why": "RewardBench 2 scores an item correct only if the correct response is ranked first among four, not per pair, so chance is 1/4."},
+        {"text": "12.5%; there are 8 possible orderings of the incorrect responses.", "correct": false, "why": "Only the position of the correct response matters (4 possibilities), not the order of distractors. Chance is 25%."},
+        {"text": "75%; a random RM ranks the correct response above at least one distractor most of the time.", "correct": false, "why": "Beating one distractor is not enough; the metric requires beating all three. Chance is 25%."}
+      ],
+      "explanation": "Best-of-4 lowers chance from 50% to 25%. Combined with new, unseen WildChat prompts and six domains (Factuality, Precise IF, Math, Safety, Focus, Ties), leading RMs scored about 20 points lower than on RewardBench."
+    },
+    {
+      "id": "D11-q14",
+      "type": "order",
+      "difficulty": 1,
+      "ref": "LLM judges as annotators",
+      "prompt": "Put the steps of an UltraFeedback-style AI-feedback pipeline in order.",
+      "items": [
+        "Collect a large, diverse set of prompts from several sources",
+        "Sample several responses per prompt from different models in a model pool (plus your own SFT model for on-policy data)",
+        "Ask a strong judge to score each response per aspect with a written rubric, writing a rationale before each score",
+        "Average aspect scores and binarise: highest-scored response as chosen, a lower-scored one as rejected",
+        "Filter near-ties, check length balance, and decontaminate before training the RM or running DPO"
+      ],
+      "explanation": "Prompts first (coverage), then diverse responses (so there is a quality spread to judge), then rubric-based judging with rationales, then binarisation into pairs, then quality control. Tülu 3 followed the same order with GPT-4o as judge and on-policy samples added at step 2."
+    },
+    {
+      "id": "D11-q15",
+      "type": "numeric",
+      "difficulty": 3,
+      "ref": "Worked example: budgeting a human preference set",
+      "prompt": "You plan 50,000 human comparisons. Each takes 8 minutes. Annotators cost \\$45 per hour all-in. Every item is labelled by **two** annotators (for agreement), and review and rework add 20% on top. What is the total cost in US dollars?",
+      "answer": 720000,
+      "tolerance": 0.02,
+      "unit": "USD",
+      "common_errors": [
+        {"value": 300000, "why": "That is one annotator per item with no overhead. Multiply by 2 annotators and by 1.2 for review and rework."},
+        {"value": 600000, "why": "You doubled for two annotators but forgot the 20% review/rework overhead (×1.2)."},
+        {"value": 360000, "why": "You added the 20% overhead but forgot that every item is labelled twice (×2)."},
+        {"value": 18000000, "why": "You multiplied minutes by the hourly rate. Convert 8 minutes to 8/60 hours first."}
+      ],
+      "explanation": "Hours: $50{,}000 \\times 8/60 = 6{,}667$ h. One pass: $6{,}667 \\times 45 = \\$300{,}000$. Two annotators: $\\$600{,}000$. Plus 20%: $\\$720{,}000$. This is in the range Lambert describes for a smaller preference contract (~\\$500K), which is why most open projects now use AI feedback and keep human data for evaluation and safety."
+    },
+    {
+      "id": "D11-q16",
+      "type": "free",
+      "difficulty": 3,
+      "ref": "Why on-policy matters",
+      "prompt": "Explain why on-policy preference data tends to work better than off-policy data for DPO and RLHF. Then sketch a round-based preference-data pipeline for a 32B model, saying what data the RM and the DPO step use in each round.",
+      "reference_answer": "Preference optimisation raises the likelihood of chosen and lowers the likelihood of rejected responses. If the rejected responses come from other, weaker models, they lie where the policy puts almost no probability, so pushing them down changes little about what the policy samples. Off-policy pairs also let the model learn source style (e.g. 'sounds like GPT-4') instead of quality. For RLHF, the reward model is a classifier trained on some response distribution; as the policy improves, its samples move away from that distribution and RM accuracy drops (Llama 2), so the RM must see samples from the current policy. Evidence: Tajwar et al. 2024 (on-policy sampling and negative gradients beat offline objectives), Tülu 3 ablation (adding on-policy SFT samples improved DPO). Pipeline: start from the SFT checkpoint; each round, take fresh and harder prompts, sample 2-4 responses per prompt from the current best checkpoint(s) with varied temperature or system prompts (and optionally a strong reference model for a good chosen side); label with humans and/or a debiased judge (both orders, rubric, length controls), keep only clear-gap pairs; train the RM on all accumulated pairs (coverage), run DPO mainly on the newest round's pairs (on-policy); evaluate (RewardBench 2, best-of-N on held-out prompts, length and sycophancy slices); promote the best checkpoint and repeat for several rounds (Llama 3 used six).",
+      "rubric": [
+        "States that DPO/RLHF gradients act on the policy's own probability mass, so lowering the likelihood of responses the policy never generates has little effect.",
+        "Mentions RM distribution shift: an RM trained on old samples loses accuracy on the improved policy's samples.",
+        "Mentions style/source confounding (the model can learn which model wrote the response instead of quality).",
+        "Pipeline samples responses from the latest checkpoint each round and ensures a usable quality gap (varied sampling, reference model, or edits).",
+        "Specifies RM trained on accumulated data and DPO mainly on the freshest batch, with filtering of near-ties and bias checks.",
+        "Includes an evaluation step between rounds (e.g. best-of-N, RewardBench 2, length/sycophancy slices)."
+      ],
+      "explanation": "On-policy data matters because the optimisation acts on the policy's distribution and because RMs are accurate only near the data they saw. The standard practice (Llama 2/3, Tülu 3) is iterative rounds: accumulate for the RM, refresh for DPO."
+    },
+    {
+      "id": "D11-q17",
+      "type": "free",
+      "difficulty": 3,
+      "ref": "Beyond benchmarks",
+      "prompt": "You must choose one of three candidate reward models to use for PPO/GRPO on your 32B chat model. Describe an evaluation plan that goes beyond a single benchmark number, and say what result would make you reject a candidate.",
+      "reference_answer": "1) Benchmarks: run RewardBench 2 (best-of-4, 25% chance; report per domain: Factuality, Precise IF, Math, Safety, Focus, Ties) and optionally RewardBench/RM-Bench, after checking the RM training sets for contamination with these prompts. Compare differences with paired tests (McNemar) because a 1-2 point gap on ~1,000 items is within noise. 2) On-policy best-of-N: on held-out prompts sample N=16 responses from my own policy, let each RM pick the best, and measure judge or human win rate and verifiable accuracy (math, code) of the selected responses versus random selection. 3) Bias slices: accuracy on length-flipped pairs (chosen shorter), sycophancy probes (user asserts a falsehood), safety over-refusal pairs, position/format controls; check correlation of RM score with length on equal-quality responses. 4) Lineage: prefer an RM initialised from the same model family/SFT checkpoint as the policy (RewardBench 2 finding). 5) Short RL run: a few hundred steps with each top candidate; track RM reward, response length, refusal rate and held-out verifiable accuracy. Reject an RM if: it is below chance on a length-flipped slice, best-of-N with it does not beat random selection on my policy's samples, or in the short RL run the RM reward rises while held-out accuracy/judge win rate falls or length explodes (over-optimization).",
+      "rubric": [
+        "Uses RewardBench 2 (or similar) per-domain results and treats small differences with a significance check.",
+        "Includes an on-policy test: best-of-N selection on samples from the actual policy.",
+        "Includes bias slices (length-flipped pairs, sycophancy, safety/over-refusal or position).",
+        "Considers lineage match between RM and policy.",
+        "Includes a short RL run monitoring reward vs held-out quality and length for over-optimization.",
+        "Gives concrete rejection criteria tied to these tests."
+      ],
+      "explanation": "Benchmark accuracy is a weak predictor of RL outcomes on its own. A credible plan combines per-domain benchmark scores with on-policy best-of-N, bias slices, lineage, and a short RL run that would reveal over-optimization early."
+    }
+  ]
+}

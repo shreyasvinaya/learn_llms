@@ -1,0 +1,485 @@
+{
+  "lesson": "M04",
+  "questions": [
+    {
+      "id": "M04-q01",
+      "type": "mcq",
+      "difficulty": 1,
+      "prompt": "You stack 10 linear layers (no activation functions between them) of width 4096. What can this network represent?",
+      "options": [
+        {
+          "text": "Only a single linear (affine) map; the 10 layers collapse into one matrix product.",
+          "correct": true,
+          "why": "Correct. $W_{10}\\cdots W_1 x$ is one matrix times $x$ (plus a combined bias). Depth adds nothing without a nonlinearity."
+        },
+        {
+          "text": "Any continuous function, because it is deep and wide.",
+          "correct": false,
+          "why": "Depth and width only add expressive power when there is a nonlinearity between layers. Without one, the composition of linear maps is linear."
+        },
+        {
+          "text": "Polynomials up to degree 10, one degree per layer.",
+          "correct": false,
+          "why": "Multiplying weight matrices does not multiply the input by itself; the input still enters only to the first power. Degree-10 terms would need products of inputs, which linear layers never form."
+        },
+        {
+          "text": "A linear map whose rank is 10 times larger than one layer's.",
+          "correct": false,
+          "why": "The rank of a product can never exceed the rank of any factor. Stacking can only keep or reduce rank, never raise it beyond 4096."
+        }
+      ],
+      "explanation": "$W_2(W_1x + b_1) + b_2 = (W_2W_1)x + (W_2b_1 + b_2)$. This is why every MLP puts an elementwise nonlinearity (ReLU, GELU, SiLU, or a gated unit) between its linear layers.",
+      "ref": "The linear layer"
+    },
+    {
+      "id": "M04-q02",
+      "type": "mcq",
+      "difficulty": 3,
+      "prompt": "Which statement correctly describes what the universal approximation theorem guarantees?",
+      "options": [
+        {
+          "text": "For any continuous function on a bounded region and any accuracy, there exist weights of a wide enough one-hidden-layer MLP (non-polynomial activation) that reach that accuracy.",
+          "correct": true,
+          "why": "Correct. It is an existence result about expressiveness, nothing more."
+        },
+        {
+          "text": "Gradient descent on a wide enough MLP will find weights that approximate any continuous function.",
+          "correct": false,
+          "why": "The theorem says nothing about optimization. Suitable weights exist, but nothing guarantees SGD finds them."
+        },
+        {
+          "text": "A one-hidden-layer MLP with about as many units as input dimensions approximates any function.",
+          "correct": false,
+          "why": "The theorem gives no useful bound on width; the number of units needed can grow exponentially with input dimension. This is part of why depth matters in practice."
+        },
+        {
+          "text": "A network that fits the training data well will also generalize to new data.",
+          "correct": false,
+          "why": "Approximation is about representing one function; generalization from finite samples is a separate question the theorem does not address."
+        }
+      ],
+      "explanation": "The ReLU picture: each hidden unit adds a hinge, and a weighted sum of hinges is a piecewise-linear function that can trace any continuous curve given enough hinges. Existence of weights ≠ learnability ≠ generalization ≠ efficiency.",
+      "ref": "Universal approximation intuition"
+    },
+    {
+      "id": "M04-q03",
+      "type": "numeric",
+      "difficulty": 2,
+      "prompt": "A baseline transformer with $d = 6144$ uses a GELU MLP with $f = 4d$. You switch to SwiGLU and want exactly the same MLP parameter count (no biases). What intermediate width $f$ should the SwiGLU MLP use?",
+      "answer": 16384,
+      "tolerance": 0.01,
+      "common_errors": [
+        {
+          "value": 24576,
+          "why": "That keeps $f = 4d$. SwiGLU has three matrices (gate, up, down), so at $f = 4d$ it has 1.5× the parameters of the GELU MLP."
+        },
+        {
+          "value": 12288,
+          "why": "That is $2d$: you divided the 4d MLP's $8d^2$ by 4 matrices instead of 3. Solve $3df = 8d^2$."
+        },
+        {
+          "value": 8192,
+          "why": "That is $\\tfrac43 d$. Check the equation: SwiGLU has $3df$ parameters and the GELU MLP has $2d \\cdot 4d = 8d^2$, so $f = 8d/3$."
+        }
+      ],
+      "explanation": "$3 d f = 2 d (4 d) \\Rightarrow f = \\tfrac83 d = \\tfrac83 \\times 6144 = 16384$. Shazeer (2020) cut $d_\\text{ff}$ by 2/3 for this reason, and Llama uses $\\tfrac23 \\cdot 4d$ rounded to a multiple of 256.",
+      "ref": "Matching parameter count: the 8/3 rule"
+    },
+    {
+      "id": "M04-q04",
+      "type": "numeric",
+      "difficulty": 2,
+      "prompt": "Qwen3-32B has $d = 5120$, $L = 64$ layers and a SwiGLU MLP with intermediate size $f = 25{,}600$, no biases. How many parameters (in billions) are in all MLP blocks together?",
+      "answer": 25.17,
+      "tolerance": 0.02,
+      "unit": "billion parameters",
+      "common_errors": [
+        {
+          "value": 16.78,
+          "why": "You counted two matrices per MLP. SwiGLU has three: gate, up and down, each d × f."
+        },
+        {
+          "value": 0.3932,
+          "why": "That is one layer. Multiply by all 64 layers."
+        },
+        {
+          "value": 50.33,
+          "why": "You multiplied by 2, perhaps confusing FLOPs per token (2 per parameter) with parameters."
+        }
+      ],
+      "explanation": "$3 \\times 5120 \\times 25600 = 393.2$M per layer; $\\times 64 = 25.17$B. That is about 77% of the model's 32.8B parameters; attention is about 6.0B and the untied embedding plus head about 1.56B.",
+      "ref": "Worked example: where Qwen3-32B's parameters live"
+    },
+    {
+      "id": "M04-q05",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "Which expression is the SwiGLU MLP used in Llama and Qwen3 (row-vector input $x$, no biases)?",
+      "options": [
+        {
+          "text": "$\\big(\\mathrm{SiLU}(xW_\\text{gate}) \\odot xW_\\text{up}\\big)W_\\text{down}$",
+          "correct": true,
+          "why": "Correct: two parallel projections, SiLU on the gate branch only, elementwise product, then the down projection."
+        },
+        {
+          "text": "$\\mathrm{SiLU}\\big(xW_\\text{gate}\\, W_\\text{up}\\big)W_\\text{down}$",
+          "correct": false,
+          "why": "This chains the projections in series. In a GLU the gate and up projections act on the same input in parallel, and their outputs are multiplied elementwise."
+        },
+        {
+          "text": "$\\big(\\mathrm{SiLU}(xW_\\text{gate}) + xW_\\text{up}\\big)W_\\text{down}$",
+          "correct": false,
+          "why": "Adding the branches loses the gating. The multiplicative interaction (one branch scales the other) is the whole point of a gated linear unit."
+        },
+        {
+          "text": "$\\mathrm{SiLU}\\big(\\sigma(xW_\\text{gate}) \\odot xW_\\text{up}\\big)W_\\text{down}$",
+          "correct": false,
+          "why": "This mixes the original sigmoid GLU with an extra SiLU. SwiGLU replaces the sigmoid gate with SiLU (Swish with $\\beta = 1$); there is no nonlinearity after the product."
+        }
+      ],
+      "explanation": "GLU: $\\sigma(xW) \\odot xV$. Shazeer (2020) swapped $\\sigma$ for SiLU (SwiGLU) or GELU (GeGLU) and used it as the transformer FFN. Implementations often fuse gate and up into one $d \\times 2f$ matmul.",
+      "ref": "Gated linear units: GLU, SwiGLU, GeGLU"
+    },
+    {
+      "id": "M04-q06",
+      "type": "mcq",
+      "difficulty": 1,
+      "prompt": "What does RMSNorm drop compared with LayerNorm?",
+      "options": [
+        {
+          "text": "The mean subtraction and the learned bias; it divides by the root mean square and applies only a learned gain.",
+          "correct": true,
+          "why": "Correct. $\\mathrm{RMSNorm}(x) = \\gamma \\odot x / \\sqrt{\\tfrac1d \\sum x_k^2 + \\epsilon}$."
+        },
+        {
+          "text": "The learned gain; it only subtracts the mean.",
+          "correct": false,
+          "why": "It is the other way round: RMSNorm keeps the gain γ and removes the mean subtraction and bias β."
+        },
+        {
+          "text": "The per-token statistics; it uses running averages over the training set instead.",
+          "correct": false,
+          "why": "Running averages are a BatchNorm idea. RMSNorm computes its statistic per token, exactly like LayerNorm, at training and inference."
+        },
+        {
+          "text": "The division; it only centers the vector.",
+          "correct": false,
+          "why": "Division by the RMS is the part RMSNorm keeps. It is the re-scaling invariance that matters; re-centering is what it drops."
+        }
+      ],
+      "explanation": "RMSNorm keeps LayerNorm's re-scaling invariance (output unchanged if x is multiplied by c > 0), drops re-centering and the bias, uses one reduction instead of two, and matches LayerNorm's quality in practice.",
+      "ref": "RMSNorm"
+    },
+    {
+      "id": "M04-q07",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "Why do decoder-only LLMs not use BatchNorm?",
+      "options": [
+        {
+          "text": "Its statistics are computed across the batch, so a token's output depends on other sequences, training and inference behave differently, and token-by-token generation has no meaningful batch statistics.",
+          "correct": true,
+          "why": "Correct. Per-token norms (LayerNorm, RMSNorm) have none of these problems."
+        },
+        {
+          "text": "BatchNorm cannot be differentiated, so backprop does not work through it.",
+          "correct": false,
+          "why": "BatchNorm is differentiable (Karpathy's 'Backprop Ninja' derives its backward by hand). The problem is batch coupling, not differentiability."
+        },
+        {
+          "text": "BatchNorm has too many parameters for a large model.",
+          "correct": false,
+          "why": "BatchNorm has 2 parameters per feature, the same as LayerNorm. Parameter count is not the issue."
+        },
+        {
+          "text": "BatchNorm only works with ReLU, and LLMs use SwiGLU.",
+          "correct": false,
+          "why": "BatchNorm works with any activation. Its problem for LLMs is that it normalizes over the batch dimension."
+        }
+      ],
+      "explanation": "Other issues: padding in variable-length batches pollutes statistics, per-GPU micro-batches are small (noisy statistics), and syncing statistics across GPUs costs communication. LayerNorm and RMSNorm normalize each token over its own features.",
+      "ref": "BatchNorm"
+    },
+    {
+      "id": "M04-q08",
+      "type": "multi",
+      "difficulty": 2,
+      "prompt": "Select every correct reason (or fact) for LLMs using RMSNorm.",
+      "options": [
+        {
+          "text": "It needs one reduction per token (sum of squares) instead of two (mean, then variance), which makes the memory-bound kernel cheaper.",
+          "correct": true,
+          "why": "Correct. Zhang and Sennrich report 7%-64% running-time reduction across models; in a big LLM the saving is a few percent of step time."
+        },
+        {
+          "text": "Its quality is comparable to LayerNorm, as confirmed by every major open LLM family since Llama.",
+          "correct": true,
+          "why": "Correct. The mean-centering it drops turns out not to matter at scale."
+        },
+        {
+          "text": "It has no bias term, fitting the bias-free design of modern LLMs.",
+          "correct": true,
+          "why": "Correct. RMSNorm has only a gain vector."
+        },
+        {
+          "text": "It normalizes the residual stream itself, so the stream keeps unit RMS at every layer.",
+          "correct": false,
+          "why": "In pre-norm models RMSNorm normalizes the input to each sub-block, not the stream. The stream grows with depth, which is why a final norm is needed before the head."
+        },
+        {
+          "text": "It makes initialization irrelevant, because every input is rescaled to unit RMS.",
+          "correct": false,
+          "why": "Norms fix the scale of each sub-block's input, but the residual stream still sums 2L outputs. Init (small or depth-scaled output projections) still matters (M03)."
+        }
+      ],
+      "explanation": "RMSNorm is chosen because it is as good as LayerNorm, cheaper and simpler. It does not remove the need for careful init, and in a pre-norm model it does not normalize the residual stream.",
+      "ref": "Why LLMs use RMSNorm"
+    },
+    {
+      "id": "M04-q09",
+      "type": "numeric",
+      "difficulty": 1,
+      "prompt": "Qwen3-4B has vocabulary $V = 151{,}936$ and width $d = 2{,}560$, and ties its embedding and output head. How many parameters (in millions) does tying save compared with an untied head?",
+      "answer": 388.96,
+      "tolerance": 0.01,
+      "unit": "million parameters",
+      "common_errors": [
+        {
+          "value": 777.91,
+          "why": "That is the embedding plus a separate head (2Vd). Tying removes one copy, saving Vd."
+        },
+        {
+          "value": 0.389,
+          "why": "That is the answer in billions. The question asks for millions."
+        },
+        {
+          "value": 194.48,
+          "why": "You halved Vd. The head matrix is V × d, the same size as the embedding table, and tying removes all of it."
+        }
+      ],
+      "explanation": "$V d = 151{,}936 \\times 2{,}560 = 388{,}956{,}160 \\approx 389$M, about 10% of the 4B model. For Qwen3-32B the same table is 0.78B, only 2.4% of the model, which is why the 32B model unties.",
+      "ref": "Weight tying"
+    },
+    {
+      "id": "M04-q10",
+      "type": "mcq",
+      "difficulty": 3,
+      "prompt": "Qwen3-0.6B/1.7B/4B tie their embeddings; Qwen3-8B/14B/32B do not. What is the best explanation?",
+      "options": [
+        {
+          "text": "In small models the V × d table is a large fraction of all parameters, so tying saves a lot; in large models it is a few percent, and a separate head gives input and output roles their own geometry for little cost.",
+          "correct": true,
+          "why": "Correct. 389M of 4B (≈ 10%) vs 0.78B of 32.8B (≈ 2.4%)."
+        },
+        {
+          "text": "Tying is mathematically invalid for models deeper than about 30 layers.",
+          "correct": false,
+          "why": "Tying is valid at any depth; it is a design trade-off. Gemma 3 27B (62 layers) ties."
+        },
+        {
+          "text": "Large models use bigger vocabularies, so the embedding and head no longer have the same shape.",
+          "correct": false,
+          "why": "All Qwen3 dense sizes share the 151,936-token vocabulary, and embedding and head are always V × d, so shapes always match."
+        },
+        {
+          "text": "Untied heads have fewer parameters, which large models need for memory.",
+          "correct": false,
+          "why": "Untying adds V × d parameters. Large models untie despite the extra parameters, not to save them."
+        }
+      ],
+      "explanation": "Tying saves Vd parameters and gives every row gradient through the head, which helps rare tokens. It also forces 'what this token is' (input) and 'when it comes next' (output) into one matrix. The trade-off favors tying when Vd is a big share of the budget.",
+      "ref": "Weight tying"
+    },
+    {
+      "id": "M04-q11",
+      "type": "mcq",
+      "difficulty": 3,
+      "prompt": "In a pre-norm transformer, which statement about the residual stream is correct?",
+      "options": [
+        {
+          "text": "Every sub-block reads a normalized copy and adds its output, so nothing rescales the stream; its norm tends to grow with depth, and a final norm is applied before the output head.",
+          "correct": true,
+          "why": "Correct. This is why pre-norm models need a final norm and why output projections get small or depth-scaled init."
+        },
+        {
+          "text": "Each sub-block overwrites the stream with its output, so only the last layer's output reaches the head.",
+          "correct": false,
+          "why": "Residual adds never overwrite. The final state is the embedding plus the sum of every sub-block's write, which is why direct logit attribution and the logit lens work."
+        },
+        {
+          "text": "The RMSNorm before each sub-block keeps the stream at unit RMS at every layer.",
+          "correct": false,
+          "why": "The pre-norm normalizes only the copy fed into the sub-block. The stream itself is never normalized until the final norm."
+        },
+        {
+          "text": "Attention writes to the stream and MLPs read from it, but MLPs never write.",
+          "correct": false,
+          "why": "Both attention and MLP sub-blocks read (through a norm and a projection) and write (by adding a projection of their output)."
+        }
+      ],
+      "explanation": "$x_L = x_0 + \\sum_\\ell [\\mathrm{Attn}_\\ell + \\mathrm{MLP}_\\ell]$. The stream is a shared channel of width d. Norm growth with depth motivates output-side norms (OLMo 2, Gemma 3) and depth-scaled init.",
+      "ref": "The residual stream view"
+    },
+    {
+      "id": "M04-q12",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "Why do some labs (for example OLMo 2) exclude the token embedding table from weight decay?",
+      "options": [
+        {
+          "text": "Only rows of tokens present in a batch get gradient, so rare tokens' rows would be shrunk by decay at every step but rarely pushed back by gradients.",
+          "correct": true,
+          "why": "Correct. OLMo 2 reports that removing weight decay from embeddings kept embedding norms healthy and improved stability."
+        },
+        {
+          "text": "Embeddings have no gradient, so weight decay would be the only update.",
+          "correct": false,
+          "why": "Embeddings do get gradients (the sum of adjoints at each position where the token appears); they are just sparse."
+        },
+        {
+          "text": "Weight decay cannot be applied to integer-indexed tables.",
+          "correct": false,
+          "why": "The table holds ordinary float weights. AdamW can decay them; the question is whether you should."
+        },
+        {
+          "text": "Embeddings are frozen during pretraining.",
+          "correct": false,
+          "why": "Embeddings are trained like every other parameter. Freezing happens only in some fine-tuning setups."
+        }
+      ],
+      "explanation": "The embedding lookup costs no FLOPs and has a sparse gradient. Too-small embeddings can also produce large gradients in early layers, which OLMo 2 cites as a stability problem.",
+      "ref": "The embedding layer"
+    },
+    {
+      "id": "M04-q13",
+      "type": "numeric",
+      "difficulty": 1,
+      "prompt": "Inverted dropout with $p = 0.2$ is applied during training to an activation whose value is $3.0$, and the activation is kept (not dropped). What value comes out?",
+      "answer": 3.75,
+      "tolerance": 0.01,
+      "common_errors": [
+        {
+          "value": 2.4,
+          "why": "You multiplied by (1 − p). That is the old, non-inverted scheme applied at test time. Inverted dropout divides survivors by (1 − p) during training."
+        },
+        {
+          "value": 3.6,
+          "why": "You multiplied by (1 + p). The correct scale is 1/(1 − p) = 1.25, which keeps the expected value equal to the input."
+        },
+        {
+          "value": 3.0,
+          "why": "You forgot the rescaling. Without it, the expected output during training would be 0.8 × 3 = 2.4, not 3."
+        }
+      ],
+      "explanation": "$3.0 / (1 - 0.2) = 3.75$. Expectation: $0.8 \\times 3.75 + 0.2 \\times 0 = 3.0$, so evaluation can use the activation unchanged.",
+      "ref": "What dropout does"
+    },
+    {
+      "id": "M04-q14",
+      "type": "mcq",
+      "difficulty": 1,
+      "prompt": "Why do Llama 3, Qwen3, DeepSeek-V3 and similar models pretrain with dropout set to 0?",
+      "options": [
+        {
+          "text": "They see trillions of tokens roughly once, so there is little overfitting to prevent, and dropout slows learning and costs memory and compute.",
+          "correct": true,
+          "why": "Correct. Train and held-out loss stay close in single-epoch pretraining; Liu, Bauer and Manning (2025) found no-dropout better."
+        },
+        {
+          "text": "Dropout is incompatible with RMSNorm.",
+          "correct": false,
+          "why": "Dropout works with any normalization. The 2017 Transformer used dropout together with LayerNorm. The reason is the data regime, not compatibility."
+        },
+        {
+          "text": "Dropout only works on convolutional networks.",
+          "correct": false,
+          "why": "Dropout was widely used in transformers (2017 Transformer, GPT-2 used p = 0.1). It was dropped later because of the single-epoch regime."
+        },
+        {
+          "text": "Dropout makes inference slower, because masks are sampled at every generation step.",
+          "correct": false,
+          "why": "Dropout is turned off at inference (model.eval()), so it costs nothing there. Its costs are during training."
+        }
+      ],
+      "explanation": "Dropout is a regularizer against memorization. Single-epoch pretraining is under-fitting relative to the data, so regularization hurts. Dropout remains useful in small-data fine-tuning (LoRA dropout) and multi-epoch training.",
+      "ref": "Why modern LLM pretraining drops it"
+    },
+    {
+      "id": "M04-q15",
+      "type": "order",
+      "difficulty": 2,
+      "prompt": "Order the operations of one pre-norm SwiGLU MLP sub-block, from the incoming residual stream to the outgoing residual stream.",
+      "items": [
+        "Take the residual stream x",
+        "Apply RMSNorm to x",
+        "Compute the gate and up projections of the normalized vector",
+        "Multiply SiLU(gate) elementwise by up",
+        "Apply the down projection",
+        "Add the result to x (the residual add)"
+      ],
+      "explanation": "Pre-norm: x_out = x + W_down(SiLU(norm(x) W_gate) ⊙ norm(x) W_up). The norm sits inside the residual branch; the stream itself is only added to. A post-norm block would instead apply the norm after the residual add.",
+      "ref": "Where the norm goes"
+    },
+    {
+      "id": "M04-q16",
+      "type": "mcq",
+      "difficulty": 3,
+      "prompt": "How are GELU and SiLU related?",
+      "options": [
+        {
+          "text": "Both have the form $z \\cdot g(z)$ with a smooth S-shaped $g$; $z\\,\\sigma(1.702 z)$ is a close approximation of GELU, so they differ mainly in how sharp the bend is.",
+          "correct": true,
+          "why": "Correct. GELU uses $g = \\Phi$ (the normal CDF), SiLU uses $g = \\sigma$. The max difference between GELU and $z\\sigma(1.702z)$ is about 0.02. gpt-oss's reference code uses $z\\,\\sigma(1.702z)$ as its gate activation."
+        },
+        {
+          "text": "GELU is monotonic and SiLU is not.",
+          "correct": false,
+          "why": "Both are non-monotonic: GELU dips to about −0.17 near z ≈ −0.75, SiLU to about −0.28 near z ≈ −1.28."
+        },
+        {
+          "text": "SiLU is a gated linear unit and GELU is not.",
+          "correct": false,
+          "why": "Both are plain elementwise activations. A GLU is a whole MLP structure (two projections and a product); SiLU and GELU can each serve as the gate function in one (SwiGLU, GeGLU)."
+        },
+        {
+          "text": "GELU has a zero gradient for all negative inputs, like ReLU.",
+          "correct": false,
+          "why": "GELU's gradient is nonzero for negative inputs near zero; that smoothness is why units rarely die, unlike ReLU."
+        }
+      ],
+      "explanation": "ReLU, GELU and SiLU form a family: GELU and SiLU are smooth ReLUs. In practice the choice of gated structure (SwiGLU vs GeGLU) matters less than using a gated MLP at all.",
+      "ref": "SiLU / Swish"
+    },
+    {
+      "id": "M04-q17",
+      "type": "free",
+      "difficulty": 3,
+      "prompt": "You are designing the building blocks of a 32B dense decoder (d = 5120, 64 layers, vocabulary about 150k). Choose and justify: (a) MLP type and intermediate width, (b) normalization type and placement, (c) tied or untied embeddings, (d) dropout. Use at least two numbers to support your choices.",
+      "reference_answer": "(a) SwiGLU MLP without biases, as in Llama 3, Qwen3, DeepSeek-V3 and OLMo 2. Parameter-matched width would be 8/3 × 5120 ≈ 13,653, but recent 32B models go wider (Qwen3-32B: 25,600 = 5d; OLMo 2 32B: 27,648 = 5.4d), because extra MLP width is a cheap place to put parameters. At f = 25,600 the MLPs hold 3 × 5120 × 25,600 × 64 ≈ 25.2B parameters, about 77% of the model. (b) RMSNorm, computed in fp32: same quality as LayerNorm, one reduction instead of two, no bias. Pre-norm placement with a final norm before the head, because it keeps the residual path clean and trains without long warmup; optionally add QK-norm or output-side norms (OLMo 2 reordered norm, Gemma 3 pre+post) for stability, validated in small runs. (c) Untied: the table is 150k × 5120 ≈ 0.77B parameters, only about 2.4% of the model, so tying saves little, and a separate head lets input and output roles use different geometry; Qwen3-32B, Llama 3.1 70B, OLMo 2 32B all untie. Exclude embeddings from weight decay. (d) Dropout 0: single-epoch pretraining on 10T+ tokens does not overfit; dropout costs loss per FLOP, mask memory and RNG complexity under recomputation.",
+      "rubric": [
+        "Chooses a gated MLP (SwiGLU or GeGLU) with no biases and gives a width with a justification (8/3·d parameter match and/or wider ratios of real 32B models)",
+        "Chooses RMSNorm with pre-norm placement and a final norm, with at least one correct reason (cost, comparable quality, stable gradients)",
+        "Decides on tying with a numeric argument about the V × d table as a fraction of the model (≈ 0.77B, ≈ 2-3% for untied 32B)",
+        "Sets dropout to 0 for pretraining and explains the single-epoch, under-fitting argument",
+        "Uses at least two correct numbers (parameter counts, ratios, or fractions) in the justification"
+      ],
+      "explanation": "The modern default block is pre-norm RMSNorm + SwiGLU + no biases + untied embeddings at 30B+ scale + no dropout. The numbers to know: 3df per MLP, Vd for the table, and the share of each in the total.",
+      "ref": "How frontier labs do it"
+    },
+    {
+      "id": "M04-q18",
+      "type": "free",
+      "difficulty": 2,
+      "prompt": "Explain the 'residual stream' view of a transformer and give two practical consequences it has for how we build or analyze LLMs.",
+      "reference_answer": "With residual connections, a transformer's hidden state is a running sum: the token embedding plus the outputs of every attention and MLP sub-block, x_L = x_0 + Σ (Attn_ℓ + MLP_ℓ). Elhage et al. call this the residual stream: a shared channel of width d that each sub-block reads from (through a norm and a linear projection) and writes to (by adding a linear projection of its output). Nothing is overwritten. Attention moves information between positions; MLPs transform it within a position. Consequences: (1) The final logits are a sum of contributions from every sub-block, so you can decode intermediate states with the output head (logit lens) or attribute logits to individual heads and MLPs. (2) In pre-norm models nothing rescales the stream, so its norm grows with depth; this is why there is a final norm before the head, why output-side norms appear in OLMo 2 and Gemma 3, and why output projections get small or depth-scaled init so 2L writes sum to a sensible size. (3) The width d is a bandwidth bottleneck, so many features share dimensions in superposition. (4) Each block starts near identity if its output projection is small, so the network learns by adding corrections.",
+      "rubric": [
+        "Describes the stream as a running sum of the embedding and all sub-block outputs (reads via projection, writes via addition, nothing overwritten)",
+        "Distinguishes attention (moves information across positions) from MLP (transforms within a position), or describes the stream as a shared communication channel",
+        "Gives one correct consequence for analysis (logit lens, direct logit attribution, linear decomposition)",
+        "Gives one correct consequence for building (norm growth and final norm, output-side norms, or depth-scaled init of output projections)"
+      ],
+      "explanation": "The residual stream view turns a deep network into a sum of additive contributions on a shared d-dimensional channel, which shapes both interpretability tools and stability choices.",
+      "ref": "The residual stream view"
+    }
+  ]
+}

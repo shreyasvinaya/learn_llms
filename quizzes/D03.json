@@ -1,0 +1,479 @@
+{
+  "lesson": "D03",
+  "questions": [
+    {
+      "id": "D03-q01",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "WARC, WET and why re-extract",
+      "prompt": "FineWeb and DCLM both re-extract text from Common Crawl WARC files instead of using the ready-made WET text. What is the main reason?",
+      "options": [
+        {
+          "text": "WET conversion keeps all visible text, so menus, footers and cookie notices are mixed into the article text; a main-content extractor drops them before they become text.",
+          "correct": true,
+          "why": "Correct. WET is 'all visible text'. Once boilerplate lines are merged with the content, rules can only partly separate them. Main-content extraction removes them at the DOM level, and both FineWeb and DCLM measured better models from it."
+        },
+        {
+          "text": "WET files are not available for crawls after 2019, so newer data must come from WARC.",
+          "correct": false,
+          "why": "This confuses availability with quality. Common Crawl still publishes WARC, WAT and WET for every crawl. The reason to re-extract is that WET keeps boilerplate."
+        },
+        {
+          "text": "WET files contain only the URL and HTTP headers, not the page text.",
+          "correct": false,
+          "why": "That describes WAT (metadata), not WET. WET does contain text: too much of it, including menus and footers."
+        },
+        {
+          "text": "WARC extraction is cheaper to run than reading WET files.",
+          "correct": false,
+          "why": "The opposite: custom extraction is the most CPU-hungry step per document. Labs pay that cost because the extracted text trains better models (DCLM: 24.1-24.5 vs 20.7 CORE at 1B scale)."
+        }
+      ],
+      "explanation": "WET text is produced by converting every visible element of the page to text. Navigation, related links, share buttons and footers are interleaved with the article. Trafilatura, resiliparse and jusText use the DOM (tags, class names, link density, text density) to keep only the main content. FineWeb's 1.71B/28B-token ablation and DCLM's 1B-scale comparison (resiliparse 24.1, trafilatura 24.5, WET 20.7 CORE) both show the gain."
+    },
+    {
+      "id": "D03-q02",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "WARC, WET and why re-extract",
+      "prompt": "In DCLM's comparison at 1B scale, trafilatura scored 24.5 CORE and resiliparse 24.1. DCLM still chose resiliparse for its 240T-token pool. Why is that a sound choice?",
+      "options": [
+        {
+          "text": "The 0.4-point gap is within run-to-run noise, and resiliparse is about 8x faster, which matters when you extract hundreds of terabytes of HTML.",
+          "correct": true,
+          "why": "Correct. At pool scale extraction cost dominates CPU budgets, and a 0.4-point difference at one scale is not a reliable signal. Both beat WET by more than 3 points."
+        },
+        {
+          "text": "Resiliparse had a higher EXTENDED score, and CORE is not used for decisions.",
+          "correct": false,
+          "why": "Resiliparse did score higher on EXTENDED (13.4 vs 12.5), but DCLM's main decision metric is CORE. The decisive argument was equal quality at about 8x lower cost."
+        },
+        {
+          "text": "Trafilatura cannot read WARC files, only WET files.",
+          "correct": false,
+          "why": "Trafilatura takes HTML as input and FineWeb ran it on WARC HTML. The choice was about speed, not input format."
+        },
+        {
+          "text": "Resiliparse keeps all boilerplate, which DCLM wanted for diversity.",
+          "correct": false,
+          "why": "Resiliparse with main_content=True removes boilerplate, like trafilatura. Keeping boilerplate is what WET does, and WET scored worst."
+        }
+      ],
+      "explanation": "Treat small differences between strong options as ties unless seeds show otherwise. Then choose on cost. DCLM reports resiliparse as about 8x faster than trafilatura with similar downstream quality, so for a 240T-token pool it is the better engineering choice. OLMo 3 reused the same resiliparse extraction."
+    },
+    {
+      "id": "D03-q03",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "Precision vs recall in extraction",
+      "prompt": "Nemotron-CC found that jusText without heuristic filters gave 1,804B tokens with 127B 'high-quality' tokens, while trafilatura plus filters gave 994B tokens with 80B high-quality tokens. The high-quality fraction is slightly lower for jusText. Why did they still choose jusText?",
+      "options": [
+        {
+          "text": "For a long training horizon (15T+ tokens) the absolute number of good tokens limits you; later quality buckets can control what fraction of training is high quality.",
+          "correct": true,
+          "why": "Correct. With quality classifiers sorting documents into buckets afterwards, a lower fraction is not a problem, but a lower absolute count of good tokens forces repetition."
+        },
+        {
+          "text": "jusText output has no boilerplate at all, so no filters are needed.",
+          "correct": false,
+          "why": "No extractor is perfect. jusText is a higher-recall choice, so it keeps somewhat more noise; Nemotron-CC handles that with classifiers, not by assuming zero boilerplate."
+        },
+        {
+          "text": "Trafilatura was too slow to run on 13 snapshots.",
+          "correct": false,
+          "why": "Speed was DCLM's argument for resiliparse, not Nemotron-CC's for jusText. Nemotron-CC's argument is token yield."
+        },
+        {
+          "text": "Higher fraction of high-quality tokens is always worse because it reduces diversity.",
+          "correct": false,
+          "why": "Diversity matters, but a higher quality fraction is not bad in itself. The point is the absolute count of high-quality tokens: 127B vs 80B, +57.4%."
+        }
+      ],
+      "explanation": "Extraction is a precision/recall trade-off. Precision-oriented settings remove boilerplate and some real content. For a 30-40B model trained on 15-20T+ tokens, the binding constraint is the number of unique good tokens. Nemotron-CC therefore maximized recall (+57.4% high-quality tokens) and let model-based quality buckets decide the mixture."
+    },
+    {
+      "id": "D03-q04",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "How fastText LID works",
+      "prompt": "fastText lid.176 labels the string `Home | About | Shop | Login` as German with confidence 0.213. What does this tell you about using an LID confidence threshold such as 0.65?",
+      "options": [
+        {
+          "text": "The threshold also acts as a cheap 'is this real prose?' filter, because menus, code and keyword lists get low confidence for every language.",
+          "correct": true,
+          "why": "Correct. Non-prose text has few informative character n-grams, so the softmax is flat and the top probability is low. A threshold removes it."
+        },
+        {
+          "text": "lid.176 is broken and should not be used for web data.",
+          "correct": false,
+          "why": "Low confidence on non-prose is expected behaviour, not a bug. On clean English prose it returns 0.92 in the same test."
+        },
+        {
+          "text": "The page should be routed to the German subset.",
+          "correct": false,
+          "why": "That would trust a label the model itself is unsure of. With confidence 0.21 the label is close to random; route on label only above a threshold."
+        },
+        {
+          "text": "Confidence scores are meaningless; only the top label matters.",
+          "correct": false,
+          "why": "The opposite: the confidence is what you threshold. Pipelines like CCNet (0.5), FineWeb (0.65) and Nemotron-CC (0.3) all use it."
+        }
+      ],
+      "explanation": "lid.176 averages character n-gram embeddings and applies a softmax over 176 languages. For real prose in a well-covered language the top probability is high (0.92 for an English sentence). For menus and code it is low, so a confidence threshold removes them. The same mechanism also gives low confidence to correct text in low-resource languages, which is why thresholds need care."
+    },
+    {
+      "id": "D03-q05",
+      "type": "numeric",
+      "difficulty": 2,
+      "ref": "GlotLID and the long tail of languages",
+      "prompt": "FineWeb2 sets the LID threshold for language $L$ to $\\max\\{0.3, \\min\\{0.9, \\operatorname{Med}(X_L) - \\sigma(X_L)\\}\\}$. For a language whose GlotLID confidence scores have median 0.97 and standard deviation 0.03, what threshold is used?",
+      "answer": 0.9,
+      "tolerance": 0.01,
+      "common_errors": [
+        {
+          "value": 0.94,
+          "why": "You computed $\\operatorname{Med} - \\sigma = 0.94$ but forgot the clip: the threshold is capped at 0.9."
+        },
+        {
+          "value": 0.65,
+          "why": "0.65 is the fixed English threshold of RefinedWeb and FineWeb. FineWeb2 replaces the fixed value with a per-language formula."
+        },
+        {
+          "value": 1.0,
+          "why": "You added the standard deviation ($0.97 + 0.03$). The formula subtracts it, then clips to [0.3, 0.9]."
+        },
+        {
+          "value": 0.3,
+          "why": "0.3 is the lower clip, used only when $\\operatorname{Med} - \\sigma$ is below 0.3, as for very uncertain low-resource languages."
+        }
+      ],
+      "explanation": "$\\operatorname{Med} - \\sigma = 0.97 - 0.03 = 0.94$, then $\\min\\{0.9, 0.94\\} = 0.9$ and $\\max\\{0.3, 0.9\\} = 0.9$. The cap stops the threshold from becoming so strict that normal documents of a well-identified language are removed."
+    },
+    {
+      "id": "D03-q06",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "C4 rules",
+      "prompt": "In FineWeb's tests, C4's terminal-punctuation line rule gave the largest single gain on HellaSwag. Why did FineWeb not apply it?",
+      "options": [
+        {
+          "text": "It removed about 30% of all tokens, while 'all other C4 rules' scored better than it alone and removed only about 7%.",
+          "correct": true,
+          "why": "Correct. A filter is judged by gain and by token yield together. FineWeb later added a softer document-level version (drop if at most 12% of lines end in punctuation) that removes about 10%."
+        },
+        {
+          "text": "It had no measurable effect on any benchmark.",
+          "correct": false,
+          "why": "It had the biggest single effect on HellaSwag. The problem was its cost in tokens, not a lack of effect."
+        },
+        {
+          "text": "It cannot be computed on trafilatura output.",
+          "correct": false,
+          "why": "The rule only needs line endings; it works on any text. FineWeb tested it on their trafilatura-extracted data."
+        },
+        {
+          "text": "It is a document-level rule, and FineWeb only uses line-level rules.",
+          "correct": false,
+          "why": "The C4 punctuation rule is line-level, and FineWeb's own rules are document-level. The reason was the 30% token loss."
+        }
+      ],
+      "explanation": "Terminal punctuation removes every line without a final period, exclamation mark, question mark or closing quote. That deletes lists, headings, tables and many legitimate lines, about 30% of tokens. All other C4 rules combined performed better while removing about 7%. FineWeb's custom rule (lines ending with punctuation ≤ 0.12 → drop document) keeps the signal and removes 10.14%."
+    },
+    {
+      "id": "D03-q07",
+      "type": "multi",
+      "difficulty": 2,
+      "ref": "Line-level vs document-level",
+      "prompt": "Which of these filters are document-level (keep or drop the whole document) rather than line-level? Select all that apply.",
+      "options": [
+        {
+          "text": "Gopher stop-word rule (fewer than 2 of 8 stop words → remove)",
+          "correct": true,
+          "why": "Correct. It computes one statistic over the document and drops the whole document."
+        },
+        {
+          "text": "C4: keep only lines ending in terminal punctuation",
+          "correct": false,
+          "why": "This edits the document line by line and keeps the other lines. It is the classic line-level rule."
+        },
+        {
+          "text": "FineWeb: fraction of lines shorter than 30 characters ≥ 0.67 → remove",
+          "correct": true,
+          "why": "Correct. The statistic is about lines, but the decision is about the whole document."
+        },
+        {
+          "text": "RefinedWeb line-wise corrections (remove counters like '3 likes', navigation buttons)",
+          "correct": false,
+          "why": "These delete individual lines. Only if they remove more than 5% of a document does RefinedWeb then drop the document."
+        },
+        {
+          "text": "C4: drop pages containing a curly bracket",
+          "correct": true,
+          "why": "Correct. One `{` anywhere removes the page."
+        },
+        {
+          "text": "Gopher duplicated 5-gram character fraction > 0.15 → remove",
+          "correct": true,
+          "why": "Correct. A repetition statistic over the whole document with a document-level decision."
+        }
+      ],
+      "explanation": "Ask what the rule changes, not what it measures. Rules that delete lines and keep the rest are line-level (C4 punctuation, 5-word lines, javascript and policy lines; RefinedWeb corrections). Rules that compute a statistic and keep or drop the whole document are document-level (all Gopher rules, FineWeb custom rules, C4 page rules such as curly bracket and lorem ipsum)."
+    },
+    {
+      "id": "D03-q08",
+      "type": "numeric",
+      "difficulty": 3,
+      "ref": "Gopher repetition rules",
+      "prompt": "Compute the Gopher top 2-gram character fraction for the document `click here click here click here to buy`. Count characters as the sum of word lengths (no spaces), and count each word once even if several occurrences of the top 2-gram cover it.",
+      "answer": 0.84375,
+      "tolerance": 0.01,
+      "common_errors": [
+        {
+          "value": 0.428571,
+          "why": "You computed occurrences of the top 2-gram over all 2-grams (3 of 7). The rule is a fraction of characters covered, not of n-gram occurrences."
+        },
+        {
+          "value": 0.5625,
+          "why": "You counted only the repeated occurrences (18 characters) and skipped the first one. The top n-gram rule covers all occurrences, including the first."
+        },
+        {
+          "value": 0.820513,
+          "why": "You included spaces in the character counts (32 of 39). The rule sums word lengths only."
+        },
+        {
+          "value": 0.84,
+          "why": "Close, but check the arithmetic: 27 / 32 = 0.84375."
+        }
+      ],
+      "explanation": "Words and lengths: click 5, here 4 (three times), to 2, buy 3. Total $C = 3(5+4) + 2 + 3 = 32$. The most frequent 2-gram is 'click here' (3 occurrences; 'here click' has 2). Its occurrences cover the first six words: $3 \\times 9 = 27$ characters. Fraction $27/32 = 0.844$, far above the 0.20 limit, so Gopher removes the document."
+    },
+    {
+      "id": "D03-q09",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "Unicode and whitespace normalization",
+      "prompt": "You apply NFKC normalization to all training text, including math pages. Which problem does this cause?",
+      "options": [
+        {
+          "text": "Superscripts and subscripts are folded to plain digits, so `E = mc²` becomes `E = mc2` and `x₁` becomes `x1`, changing the meaning of formulas.",
+          "correct": true,
+          "why": "Correct. NFKC applies compatibility mappings that drop formatting distinctions. Use NFC for stored text and NFKC only on matching keys."
+        },
+        {
+          "text": "Accented letters like `ï` are removed, so French and German text is damaged.",
+          "correct": false,
+          "why": "NFKC keeps accented letters; it composes them like NFC. Removing accents is a separate step (CCNet does it only for hash keys)."
+        },
+        {
+          "text": "NFKC removes zero-width spaces, which some scripts need.",
+          "correct": false,
+          "why": "NFKC does not remove zero-width spaces or soft hyphens (category Cf); you must delete them yourself. The real NFKC hazard is compatibility folding."
+        },
+        {
+          "text": "NFKC converts all text to lowercase, which hurts named entities.",
+          "correct": false,
+          "why": "No Unicode normal form lowercases. Lowercasing is a separate choice, usually only for dedup keys."
+        }
+      ],
+      "explanation": "NFC composes base letters and combining marks and never changes meaning. NFKC also folds compatibility characters: ligatures (ﬁ → fi), full-width letters, superscripts and subscripts (² → 2), fractions (½ → 1⁄2). That is good for matching, bad for math. Policy: NFC on training text; NFKC plus lowercasing and digit masking on keys used for dedup and rule statistics."
+    },
+    {
+      "id": "D03-q10",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "Domain blocklists and URL scores",
+      "prompt": "Your adult-content domain blocklist contains a large blogging platform because a few of its blogs are adult. What is the best fix?",
+      "options": [
+        {
+          "text": "Block at the subdomain or URL level for user-content platforms, and use a weighted URL score instead of whole-domain blocks there.",
+          "correct": true,
+          "why": "Correct. Whole-domain blocks on platforms that host many independent sites remove millions of good pages for a few bad ones."
+        },
+        {
+          "text": "Keep the domain blocked; false positives are harmless because the web is huge.",
+          "correct": false,
+          "why": "Removing a large platform removes many good, diverse pages. At 15-20T token targets, unnecessary loss of good tokens is a real cost; RefinedWeb called out exactly this false-positive pattern."
+        },
+        {
+          "text": "Remove URL filtering and rely on a bad-word list over page text.",
+          "correct": false,
+          "why": "Bad-word lists have their own false positives: they remove medical, legal and minority-group content (Dodge et al., 2021)."
+        },
+        {
+          "text": "Run language ID first, then the blocklist only on English pages.",
+          "correct": false,
+          "why": "Order does not fix the false positive. The problem is the granularity of the block, not which pages it is applied to."
+        }
+      ],
+      "explanation": "URL filtering is cheap and coarse. Its main failure mode is false positives: popular platforms and pop-culture sites in aggregated blocklists (RefinedWeb), and medical or legal pages hit by word rules. Block at the right granularity and use weighted URL scores instead of 'any bad word'."
+    },
+    {
+      "id": "D03-q11",
+      "type": "numeric",
+      "difficulty": 2,
+      "ref": "Compute cost: a worked example",
+      "prompt": "One filter ablation trains a 1.71B-parameter model on 28B tokens. Use training compute $6ND$ and H100s at 40% MFU of 989 TFLOP/s dense bf16. How many H100 GPU-hours does one run take?",
+      "answer": 201.7,
+      "tolerance": 0.03,
+      "unit": "GPU-hours",
+      "common_errors": [
+        {
+          "value": 67.2,
+          "why": "You used $2ND$, the forward-pass cost only. Training is forward plus backward, about $6ND$."
+        },
+        {
+          "value": 80.7,
+          "why": "You used the peak 989 TFLOP/s. Real training reaches only a fraction (here 40% MFU), so divide by $0.4 \\times 989$ TFLOP/s."
+        },
+        {
+          "value": 726000,
+          "why": "That is the time in GPU-seconds. Divide by 3,600 to get GPU-hours."
+        },
+        {
+          "value": 403.4,
+          "why": "That is two runs (two seeds). The question asks for one run; the seed count multiplies the project cost, not one run."
+        }
+      ],
+      "explanation": "$6 \\times 1.71\\times10^9 \\times 28\\times10^9 = 2.87\\times10^{20}$ FLOPs. Effective throughput $0.4 \\times 989\\times10^{12} \\approx 3.96\\times10^{14}$ FLOP/s. Time $= 7.26\\times10^5$ s $\\approx 202$ GPU-hours. With 2 seeds and 16 candidate rules that is about 6,400 GPU-hours, still tiny compared with a 32B/20T-token run (about $3.8\\times10^{24}$ FLOPs)."
+    },
+    {
+      "id": "D03-q12",
+      "type": "order",
+      "difficulty": 1,
+      "ref": "The cleaning funnel",
+      "prompt": "Order these pipeline stages as a typical 2024-2026 web pipeline runs them (cheap and local first, expensive and global later).",
+      "items": [
+        "URL filtering with blocklists and URL scores",
+        "HTML-to-text main-content extraction from WARC",
+        "Language identification with a confidence threshold",
+        "Heuristic quality and repetition rules (Gopher, C4, FineWeb)",
+        "Fuzzy deduplication (MinHash)",
+        "Model-based quality classifiers"
+      ],
+      "explanation": "URL filtering needs only the URL, so it runs before anything reads the page. Extraction must come before any text-based step. LID comes early because about half of documents are not the target language and later rules assume a language. Heuristic rules are cheap per-document statistics. Dedup needs global state across many documents (D04), and model-based classifiers are the most expensive per document (D05), so they see the fewest documents."
+    },
+    {
+      "id": "D03-q13",
+      "type": "mcq",
+      "difficulty": 3,
+      "ref": "The ablation recipe",
+      "prompt": "Filter A removes 30% of tokens; filter B removes 5%. You have a 1.71B model and 28B training tokens per run. How should you compare them?",
+      "options": [
+        {
+          "text": "Train each variant on 28B tokens sampled from its own filtered data, with 2+ seeds each, and report the score together with the tokens each filter leaves.",
+          "correct": true,
+          "why": "Correct. Equal training tokens isolates data quality; seeds give the noise floor; token yield tells you the hidden cost at full scale."
+        },
+        {
+          "text": "Train each variant for one pass over its filtered data, so A trains on fewer tokens than B.",
+          "correct": false,
+          "why": "This mixes data quality with training length. A would look worse just because it saw fewer tokens. Fix the token budget, not the number of epochs."
+        },
+        {
+          "text": "Compare the validation loss of each model on its own filtered validation set.",
+          "correct": false,
+          "why": "Each model would be measured on a different distribution, and a stricter filter makes its own validation set easier. Use the same downstream benchmarks for all variants."
+        },
+        {
+          "text": "Pick A because removing more data always means higher quality per token.",
+          "correct": false,
+          "why": "Quality per token is what the ablation measures; it is not guaranteed by removing more. And yield matters: a 32B model needs 15-20T tokens."
+        }
+      ],
+      "explanation": "FineWeb's recipe: same model, same hyperparameters, same number of training tokens randomly sampled from each data version, two seeds with different data subsets and initializations, and benchmarks selected for low seed variance and monotonic improvement. Report token yield next to the score, because a filter that wins at equal tokens may still force data repetition at full scale."
+    },
+    {
+      "id": "D03-q14",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "FineWeb custom filters and how to find a threshold",
+      "prompt": "How did FineWeb find candidate thresholds for its custom heuristic filters?",
+      "options": [
+        {
+          "text": "They computed 50+ statistics on a known better and a known worse version of one crawl, and set thresholds where the worse data had more mass; then they tested candidates with 28B-token ablations.",
+          "correct": true,
+          "why": "Correct. The two versions were the individually and globally deduplicated 2013-48 snapshot. 16 candidate rules were ablated and three were kept."
+        },
+        {
+          "text": "They copied the thresholds from the Gopher paper without changes.",
+          "correct": false,
+          "why": "They did keep Gopher's rules, but the three new rules were new statistics with new thresholds (for example 0.1 instead of Gopher's 0.2 for duplicated-line characters)."
+        },
+        {
+          "text": "They asked annotators to label 10,000 documents as good or bad and trained a classifier.",
+          "correct": false,
+          "why": "That describes model-based filtering (D05, e.g. FineWeb-Edu). The custom heuristics came from comparing statistic histograms between two datasets."
+        },
+        {
+          "text": "They chose the thresholds that removed exactly 10% of tokens each.",
+          "correct": false,
+          "why": "The token losses were outcomes, not targets: 10.14%, 12.47% and 3.73%."
+        }
+      ],
+      "explanation": "The method generalizes: get a better and a worse dataset (here, data that trains better vs worse models), compute many cheap statistics, find statistics whose distributions differ, set thresholds in the regions dominated by the worse data, and confirm each candidate with a small-model ablation."
+    },
+    {
+      "id": "D03-q15",
+      "type": "free",
+      "difficulty": 3,
+      "ref": "Reading the results",
+      "prompt": "You invented a new heuristic: drop documents where more than 40% of characters are digits. Design the experiment that decides whether it goes into your 32B model's pipeline. Name the model size, token budget, controls, metrics, and the numbers you would report. Say what result would make you reject it even if it improves scores.",
+      "reference_answer": "First inspect a few hundred removed documents to catch bugs (tables, sports scores, financial pages, code). Then run a data ablation: a fixed small model (about 1-2B parameters, e.g. 1.71B like FineWeb) with a fixed recipe, trained on about 20 tokens per parameter (about 28B tokens), once on the baseline pipeline output and once with the new filter added, sampling the same number of training tokens from each. Use at least two seeds per variant with different data subsets to measure the noise floor. Evaluate on benchmarks chosen for low seed variance and monotonic improvement at small scale (HellaSwag, ARC, PIQA, MMLU-style with likelihood metrics), plus maths/table-heavy evals if relevant, and compare full training curves. Report: aggregate score difference with seed spread, per-benchmark differences, fraction of documents and tokens removed, and what kind of content is removed. Reject the filter if the gain is within seed noise, or if it removes many tokens (for example 10%+) for a small gain, because at 15-20T tokens the lost unique tokens would force more repetition, or if it removes content the model needs (financial tables, math, code) that another pipeline does not replace. Confirm a kept filter at larger scale before final adoption.",
+      "rubric": [
+        "Uses a fixed small model and fixed recipe, training on the same number of tokens for both variants (baseline vs baseline + filter).",
+        "Uses multiple seeds (or data subsets) to establish a noise floor before trusting a difference.",
+        "Uses downstream benchmarks selected for signal at small scale, not only perplexity on each variant's own data.",
+        "Reports token/document yield (how much the filter removes) alongside the score change.",
+        "States a rejection criterion: gain within noise, or too many tokens removed for the gain, or removal of needed content such as tables/math/code.",
+        "Mentions inspecting removed samples and/or confirming at larger scale."
+      ],
+      "explanation": "A good answer follows FineWeb's recipe (fixed model, equal tokens, two seeds, benchmarks with signal) and adds the yield check that Nemotron-CC emphasizes for long token horizons."
+    },
+    {
+      "id": "D03-q16",
+      "type": "free",
+      "difficulty": 2,
+      "ref": "Choosing thresholds",
+      "prompt": "A teammate proposes this for a multilingual 32B model: fastText lid.176 with one threshold of 0.9 for every language, then the Gopher quality rules unchanged for every language. Explain two problems with this plan and what you would do instead.",
+      "reference_answer": "Problem 1: LID confidence distributions differ by language. lid.176 covers 176 languages and gives low confidence to correct text in low-resource languages (a clean Swahili sentence scored 0.227). A single 0.9 threshold keeps English but removes most data for such languages, and it also removes mixed-language pages, short pages and pages with code. Instead use GlotLID (1,665+ languages, language-script labels) and per-language thresholds, e.g. FineWeb2's max(0.3, min(0.9, median - std)) of each language's confidence distribution, and check yield per language. Problem 2: the Gopher rules are English-tuned. The stop-word rule uses 8 English words, so every non-English document fails it; mean word length and whitespace-based word counts break for languages without spaces (Chinese, Japanese, Thai) or with long compound words (German, Finnish). Instead use per-language stop-word lists and thresholds, tuned with small-model ablations on a few canary languages as FineWeb2 did.",
+      "rubric": [
+        "Explains that LID confidence distributions vary by language, so one high threshold removes most low-resource language data.",
+        "Proposes per-language thresholds (e.g. FineWeb2's median minus std clipped to [0.3, 0.9]) and/or GlotLID for broader coverage.",
+        "Explains that Gopher rules are English-specific, especially the English stop-word list, which every non-English document fails.",
+        "Notes word-count and word-length rules break for languages without spaces or with long compounds.",
+        "Proposes per-language tuning validated by small ablations or at least yield checks per language."
+      ],
+      "explanation": "Both mistakes apply English defaults to every language. FineWeb2 fixed both: GlotLID with per-language thresholds, and per-language filter settings tuned on canary languages."
+    },
+    {
+      "id": "D03-q17",
+      "type": "mcq",
+      "difficulty": 3,
+      "ref": "Worked example: the funnel for a 32B model",
+      "prompt": "FineWeb's heuristic pipeline leaves about 15T English tokens from 96 snapshots. Your 32B model's budget is 20T tokens, and your quality classifier keeps the top 10% of documents. What is the most accurate conclusion?",
+      "options": [
+        {
+          "text": "The top 10% is about 1.5T tokens, so a 20T budget needs other sources (code, math, multilingual, synthetic), looser keep fractions, and controlled repetition of the best data.",
+          "correct": true,
+          "why": "Correct. 10% of 15T is about 1.5T. Reaching 20T from that alone would mean over 13 epochs. This is why recipes like Nemotron-CC keep more tokens and mix many sources."
+        },
+        {
+          "text": "15T is close to 20T, so you only need to repeat the filtered data once.",
+          "correct": false,
+          "why": "This forgets the model-based filter. After keeping the top 10%, you have about 1.5T tokens, not 15T."
+        },
+        {
+          "text": "You should drop the heuristic stage so the classifier sees all 36T base-filtered tokens and keeps 10% of those, giving 20T.",
+          "correct": false,
+          "why": "10% of 36T is 3.6T, not 20T. Removing heuristics also lets more junk reach the classifier. The arithmetic does not work."
+        },
+        {
+          "text": "Token budgets do not matter for a 32B model; Chinchilla says 640B tokens is optimal.",
+          "correct": false,
+          "why": "Chinchilla's 20 tokens per parameter is compute-optimal for training only. Modern models train far longer because inference cost favours smaller, longer-trained models (M12); 15-36T tokens is typical."
+        }
+      ],
+      "explanation": "Funnel arithmetic: about 36T after base filtering, about 20T after per-snapshot dedup, about 15T after C4 and custom rules, about 1.5T at a 10% classifier keep rate (FineWeb-Edu is 1.3T). A 20T budget therefore needs more sources, more permissive buckets, and planned repetition (D07). Heuristics should not discard good tokens unnecessarily."
+    }
+  ]
+}

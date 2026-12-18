@@ -1,0 +1,456 @@
+{
+  "lesson": "D05",
+  "questions": [
+    {
+      "id": "D05-q01",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "Choosing positives: OH-2.5 + ELI5",
+      "prompt": "DCLM's best fastText quality classifier used OpenHermes-2.5 instruction data and r/ExplainLikeImFive posts as positives. Why does chat-style text make a good target for selecting *pretraining* web pages?",
+      "options": [
+        {
+          "text": "Both sources are dense, direct explanations that answer a question; web pages that resemble them carry a lot of knowledge per token, and that predicted downstream scores better than Wikipedia-like or OpenWebText-like targets.",
+          "correct": true,
+          "why": "Correct. At 7B, OH-2.5 + ELI5 at 10% scored 41.0 CORE vs 35.7 with Wikipedia positives and 34.7 with OpenWebText2. The target defines what 'quality' means."
+        },
+        {
+          "text": "The classifier keeps only pages that are already chat transcripts, so pretraining becomes a form of early instruction tuning.",
+          "correct": false,
+          "why": "This confuses the positive set with the kept set. The classifier scores ordinary web pages by how much they resemble the positives; almost no kept page is a chat transcript."
+        },
+        {
+          "text": "Chat data is the only labeled text available at web scale, so there was no other option.",
+          "correct": false,
+          "why": "DCLM tested several reference sets (Wikipedia, OpenWebText2, a GPT-3-style mix). Chat data won an empirical comparison; it was not the only choice."
+        },
+        {
+          "text": "Instruction data has low perplexity under a Wikipedia KenLM, so the two filters agree and the classifier inherits CCNet's guarantees.",
+          "correct": false,
+          "why": "This mixes up two separate filters. The fastText classifier does not use KenLM perplexity, and DCLM found the classifier beat perplexity filtering (30.2 vs 29.0 CORE at 1B)."
+        }
+      ],
+      "explanation": "A binary classifier estimates how much a page looks like the positives versus random web text, so choosing positives chooses the target distribution. DCLM compared targets with controlled training runs; OH-2.5 + ELI5 (clear, question-answering explanations) selected the 10% of Common Crawl that trained the best 7B model."
+    },
+    {
+      "id": "D05-q02",
+      "type": "numeric",
+      "difficulty": 1,
+      "ref": "Worked example: perplexity numbers",
+      "prompt": "KenLM gives a paragraph a total score of $-560$ over $N = 200$ scored tokens. KenLM scores are base-10 log probabilities. What is the perplexity?",
+      "answer": 631,
+      "tolerance": 0.02,
+      "common_errors": [
+        {
+          "value": 16.44,
+          "why": "You used $e^{2.8}$. KenLM returns $\\log_{10}$ probabilities, so perplexity is $10^{560/200} = 10^{2.8}$, not $e^{2.8}$."
+        },
+        {
+          "value": 2.8,
+          "why": "That is the average negative $\\log_{10}$ probability per token. Perplexity is 10 raised to that power."
+        },
+        {
+          "value": 0.00158,
+          "why": "Sign error: you computed $10^{-2.8}$. The log-likelihood is negative, so perplexity is $10^{-(-560)/200} = 10^{+2.8}$, always at least 1."
+        }
+      ],
+      "explanation": "$\\text{PPL} = 10^{-L_{10}/N} = 10^{560/200} = 10^{2.8} \\approx 631$. Equivalent in natural log: mean NLL is $2.8 \\ln 10 \\approx 6.45$ nats, and $e^{6.45} \\approx 631$."
+    },
+    {
+      "id": "D05-q03",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "The CCNet recipe",
+      "prompt": "CCNet splits each language into head/middle/tail with thresholds set separately per language (terciles), instead of one global perplexity cutoff. Why?",
+      "options": [
+        {
+          "text": "Perplexity is computed in characters for some languages and in words for others, so the units differ.",
+          "correct": false,
+          "why": "CCNet tokenizes every language with its own SentencePiece model and computes per-token perplexity the same way. The issue is the reference model, not the unit."
+        },
+        {
+          "text": "Each language's KenLM model is trained on a different-size Wikipedia (534 MB for English vs 12 MB for Gujarati), so perplexity scales are not comparable across languages.",
+          "correct": true,
+          "why": "Correct. A small reference corpus gives a model that finds everything surprising; the CCNet authors attribute the differing distributions to Wikipedia size, not to the languages having less quality text."
+        },
+        {
+          "text": "Low-resource languages have less high-quality text, so they should keep a larger fraction to reach a token target.",
+          "correct": false,
+          "why": "Tercile cuts keep the same fraction in every language, so this is not what per-language thresholds do. CCNet explicitly attributes the different distributions to reference model size."
+        },
+        {
+          "text": "KenLM cannot load models for more than one language at a time, so thresholds have to be computed separately.",
+          "correct": false,
+          "why": "An engineering constraint would not justify different numeric thresholds. Separate models are trained per language, but the reason for per-language cutoffs is that their perplexity scales differ."
+        }
+      ],
+      "explanation": "Perplexity is relative to the reference model. A Gujarati 5-gram trained on 12 MB and an English 5-gram trained on 534 MB put text on different scales, so CCNet sets terciles per language. The same logic applies to any score whose scale depends on its training data, including per-language quality classifiers (see D06's FineWeb2)."
+    },
+    {
+      "id": "D05-q04",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "What perplexity filtering gets wrong",
+      "prompt": "You filter a crawl by perplexity under a Wikipedia-trained 5-gram model and keep the lowest-perplexity third. Which kind of useful text is your filter most likely to throw away?",
+      "options": [
+        {
+          "text": "Keyword-stuffed spam pages.",
+          "correct": false,
+          "why": "Spam keyword lists usually get *high* perplexity and are removed, which is the filter working as intended. CCNet observed this."
+        },
+        {
+          "text": "Templated boilerplate pages, such as near-identical product listings.",
+          "correct": false,
+          "why": "Templated, repetitive text often gets very *low* perplexity, so it tends to be kept, not removed. That is a different failure of perplexity filtering."
+        },
+        {
+          "text": "Correct conversational explanations, code, and specialist forum posts whose vocabulary differs from Wikipedia.",
+          "correct": true,
+          "why": "Correct. Perplexity measures similarity to the reference register, so valid but non-encyclopedic text lands in the tail."
+        },
+        {
+          "text": "Wikipedia mirrors and copies of Wikipedia articles.",
+          "correct": false,
+          "why": "Copies of the reference corpus get the *lowest* perplexity and are kept. Removing them is the job of deduplication and decontamination, not perplexity filtering."
+        }
+      ],
+      "explanation": "A reference-domain LM rewards text that resembles the reference. It removes spam (good) but also dialogue, jargon and code (bad), while keeping boilerplate and copies of the reference itself. This is why perplexity is now used as one feature among several rather than as the main filter."
+    },
+    {
+      "id": "D05-q05",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "How fastText works",
+      "prompt": "How does a fastText classifier turn a document into a prediction?",
+      "options": [
+        {
+          "text": "It runs a small transformer over the tokens and classifies the final hidden state.",
+          "correct": false,
+          "why": "fastText has no attention and no depth. Its speed comes from being a linear model over averaged embeddings."
+        },
+        {
+          "text": "It counts how often each word in the document appears in the positive set and thresholds the total.",
+          "correct": false,
+          "why": "That is a lookup heuristic, not fastText. fastText learns embeddings and a linear layer by gradient descent on the labeled data."
+        },
+        {
+          "text": "It computes the document's perplexity under a model trained on the positives.",
+          "correct": false,
+          "why": "That is CCNet-style perplexity filtering. fastText is a discriminative classifier trained on positives *and* negatives."
+        },
+        {
+          "text": "It hashes words and word n-grams into buckets, averages their learned embeddings, and applies a linear layer with softmax.",
+          "correct": true,
+          "why": "Correct. A bag of hashed n-gram embeddings plus a linear layer: trains in minutes and scores thousands of documents per second per CPU core."
+        }
+      ],
+      "explanation": "$h = \\text{mean}_{b \\in x} e_b$ over hashed unigram and bigram buckets, then $P(y \\mid x) = \\text{softmax}(Wh)$. Because it is a bag of n-grams, it learns vocabulary and phrasing cues, which is enough to separate explanatory text from random web text at trillion-token scale on CPUs."
+    },
+    {
+      "id": "D05-q06",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "Distilling into a small classifier",
+      "prompt": "FineWeb-Edu used Llama-3-70B-Instruct to grade 460k pages, then trained a linear head on a frozen ~110M-parameter embedding model to score all of FineWeb. What is the main reason for this two-step design?",
+      "options": [
+        {
+          "text": "The 70B model's grades are too noisy to use directly; the small model averages out the noise.",
+          "correct": false,
+          "why": "Some smoothing happens, but that is not the reason. The small model reaches only 82% F1 against the LLM labels; it is an approximation of the LLM, not an improvement on it."
+        },
+        {
+          "text": "Grading all 15T tokens with a 70B model would cost about $2 \\times 10^{24}$ FLOPs, close to the cost of training a 32B model; the distilled classifier costs about 640x less.",
+          "correct": true,
+          "why": "Correct. Distillation moves the expensive judgment to a small sample and the cheap approximation to the whole corpus."
+        },
+        {
+          "text": "The license of Llama 3 forbids running it on more than a sample of documents.",
+          "correct": false,
+          "why": "License terms affect who may use the *outputs* to train other models (Nemotron-CC avoided the FineWeb-Edu classifier for that reason), but they do not cap how many documents you can grade."
+        },
+        {
+          "text": "Embedding models understand educational value better than LLMs, so the LLM is only used to bootstrap.",
+          "correct": false,
+          "why": "It is the reverse: the LLM applies the rubric; the embedding model only learns to imitate its grades."
+        }
+      ],
+      "explanation": "Forward FLOPs are about $2 \\times \\text{params} \\times \\text{tokens}$. 70B over 15T tokens is $2.1 \\times 10^{24}$; 110M over 15T tokens is $3.3 \\times 10^{21}$ (FineWeb-Edu reported 6,000 H100-hours). Annotating 460k pages costs only about $6 \\times 10^{19}$."
+    },
+    {
+      "id": "D05-q07",
+      "type": "numeric",
+      "difficulty": 2,
+      "ref": "Worked example: the cost of annotation versus classification",
+      "prompt": "Using forward FLOPs $\\approx 2 \\times \\text{params} \\times \\text{tokens}$, how many FLOPs would it take to grade all 15T tokens of FineWeb with a 70B-parameter LLM (prompt tokens only)? Give the answer in units of $10^{24}$ FLOPs.",
+      "answer": 2.1,
+      "tolerance": 0.03,
+      "unit": "x 10^24 FLOPs",
+      "common_errors": [
+        {
+          "value": 6.3,
+          "why": "You used $6 \\times \\text{params} \\times \\text{tokens}$, which is the *training* cost (forward + backward). Grading is inference only: about $2 \\times$."
+        },
+        {
+          "value": 1.05,
+          "why": "You dropped the factor 2. A forward pass costs one multiply and one add per parameter per token: $2 \\times 70 \\times 10^9 \\times 15 \\times 10^{12}$."
+        },
+        {
+          "value": 0.0033,
+          "why": "That is the cost of the 110M-parameter distilled classifier ($3.3 \\times 10^{21}$), not of the 70B LLM."
+        }
+      ],
+      "explanation": "$2 \\times 70 \\times 10^9 \\times 15 \\times 10^{12} = 2.1 \\times 10^{24}$ FLOPs. For comparison, training a 32B dense model on 15T tokens is $6 \\times 32 \\times 10^9 \\times 15 \\times 10^{12} \\approx 2.9 \\times 10^{24}$ FLOPs, so full LLM grading would cost almost as much as training the model."
+    },
+    {
+      "id": "D05-q08",
+      "type": "numeric",
+      "difficulty": 2,
+      "ref": "Ensembling by max over bucketed scores",
+      "prompt": "Nemotron-CC ranks each of 3 classifiers' scores into 20 equal buckets (5% each) and takes the max bucket. If the three classifiers were statistically independent, what percentage of documents would land in the top bucket (19)?",
+      "answer": 14.26,
+      "tolerance": 0.02,
+      "unit": "%",
+      "common_errors": [
+        {
+          "value": 15,
+          "why": "You added $3 \\times 5\\%$. That double-counts documents that are top-bucket for two or three classifiers. Use the complement: $1 - 0.95^3$."
+        },
+        {
+          "value": 5,
+          "why": "That is the share for one classifier. Taking the max over three classifiers raises it, because a document needs only one classifier to put it in bucket 19."
+        },
+        {
+          "value": 0.0125,
+          "why": "You computed $0.05^3$ (in percent), the chance that *all three* agree. The max needs *at least one*."
+        }
+      ],
+      "explanation": "$P(\\text{max} = 19) = 1 - P(\\text{none in } 19) = 1 - 0.95^3 \\approx 0.1426 = 14.3\\%$. The real High bucket held 12.6% of tokens, between 5% (perfectly correlated classifiers) and 14.3% (independent): the classifiers mostly agree but each adds some pages the others miss, which is the point of the ensemble."
+    },
+    {
+      "id": "D05-q09",
+      "type": "numeric",
+      "difficulty": 3,
+      "ref": "Why the top 10% is not enough for a 15T-token run",
+      "prompt": "You train a 32B model on 15T tokens and want half of the budget to come from a DCLM-Baseline-like web set. DCLM-Baseline has 3.8T tokens but only about 1.0T unique tokens. How many epochs over the unique tokens does that imply?",
+      "answer": 7.5,
+      "tolerance": 0.02,
+      "unit": "epochs",
+      "common_errors": [
+        {
+          "value": 15,
+          "why": "You used the whole 15T budget. Only half (7.5T) comes from this set."
+        },
+        {
+          "value": 1.97,
+          "why": "You divided by 3.8T total tokens. DCLM-Baseline already contains repeated content; what limits you is unique tokens (about 1.0T)."
+        },
+        {
+          "value": 0.13,
+          "why": "You inverted the ratio (1.0 / 7.5). Epochs are tokens consumed divided by unique tokens available."
+        }
+      ],
+      "explanation": "$7.5\\text{T} / 1.0\\text{T} = 7.5$ epochs, well past the roughly 4 epochs after which repetition stops helping (D07). This is why Nemotron-CC and OLMo 3 keep more tokens with ensembles and quality-weighted sampling rather than a hard top-10% cut."
+    },
+    {
+      "id": "D05-q10",
+      "type": "mcq",
+      "difficulty": 3,
+      "ref": "The quality versus diversity trade-off",
+      "prompt": "Proxy runs at 1T tokens say 'keep the top 10% by classifier score'. You now plan a 15T-token run. What should you expect about the best threshold, and why?",
+      "options": [
+        {
+          "text": "It stays at 10%, because a classifier's ranking of documents does not depend on the training budget.",
+          "correct": false,
+          "why": "The ranking does not change, but the cost of repeating the top slice does. The optimum depends on how many times you must see each kept token."
+        },
+        {
+          "text": "It moves higher (keep fewer than 10%), because larger models benefit more from the cleanest data.",
+          "correct": false,
+          "why": "This ignores unique-token supply. Keeping less with a bigger budget means even more epochs over the same data, and the marginal value of repeats keeps falling."
+        },
+        {
+          "text": "It does not matter, because at 15T tokens the model will have seen everything enough times.",
+          "correct": false,
+          "why": "Composition matters at every scale; frontier labs still spend large effort on mixtures for long runs. What changes is the trade-off between quality and repetition."
+        },
+        {
+          "text": "It falls (keep more), because after a few epochs over the top slice, fresh slightly-lower-quality tokens are worth more than another repeat.",
+          "correct": true,
+          "why": "Correct. This is the long-horizon argument behind Nemotron-CC and OLMo 3's quality-aware upsampling: keep the middle, repeat the top a limited number of times."
+        }
+      ],
+      "explanation": "Quality and quantity trade off through repetition. With a small budget the top 10% is seen about once, so concentrating on it wins. With 15x more budget, the same 10% would be repeated many times, so the optimal rule keeps more documents and uses weights that rise with quality."
+    },
+    {
+      "id": "D05-q11",
+      "type": "multi",
+      "difficulty": 2,
+      "ref": "PII detection and redaction",
+      "prompt": "Which of these are standard, sensible PII practices for a trillion-token web pretraining corpus? Select all that apply.",
+      "options": [
+        {
+          "text": "Detect emails, IP addresses and phone numbers with carefully written regular expressions.",
+          "correct": true,
+          "why": "Correct. These types can be matched with high precision, and regexes are fast enough for trillions of tokens (Dolma, FineWeb)."
+        },
+        {
+          "text": "Replace each span with a typed placeholder such as |||EMAIL_ADDRESS|||, and drop documents that contain many PII spans.",
+          "correct": true,
+          "why": "Correct. This is Dolma's rule (mask when 5 or fewer spans, remove otherwise); placeholders keep sentences grammatical."
+        },
+        {
+          "text": "Run a large NER model over every web document to find all personal names.",
+          "correct": false,
+          "why": "At trillion-token scale this is far too slow and name detection has low precision on the open web. Model-based detection is used on smaller, higher-risk sources (StarPII on code, issues and PRs)."
+        },
+        {
+          "text": "Use a secrets scanner (e.g. detect-secrets) or a dedicated model on code to catch API keys and passwords.",
+          "correct": true,
+          "why": "Correct. Code has its own PII types (keys, tokens, passwords); Dolma used detect-secrets and StarCoder2 trained StarPII."
+        },
+        {
+          "text": "Skip PII handling, because deduplication already removes any string that could be memorized.",
+          "correct": false,
+          "why": "Deduplication removes repeated documents, not unique personal data inside them. A phone number that appears once per page on many different pages survives dedup and can be memorized."
+        }
+      ],
+      "explanation": "The standard pipeline: high-precision regexes for emails, IPs and phone numbers; typed placeholders for sparse PII; removal of PII-dense documents; and specialized detectors for code secrets. Dolma found masking vs removal had no measurable effect on model quality because so little text is affected."
+    },
+    {
+      "id": "D05-q12",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "URL blocklists and toxicity classifiers",
+      "prompt": "What did 'When Bad Data Leads to Good Models' (ICML 2025) find when it pretrained OLMo-1B models with more toxic data?",
+      "options": [
+        {
+          "text": "Toxic data had no effect at all on the base model's outputs.",
+          "correct": false,
+          "why": "The base model's toxic outputs did increase. The finding is about what happens after detoxification."
+        },
+        {
+          "text": "The toxicity concept became more linearly represented, so inference-time steering removed toxicity more cleanly while keeping general ability.",
+          "correct": true,
+          "why": "Correct. Seeing enough toxic text helps the model form a clean internal concept of toxicity that post-training or steering can then suppress."
+        },
+        {
+          "text": "Toxic data improved MMLU scores, so labs should upsample it.",
+          "correct": false,
+          "why": "The paper is about controllability, not about benchmark gains from toxic text. Nobody recommends upsampling it."
+        },
+        {
+          "text": "Any amount of toxic data permanently prevents successful detoxification.",
+          "correct": false,
+          "why": "This is the opposite of the finding. The model with more toxic data was easier to detoxify."
+        }
+      ],
+      "explanation": "Aggressive toxicity filtering lowers toxic generations of the base model but can leave the model unable to recognize toxicity and harder to steer. Practice in 2025: remove the worst content, keep enough for the model to understand it, and control behavior in post-training."
+    },
+    {
+      "id": "D05-q13",
+      "type": "mcq",
+      "difficulty": 3,
+      "ref": "Data poisoning is cheap",
+      "prompt": "Souly et al. (2025) found that about 250 poisoned documents implanted a backdoor in models from 600M to 13B parameters, even though the largest saw over 20x more clean data. What is the most important implication for a 32B model trained on 15T tokens?",
+      "options": [
+        {
+          "text": "Scaling the dataset dilutes poison, so a 15T-token run is effectively immune.",
+          "correct": false,
+          "why": "This is the 'fixed fraction' intuition the paper refutes. The needed number of poison documents stayed roughly constant as clean data grew."
+        },
+        {
+          "text": "Post-training will remove the backdoor, so pretraining defenses are unnecessary.",
+          "correct": false,
+          "why": "Zhang et al. (2024) showed pretraining poison persists through SFT and DPO, and Sleeper Agents showed backdoors can survive safety training."
+        },
+        {
+          "text": "An attacker might need only a few hundred documents, about $10^{-8}$ of the data, so fraction-based quality filters will not catch them; you need provenance, dedup, anomaly detection and behavioral tests.",
+          "correct": true,
+          "why": "Correct. 250 documents of ~1,000 tokens are about $1.7 \\times 10^{-8}$ of 15T tokens, far below any noise level a quality filter is tuned for."
+        },
+        {
+          "text": "Only models above 13B are vulnerable, because smaller models cannot memorize triggers.",
+          "correct": false,
+          "why": "The study found every size from 600M to 13B vulnerable to the same count. Nothing suggests that larger models become safe."
+        }
+      ],
+      "explanation": "If the required poison count is roughly constant, the attack cost does not grow with your dataset. Defenses: content hashes and provenance, frozen snapshots, near-dedup and repetition caps, rare-string anomaly detection, and red-teaming for triggers after training."
+    },
+    {
+      "id": "D05-q14",
+      "type": "order",
+      "difficulty": 2,
+      "ref": "Distilling into a small classifier",
+      "prompt": "Put the steps of building an LLM-distilled quality filter (FineWeb-Edu style) in order.",
+      "items": [
+        "Write an additive 0-5 rubric for the property you want (e.g. educational value).",
+        "Sample a few hundred thousand pages and have a strong LLM grade them with the rubric.",
+        "Train a regression head on a frozen small embedding model to predict the LLM grades; check F1 on a held-out split.",
+        "Run the small classifier over the whole corpus and store a score per document.",
+        "Pick the threshold or sampling weights with proxy training runs, then build the dataset."
+      ],
+      "explanation": "The rubric defines the target, the LLM applies it to a sample, the small model learns to imitate it (FineWeb-Edu: 410k train / 50k held out, F1 82% at threshold 3), the classifier scores everything (6,000 H100-hours for 15T tokens), and only then do proxy runs choose how to use the scores."
+    },
+    {
+      "id": "D05-q15",
+      "type": "free",
+      "difficulty": 3,
+      "ref": "Ensembles and keeping more tokens (Nemotron-CC)",
+      "prompt": "You must design the model-based quality filtering for a 32B dense model trained on 15T tokens, of which about 8T should come from English web text. Your deduplicated web pool has about 20T tokens. Describe your scoring and selection design, and justify it with numbers.",
+      "reference_answer": "A single top-10% classifier would leave about 2T tokens and, from experience with DCLM/FineWeb-Edu, only about 1T unique after dedup, so 8T of web would mean roughly 4-8 epochs: too many (repetition gains fade after about 4 epochs). So I would keep more data and weight it by quality. Scoring: train two or three different classifiers: a DCLM-style fastText (OH-2.5 + ELI5 positives vs random web), and one or two FineWeb-Edu-style regression heads on a small frozen encoder, trained on 400-500k pages graded by a permissively licensed LLM with an additive rubric. Distillation keeps the cost near 0.1% of training compute (a 110M encoder over 20T tokens is about 4e21 FLOPs vs about 2.9e24 for training). Convert each score to rank buckets (e.g. 20 vigintiles) and combine with max, so a page survives if any classifier likes it; this raises recall and diversity. Selection: instead of a hard threshold, assign sampling weights that rise with bucket: drop the bottom 30-40%, keep the middle at about 1x, repeat the top buckets 2-4x, and hold some top-bucket data for the annealing stage. Check the result: unique kept tokens (about 12-14T) and the per-bucket epoch count must stay at or below about 4. Optionally rephrase low and high buckets with an LLM for fresh tokens. Validate with proxy runs at matched repetition levels, measure several benchmarks (not only MMLU), and audit what the filters remove by topic and dialect.",
+      "rubric": [
+        "Computes or estimates unique tokens left by a strict top-10% filter and shows it implies too many epochs for 8T web tokens (cites the roughly 4-epoch limit).",
+        "Uses more than one quality signal (e.g. fastText DCLM-style plus an LLM-distilled classifier) and explains a combination rule such as rank buckets with max.",
+        "Replaces a hard threshold with quality-dependent sampling weights (drop bottom, repeat top a limited number of times), and checks per-bucket epochs.",
+        "Justifies the cost of LLM annotation through distillation with an order-of-magnitude FLOP or GPU-hour estimate.",
+        "Says the threshold/weights are chosen by proxy training runs and includes at least one diversity or bias check beyond MMLU."
+      ],
+      "explanation": "The key insight is that the optimal threshold depends on the token budget: at 15T tokens you are data-constrained, so you trade a bit of average quality for many more unique tokens, exactly what Nemotron-CC (6.3T tokens, 4.4T unique real) and OLMo 3 (quality-aware upsampling) do."
+    },
+    {
+      "id": "D05-q16",
+      "type": "free",
+      "difficulty": 2,
+      "ref": "Every quality filter encodes a notion of whose text is \"good\"",
+      "prompt": "Explain how a quality filter can introduce social bias into pretraining data, with two concrete published examples, and describe how you would audit your own filter before using it.",
+      "reference_answer": "A quality filter is trained on someone's idea of good text (a word list, a reference corpus like Wikipedia/books, or an LLM rubric), and it removes text that differs from that idea, not just junk. Example 1: Dodge et al. (2021) found C4's bad-word blocklist removed African American English documents at 42% and Hispanic-aligned English at 32% versus 6.2% for White-aligned English, and removed a lot of non-offensive text about LGBTQ+ identities. Example 2: Gururangan et al. (2022) found GPT-3's quality classifier rated high-school newspaper articles from larger, wealthier, more educated and urban areas as higher quality, and its score did not track factuality or awards. Perplexity filters against Wikipedia similarly penalize dialects and informal registers. Audit: sample the *rejected* documents, not only the kept ones; tag them by topic, dialect, language, region and domain (with topic classifiers or dialect identifiers); compare removal rates across groups; check whether removed pages are actually harmful or just non-standard; try alternative or ensemble reference sets and soft weighting instead of hard cutoffs; and evaluate the trained proxy model on tasks and populations you care about, not only MMLU.",
+      "rubric": [
+        "Explains the mechanism: the filter encodes a target notion of quality, so it removes text that is different, not only text that is bad.",
+        "Gives the C4 blocklist example with the dialect / identity finding (numbers optional but direction correct).",
+        "Gives a second correct example (GPT-3 quality filter and socioeconomic bias, or perplexity filtering penalizing dialects/registers).",
+        "Proposes an audit that inspects rejected documents and compares removal rates across groups (topic, dialect, language, region).",
+        "Proposes at least one mitigation (multiple reference sets/ensembles, soft weights, or evaluating on affected populations)."
+      ],
+      "explanation": "Filters decide whose text a model learns from. The lesson's rule: audit what each filter removes, prefer ensembles and soft weights, and evaluate on the populations you serve."
+    },
+    {
+      "id": "D05-q17",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "Defenses",
+      "prompt": "A dataset is distributed as a list of URLs that users download themselves. Which defense directly stops split-view poisoning, where an attacker buys an expired domain and changes what a listed URL serves?",
+      "options": [
+        {
+          "text": "Run a toxicity classifier on downloaded pages.",
+          "correct": false,
+          "why": "Poisoned content need not be toxic; it can be a subtle backdoor or a false fact. The attack works by changing content after curation, which a toxicity score does not detect."
+        },
+        {
+          "text": "Near-deduplicate the downloaded pages.",
+          "correct": false,
+          "why": "Dedup removes copies, but a single replaced page is unique and passes. It does not detect that content changed."
+        },
+        {
+          "text": "Store a cryptographic hash of each document at curation time and reject downloads whose hash does not match.",
+          "correct": true,
+          "why": "Correct. The hash ties the URL to the exact content the curators saw; any later change is detected. This was Carlini et al.'s main recommendation."
+        },
+        {
+          "text": "Raise the quality-classifier threshold so fewer pages are kept.",
+          "correct": false,
+          "why": "An attacker can write fluent, high-scoring text. Stricter thresholds reduce token supply but do not detect swapped content."
+        }
+      ],
+      "explanation": "Split-view poisoning exploits the gap between what the curator saw and what users later download. Content hashes close that gap. For Common Crawl-based text you get a similar guarantee by working from frozen WARC snapshots that you fetched yourself."
+    }
+  ]
+}

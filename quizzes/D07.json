@@ -1,0 +1,462 @@
+{
+ "lesson": "D07",
+ "questions": [
+  {
+   "id": "D07-q01",
+   "type": "mcq",
+   "difficulty": 1,
+   "ref": "What a mixture is",
+   "prompt": "You train on $D$ tokens with mixture weight $w_k$ on a domain that has $U_k$ unique tokens. Which expression gives the number of epochs of that domain?",
+   "options": [
+    {
+     "text": "$e_k = U_k / (w_k D)$",
+     "correct": false,
+     "why": "This is the inverse: the fraction of one pass. If the domain is small and heavily weighted, epochs should be large, but this expression gets small."
+    },
+    {
+     "text": "$e_k = w_k D / U_k$",
+     "correct": true,
+     "why": "Correct. The domain contributes $w_k D$ tokens; dividing by its unique tokens gives how many times each unique token is seen."
+    },
+    {
+     "text": "$e_k = w_k U_k / D$",
+     "correct": false,
+     "why": "This mixes up which quantity is the budget. $w_k$ scales the total budget $D$, not the domain's own size."
+    },
+    {
+     "text": "$e_k = D / U_k$",
+     "correct": false,
+     "why": "This ignores the weight, as if the whole budget were spent on this one domain. It is the epoch count only when $w_k = 1$."
+    }
+   ],
+   "explanation": "Domain $k$ receives $w_k D$ of the training tokens. It has $U_k$ unique tokens, so each is seen $w_k D / U_k$ times. Computing this for every source and every candidate mixture is the first sanity check on any mixture."
+  },
+  {
+   "id": "D07-q02",
+   "type": "numeric",
+   "difficulty": 1,
+   "ref": "Worked example: what a mixture means for a 32B model",
+   "prompt": "A 32B model trains on 15T tokens. Your math domain has 200B unique tokens after deduplication and gets a mixture weight of 6%. How many epochs of the math data does the run see?",
+   "answer": 4.5,
+   "tolerance": 0.02,
+   "unit": "epochs",
+   "common_errors": [
+    {
+     "value": 0.0045,
+     "why": "You mixed trillions and billions: 0.06 x 15 / 200. Convert both to the same unit: 0.06 x 15,000B / 200B = 4.5."
+    },
+    {
+     "value": 75,
+     "why": "You forgot the mixture weight and divided the whole 15T budget by 200B. Only 6% of the tokens come from math."
+    },
+    {
+     "value": 0.222,
+     "why": "You inverted the ratio (unique / tokens drawn). Epochs are tokens drawn divided by unique tokens."
+    }
+   ],
+   "explanation": "Tokens drawn from math: $0.06 \\times 15\\text{T} = 900$B. Epochs: $900\\text{B} / 200\\text{B} = 4.5$. That is just above the ~4-epoch comfort zone, so you would either lower the weight, find more math data, or move part of it into the annealing stage."
+  },
+  {
+   "id": "D07-q03",
+   "type": "mcq",
+   "difficulty": 2,
+   "ref": "DoReMi: minimax reweighting with a proxy",
+   "prompt": "DoReMi upweights domains by their **excess loss** (proxy loss minus reference-model loss), not by the proxy's raw loss. What does subtracting the reference loss prevent?",
+   "options": [
+    {
+     "text": "It prevents the proxy from overfitting, because the reference model acts as a regularizer on the proxy's weights.",
+     "correct": false,
+     "why": "The reference model never touches the proxy's weights; it only provides per-token losses for comparison. Its role is in choosing domain weights, not in regularizing parameters."
+    },
+    {
+     "text": "It prevents small domains from being upweighted, because their reference loss is always higher.",
+     "correct": false,
+     "why": "Domain size does not enter the excess loss. Small domains can gain or lose weight depending on whether the proxy lags the reference on them."
+    },
+    {
+     "text": "It prevents high-entropy, unlearnable domains (noise, random strings) from soaking up weight just because their loss is high.",
+     "correct": true,
+     "why": "Correct. A noisy domain has high loss for both models, so its excess loss is near zero. Weight goes where the proxy is behind what a model of that size can achieve."
+    },
+    {
+     "text": "It prevents the weights from collapsing to one domain, because the subtraction keeps all excess losses equal.",
+     "correct": false,
+     "why": "Excess losses are not equal; that is the whole signal. Collapse is prevented by smoothing toward uniform ($c = 10^{-3}$) and averaging over steps, not by the subtraction."
+    }
+   ],
+   "explanation": "Raw loss mixes two things: how hard a domain is to learn at all (its entropy) and how far the model is from learning it. The reference model estimates the first, so $\\ell_\\theta - \\ell_{\\text{ref}}$ isolates learnable headroom. That is why DoReMi does not pour weight into noisy domains."
+  },
+  {
+   "id": "D07-q04",
+   "type": "mcq",
+   "difficulty": 2,
+   "ref": "RegMix: mixture as regression",
+   "prompt": "RegMix trains 512 tiny models on random mixtures and fits a regressor from mixture weights to a target loss. Which target did the paper find correlated best with downstream performance?",
+   "options": [
+    {
+     "text": "Wikipedia validation loss, because Wikipedia is the cleanest, most factual text.",
+     "correct": false,
+     "why": "This is the common intuition RegMix tested and contradicted. Clean, narrow text is a poor proxy for broad downstream ability."
+    },
+    {
+     "text": "Pile-CC (filtered web) validation loss.",
+     "correct": true,
+     "why": "Correct. Loss on broad, diverse web text tracked downstream benchmarks best, with HellaSwag correlation close to 1.0."
+    },
+    {
+     "text": "Training loss on the mixture itself, since it measures how well the model fits what it saw.",
+     "correct": false,
+     "why": "Training loss under different mixtures is not comparable: each mixture defines a different distribution. You need a fixed target."
+    },
+    {
+     "text": "The average validation loss over all domains with equal weight.",
+     "correct": false,
+     "why": "Equal averaging gives tiny niche domains as much say as the web. The paper's target was a single broad domain, Pile-CC."
+    }
+   ],
+   "explanation": "RegMix's regression target was Pile-CC validation loss. The lesson for your own searches: optimize loss on broad, diverse held-out text, not on a narrow set that looks clean. Narrow targets invite over-tuning."
+  },
+  {
+   "id": "D07-q05",
+   "type": "mcq",
+   "difficulty": 3,
+   "ref": "Scale-aware and constrained mixing",
+   "prompt": "You run an unconstrained RegMix-style search with 30M-parameter proxies on 3B tokens each. The optimizer recommends 45% weight on a math corpus of 150B unique tokens for your 12T-token, 32B run. What is the main flaw?",
+   "options": [
+    {
+     "text": "The proxies are too small to learn math, so the weight should be lower; there is no other issue.",
+     "correct": false,
+     "why": "Small proxies can under-value hard domains, but here the optimizer over-weights math. The concrete failure is elsewhere: the proxy never sees repetition."
+    },
+    {
+     "text": "Nothing: if the regression is accurate, the recommended mixture is optimal at any scale.",
+     "correct": false,
+     "why": "Regression accuracy at the proxy scale does not account for what changes at 12T tokens, in particular repetition, and optimal weights also shift with scale."
+    },
+    {
+     "text": "The recommendation implies 36 epochs of math. Each 3B-token proxy saw math at most once, so it could not feel repetition damage; add per-domain epoch caps to the optimization.",
+     "correct": true,
+     "why": "Correct. $0.45 \\times 12\\text{T} / 150\\text{B} = 36$ epochs, where a token is worth well under half a fresh one. OLMo 3 adds repetition caps (about 4-7) to the optimizer for exactly this reason."
+    },
+    {
+     "text": "Math should never exceed 10% of a mixture, so the result is invalid on principle.",
+     "correct": false,
+     "why": "There is no universal 10% rule; Qwen2.5-Coder used 10% math, Llama 3 25% math and reasoning. The problem is the epoch count, not the percentage."
+    }
+   ],
+   "explanation": "Proxies trained on a few billion tokens see every domain at most about once, so they always say 'more of the best domain'. At full scale the same weight means $0.45 \\times 12{,}000 / 150 = 36$ epochs. Constrained mixing (OLMo 3) puts the token budget and repetition caps into the optimizer."
+  },
+  {
+   "id": "D07-q06",
+   "type": "multi",
+   "difficulty": 2,
+   "ref": "The pitfalls",
+   "prompt": "Which of these are real reasons a small-scale data ablation can pick the wrong mixture for a 32B model? Select all that apply.",
+   "options": [
+    {
+     "text": "Tiny models under-value hard domains (math, dense science) they cannot yet learn.",
+     "correct": true,
+     "why": "Correct. Optimal domain importance shifts with scale (AutoScale; DoReMi's 280M vs 1B proxies disagreed)."
+    },
+    {
+     "text": "Accuracy on MMLU at 150M parameters is near chance, so differences are mostly noise.",
+     "correct": true,
+     "why": "Correct. Use continuous metrics such as bits-per-byte or answer log-likelihood (DataDecide)."
+    },
+    {
+     "text": "A short proxy run never repeats data, so it cannot see the cost of heavy upsampling.",
+     "correct": true,
+     "why": "Correct. Repetition damage appears only at the real token horizon."
+    },
+    {
+     "text": "Small models use a different loss function from large ones.",
+     "correct": false,
+     "why": "Both use next-token cross-entropy. The loss is the same; what differs is capacity and token horizon."
+    },
+    {
+     "text": "A source with leaked benchmark questions wins every ablation.",
+     "correct": true,
+     "why": "Correct. Decontaminate before ablating (D13), or the search optimizes for leakage."
+    },
+    {
+     "text": "Small models cannot be trained on mixtures; they need a single domain.",
+     "correct": false,
+     "why": "Small models train on mixtures just fine; RegMix trains 512 of them on random mixtures."
+    }
+   ],
+   "explanation": "Proxies mislead through scale-dependent optima, noisy metrics, a missing repetition signal, LR-schedule confounds and contamination. The loss function and the ability to train on mixtures are not the issue. DataDecide found single-scale 150M rankings right about 80% of the time against 1B: useful, but plan for the other 20%."
+  },
+  {
+   "id": "D07-q07",
+   "type": "numeric",
+   "difficulty": 2,
+   "ref": "Data-constrained scaling laws",
+   "prompt": "Using Muennighoff et al.'s effective-data formula $D' = U_D + U_D R_D^*(1 - e^{-R_D/R_D^*})$ with $R_D^* = 15.39$, how many effective tokens (in billions) do you get from 500B unique tokens trained for **8 epochs**?",
+   "answer": 3312,
+   "tolerance": 0.01,
+   "unit": "B tokens",
+   "common_errors": [
+    {
+     "value": 3619,
+     "why": "You used $R_D = 8$. $R_D$ counts repetitions beyond the first pass, so 8 epochs means $R_D = 7$."
+    },
+    {
+     "value": 4000,
+     "why": "You treated all 4,000B tokens seen as fresh. Beyond about 4 epochs repeated tokens are worth noticeably less."
+    },
+    {
+     "value": 2812,
+     "why": "You dropped the first term $U_D$ (the first pass) and kept only the repetition term."
+    }
+   ],
+   "explanation": "$R_D = 7$. $1 - e^{-7/15.39} = 1 - e^{-0.455} = 0.3655$. $D' = 500 + 500 \\times 15.39 \\times 0.3655 = 500 + 2812 = 3312$B, about 83% of the 4,000B tokens seen."
+  },
+  {
+   "id": "D07-q08",
+   "type": "mcq",
+   "difficulty": 1,
+   "ref": "Data-constrained scaling laws",
+   "prompt": "According to the data-constrained scaling law, what is the most a dataset of $U_D$ unique tokens can ever be worth, no matter how many times you repeat it?",
+   "options": [
+    {
+     "text": "About $4\\,U_D$, because returns stop after 4 epochs.",
+     "correct": false,
+     "why": "Four epochs is where repetition stops being nearly free, not where it stops helping. Value keeps growing, more slowly, after that."
+    },
+    {
+     "text": "About $16.4\\,U_D$, i.e. $U_D(1 + R_D^*)$.",
+     "correct": true,
+     "why": "Correct. As $R_D \\to \\infty$, $1 - e^{-R_D/R_D^*} \\to 1$, so $D' \\to U_D(1 + R_D^*) \\approx 16.4\\,U_D$."
+    },
+    {
+     "text": "Unbounded: repeating $n$ times is worth $n\\,U_D$.",
+     "correct": false,
+     "why": "That would be true if repeated tokens were as good as fresh ones. The law says each repetition is worth exponentially less."
+    },
+    {
+     "text": "Exactly $U_D$: repeated tokens add nothing.",
+     "correct": false,
+     "why": "Too pessimistic. The paper found up to about 4 epochs nearly as good as fresh data."
+    }
+   ],
+   "explanation": "The geometric decay sums to a finite limit: $D'_{\\max} = U_D(1 + R_D^*) \\approx 16.4\\,U_D$. At 40 epochs you are already at about 15.2 $U_D$, so a token there is worth about 38% of a fresh one."
+  },
+  {
+   "id": "D07-q09",
+   "type": "mcq",
+   "difficulty": 2,
+   "ref": "Upsampling high-quality data",
+   "prompt": "Phi-4 trained 40% of its ~10T tokens on 290B unique synthetic tokens (13.8 epochs), far beyond the ~4-epoch rule. What did its authors report about this choice?",
+   "options": [
+    {
+     "text": "It caused heavy overfitting and they reduced it in the final model.",
+     "correct": false,
+     "why": "The report says the opposite: no overfitting across 12 epochs on the synthetic data, and the 13.8-epoch mix is the one they used."
+    },
+    {
+     "text": "More epochs over the synthetic data beat adding fresh web tokens.",
+     "correct": true,
+     "why": "Correct. They found prioritizing more synthetic epochs over new web tokens gave better performance, showing the ~4-epoch rule is a default for web data, not a law for all data."
+    },
+    {
+     "text": "It worked only because synthetic tokens are counted at half weight in the loss.",
+     "correct": false,
+     "why": "There is no loss down-weighting of synthetic tokens. They are trained on like any other tokens."
+    },
+    {
+     "text": "Repetition was irrelevant because the synthetic data was regenerated with new samples every epoch.",
+     "correct": false,
+     "why": "The 290B unique-token figure and the 13.8 epoch count mean the same tokens were repeated."
+    }
+   ],
+   "explanation": "The ~4-epoch result comes from repeating whole web-like datasets with models up to 9B. Clean, diverse, high-quality data can tolerate more repetition: OLMo 3 caps the top quality bucket at 7 repeats, and Phi-4 ran 13.8 epochs of synthetic data and reported no overfitting. Still, synthetic-only models were weaker on knowledge and hallucinated more, so web data stayed in the mix."
+  },
+  {
+   "id": "D07-q10",
+   "type": "mcq",
+   "difficulty": 2,
+   "ref": "Why the end of training is special",
+   "prompt": "Why does data seen during the learning-rate decay phase have an outsized effect on the final model?",
+   "options": [
+    {
+     "text": "Because the optimizer resets its momentum at the start of decay, so earlier data is forgotten.",
+     "correct": false,
+     "why": "Momentum is not reset in standard WSD or cosine schedules. The effect comes from the shrinking step size, not from a reset."
+    },
+    {
+     "text": "Because tokens seen late have larger gradients than early tokens.",
+     "correct": false,
+     "why": "Gradient size does not grow late in training; the loss is lower, so gradients tend to be smaller. The step size is what changes."
+    },
+    {
+     "text": "Because as the LR falls, gradient noise falls and the weights settle into the loss basin shaped by the data currently being seen.",
+     "correct": true,
+     "why": "Correct. At a high LR the weights bounce around at a height set by noise; decaying the LR lets them descend, and the data in that phase decides where they settle."
+    },
+    {
+     "text": "Because evaluation happens only on data from the last stage.",
+     "correct": false,
+     "why": "Evaluation uses held-out benchmarks unrelated to the stage. The effect is a property of optimization, not of where you evaluate."
+    }
+   ],
+   "explanation": "During the stable phase the model learns broadly but its loss is held up by gradient noise. During decay, it fits the current distribution precisely. That is why labs put their best data in the anneal (Llama 3, OLMo 2, SmolLM3) and why Blakeney et al. found 10-20% end-of-training upsampling gave up to +6.9 MMLU on a 7B model."
+  },
+  {
+   "id": "D07-q11",
+   "type": "numeric",
+   "difficulty": 1,
+   "ref": "Llama 3",
+   "prompt": "Llama 3 tested a small candidate dataset by annealing a 50%-trained 8B model to LR 0 over 40B tokens, with the candidate at 30% weight. How many tokens (in billions) of the candidate dataset does this anneal use?",
+   "answer": 12,
+   "tolerance": 0.01,
+   "unit": "B tokens",
+   "common_errors": [
+    {
+     "value": 28,
+     "why": "That is the 70% share of the default mix, not the candidate's 30%."
+    },
+    {
+     "value": 40,
+     "why": "That is the whole anneal. The candidate is only 30% of it."
+    }
+   ],
+   "explanation": "$0.30 \\times 40\\text{B} = 12$B tokens. This is why a microanneal can evaluate a 10-20B-token dataset: at 30% weight in a 40B decay it moves the model visibly, while in a 15T-token stable phase it would be diluted to nothing."
+  },
+  {
+   "id": "D07-q12",
+   "type": "order",
+   "difficulty": 2,
+   "ref": "SmolLM3",
+   "prompt": "Order SmolLM3's training phases from first to last.",
+   "items": [
+    "Stable phase 1 (0-8T tokens): 85% web, 12% code, 3% math",
+    "Stable phase 2 (8-10T tokens): adds Stack-Edu, FineMath4+, MegaMath; math to 10%",
+    "Decay phase (10-11.1T tokens): code 24%, math 13%, adds instruction and reasoning data",
+    "Long-context extension: 4K to 32K, then 32K to 64K (50B tokens each)",
+    "Reasoning mid-training on a 35B-token dataset for 4 epochs"
+   ],
+   "explanation": "SmolLM3 first trains a broad web-heavy mixture, then raises code and math with higher-quality versions (FineMath4+ is held back until stage 2), then decays the LR while upweighting the best code and math and adding instruction-like data. Only after pretraining does it extend context, and then it runs a reasoning mid-training stage. The pattern, broad first and best data during decay, is the standard stage-wise recipe."
+  },
+  {
+   "id": "D07-q13",
+   "type": "mcq",
+   "difficulty": 3,
+   "ref": "The interaction with learning-rate decay",
+   "prompt": "Luo et al. (2025) sorted pretraining data by ascending quality. The curriculum clearly beat random shuffling under a constant LR, but the advantage mostly disappeared under standard LR decay. What is the explanation they give?",
+   "options": [
+    {
+     "text": "High-quality data arrives when the LR is smallest, so each of those tokens moves the weights very little.",
+     "correct": true,
+     "why": "Correct. Ascending quality and a decaying LR work against each other. Their fixes: a milder decay, or replace decay with averaging of final checkpoints."
+    },
+    {
+     "text": "Under LR decay, the model forgets the low-quality data, which turns out to be essential.",
+     "correct": false,
+     "why": "Forgetting early data is a general risk of ordering, but it is not the mechanism they identify. The problem is the tiny step size on the best data."
+    },
+    {
+     "text": "The quality classifier was miscalibrated, so the 'high-quality' data was actually worse.",
+     "correct": false,
+     "why": "The curriculum helped under a constant LR with the same quality scores, so the scores were informative. The schedule was the issue."
+    },
+    {
+     "text": "LR decay always cancels any curriculum, so data order never matters once you decay.",
+     "correct": false,
+     "why": "Too strong. Stage-wise mixtures with an annealing phase do help; the point is that order and schedule must be designed together."
+    }
+   ],
+   "explanation": "With ascending quality, the best tokens come exactly when updates are smallest. Luo et al. proposed a moderate decay (final LR only somewhat below peak) and curriculum model averaging; together these gave +1.64% average over random shuffling on 1.5B models trained on 30B tokens."
+  },
+  {
+   "id": "D07-q14",
+   "type": "mcq",
+   "difficulty": 1,
+   "ref": "Classic curricula: mostly no gain",
+   "prompt": "Which statement best summarizes the evidence on classic easy-to-hard curriculum learning for LLM pretraining?",
+   "options": [
+    {
+     "text": "It reliably speeds up training by about 2x, which is why all frontier labs sort documents by difficulty.",
+     "correct": false,
+     "why": "No frontier lab reports fine-grained difficulty sorting. The 2x-style results are for sequence-length warmup, a different kind of curriculum."
+    },
+    {
+     "text": "It is mostly not helpful: studies such as Campos (2021) found no compelling gains; what labs use is coarse stages plus annealing.",
+     "correct": true,
+     "why": "Correct. Fine-grained easy-to-hard ordering rarely beats shuffled data; coarse stage-wise mixtures and short-to-long context are the curricula that work."
+    },
+    {
+     "text": "It is harmful in all forms, so data must always be fully shuffled from start to end.",
+     "correct": false,
+     "why": "Too strong. Stage-wise mixtures, annealing on the best data and sequence-length warmup do help."
+    },
+    {
+     "text": "It only works for models above 100B parameters.",
+     "correct": false,
+     "why": "No such threshold is known. The evidence is mixed at all scales studied and does not point to a size cutoff."
+    }
+   ],
+   "explanation": "'Difficulty' is hard to define, large models learn many skills in parallel from shuffled data, and quality-sorted orders fight LR decay. What works is coarse: a broad stable phase, a decay phase on the best data, short-to-long sequence lengths, and checkpoint averaging."
+  },
+  {
+   "id": "D07-q15",
+   "type": "free",
+   "difficulty": 3,
+   "ref": "Worked example: a stage plan for 32B",
+   "prompt": "You are training a 32B dense model on 12T tokens. You have 3T unique tokens of filtered web, 400B of top-decile educational web, 1T of code, 150B of math and 60B of instruction-like and reasoning data. Propose a stage-wise mixture plan (stages, rough weights, LR behaviour) and explain how you would validate it before committing the full run.",
+   "reference_answer": "Stage 1 (about 0 to 10.8T tokens, 90%): broad mixture at WSD stable LR, for example 68% filtered web, 10% top-decile web, 18% code, 4% math. Check epochs: web 0.68 x 10.8T / 3T = 2.4; top-decile 0.10 x 10.8T / 0.4T = 2.7; code 1.9; math 0.04 x 10.8T / 0.15T = 2.9. Stage 2 (about 10.8T to 11.8T, 8%): LR decays to zero; 35% top-decile web, 25% code, 20% math, 5% instruction/reasoning, 15% filtered web; cumulative epochs: top-decile 2.7 + 0.875 = 3.6, math 2.9 + 1.3 = 4.2 (acceptable for high-quality data, cap about 7), instruction 50B/60B = 0.8. Run 2-3 anneals with different data orders and average them. Stage 3 (last ~0.2T): long-context extension at low LR (D09). Validation: (1) a swarm of small proxies (30M-150M, a few B tokens) with bits-per-byte targets to set stage-1 weights, optimized under per-source epoch caps; (2) confirm the top 2-3 mixtures at 1-3B for 50-100B tokens with two seeds; (3) microanneal each stage-2 source on a partially trained mid-size checkpoint (Llama 3 style: 40B tokens, 30% new data); (4) decontaminate every source before ablations; (5) in the real run, track per-domain validation loss and branch early anneals from the WSD stable phase to check the mixture is working.",
+   "rubric": [
+    "Has a broad stable stage with most tokens and a separate decay/annealing stage (about 5-10% of tokens) that upweights top web, math, code and instruction-like data while the LR goes to zero.",
+    "Computes or explicitly checks epochs per source across all stages, keeping web-like sources near or below ~4 and justifying any higher cap for the best data.",
+    "Uses small-scale proxies with continuous metrics (loss or bits-per-byte) and confirms at a larger scale, acknowledging that small-scale rankings can flip.",
+    "Uses microanneals (or equivalent anneal tests) to evaluate small high-quality sources.",
+    "Mentions at least one of: checkpoint averaging/souping of anneals, decontamination before ablation, monitoring per-domain loss during the real run."
+   ],
+   "explanation": "A good plan combines the three tools of this lesson: a mixture search with epoch constraints, a stage-wise schedule with the best data in the decay phase, and a validation ladder (swarm, confirm, microanneal, monitor). The arithmetic of epochs per source is not optional."
+  },
+  {
+   "id": "D07-q16",
+   "type": "free",
+   "difficulty": 3,
+   "ref": "Data mixing laws",
+   "prompt": "Compare DoReMi, RegMix and data mixing laws (Ye et al.). For each, state what it optimizes, what runs it needs, and one limitation. Then say which you would use as the backbone for a 32B project and why.",
+   "reference_answer": "DoReMi: minimax (Group DRO) optimization of domain weights for a small proxy, maximizing weight on domains with the largest excess loss over a reference model; needs two small runs (a reference model on baseline weights and a proxy trained with DRO, e.g. 280M); limitations: targets relative perplexity rather than downstream tasks, and the weights depend on proxy size (1B proxy gave different, worse weights than 280M). RegMix: treats mixture as regression; needs many tiny runs (512 x 1M params x 1B tokens) on Dirichlet-sampled mixtures, fits LightGBM from weights to a target loss (Pile-CC), and averages the top-100 predicted mixtures; limitation: unconstrained search ignores repetition at full scale and relies on rank transfer from tiny models. Data mixing laws: fit an explicit form L_i = c_i + k_i exp(sum_j t_ij r_j) for each validation domain, nested with step and size scaling laws to predict target-scale losses; needs runs over several model sizes and mixtures (70M-410M); limitation: assumes the functional form holds and requires more runs per extrapolation level. For a 32B project: a RegMix/OLMo 3-style swarm of small proxies with per-task bits-per-byte regressions, optimized under token-budget and repetition caps, then confirmed at 1-3B, because it is cheap, simple, does not need DRO tuning, and the constraints fix its main weakness; mixing-law or scale-aware fits can be added to extrapolate how weights shift with scale.",
+   "rubric": [
+    "DoReMi: describes excess loss vs a reference model with Group DRO / multiplicative weight updates on a small proxy, and gives a real limitation (proxy-size dependence or perplexity objective).",
+    "RegMix: describes many tiny proxies on random mixtures plus a regressor from weights to loss, and a real limitation (unconstrained / no repetition, rank transfer).",
+    "Data mixing laws: gives the exponential form or describes an explicit parametric loss-vs-proportions function with transfer terms, nested with step/size laws.",
+    "Recommends a backbone and justifies it with cost and with adding repetition/token-budget constraints and a larger-scale confirmation."
+   ],
+   "explanation": "All three spend small-scale compute to choose weights; they differ in objective (robust relative perplexity, regressed target loss, parametric law) and in how they transfer to scale. Practice in 2025-2026 (OLMo 3, Olmix) converged on swarm-plus-regression with explicit data constraints."
+  },
+  {
+   "id": "D07-q17",
+   "type": "mcq",
+   "difficulty": 1,
+   "ref": "Heuristics and one-at-a-time ablations",
+   "prompt": "You have a new, high-quality 8B-token dataset of worked science solutions. What is the cheapest reliable way to test whether it helps?",
+   "options": [
+    {
+     "text": "Add it at its natural share to a fresh 1T-token pretraining run of a 1B model and compare final benchmarks.",
+     "correct": false,
+     "why": "At its natural share it is under 1% of the tokens, so its effect is diluted below the noise. This wastes a full run."
+    },
+    {
+     "text": "Run a microanneal: take a partially trained checkpoint, decay the LR to zero over tens of billions of tokens with the new data at a substantial weight (e.g. 30%), and compare against the same anneal without it.",
+     "correct": true,
+     "why": "Correct. This is Llama 3's anneal test and OLMo 2's microanneal: cheap, sensitive to small datasets, and it measures the data where it will actually be used."
+    },
+    {
+     "text": "Fine-tune the final released model on it and check whether its benchmark scores go up.",
+     "correct": false,
+     "why": "Fine-tuning a finished model measures something different (post-hoc adaptation) and is easily confounded by contamination and catastrophic forgetting."
+    },
+    {
+     "text": "Measure its perplexity under your current model; lower perplexity means it will help.",
+     "correct": false,
+     "why": "Low perplexity means the model already predicts the text well, which often signals redundant or boilerplate content. It does not measure training value."
+    }
+   ],
+   "explanation": "Small datasets matter most in the decay phase, so test them there. The microanneal with an ablation baseline (same anneal, same tokens, without the new data) isolates the dataset's effect at a fraction of the cost of a pretraining run."
+  }
+ ]
+}

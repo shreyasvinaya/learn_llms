@@ -1,0 +1,511 @@
+{
+  "lesson": "M18",
+  "questions": [
+    {
+      "id": "M18-q01",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "Two phases, two bottlenecks",
+      "prompt": "You serve a 32B dense model in BF16 on one GPU at batch size 1. Decode runs at about 50 tokens/s while the tensor cores sit mostly idle. What limits the speed?",
+      "options": [
+        {
+          "text": "Recomputing the keys and values of all previous tokens each step.",
+          "correct": false,
+          "why": "That is what happens without a KV cache. Every serving engine caches K and V, so each step only computes them for the new token."
+        },
+        {
+          "text": "Reading all the weights from HBM once per generated token.",
+          "correct": true,
+          "why": "Correct. Each decode step multiplies every weight matrix by a single vector, so it must stream ~65.6 GB of weights for only ~66 GFLOPs of math. Time is bytes / bandwidth."
+        },
+        {
+          "text": "The FLOPs of the matrix multiplications, which grow with model size.",
+          "correct": false,
+          "why": "This treats decode like training. 66 GFLOPs take ~0.07 ms on an H100; the step takes ~20 ms. The FLOPs are not the bottleneck; the bytes are."
+        },
+        {
+          "text": "The softmax over the 150k-token vocabulary.",
+          "correct": false,
+          "why": "The output softmax is one vector of ~150k values per step: microseconds. It feels expensive because the vocabulary is large, but it is tiny next to reading 65 GB of weights."
+        }
+      ],
+      "explanation": "Decode processes one token per sequence per step, so each linear layer is a matrix-vector product with arithmetic intensity of about 1 FLOP per byte at batch 1, far below an H100's ridge of ~295 FLOPs/byte. The step time is $\\approx 65.6\\ \\text{GB} / 3.35\\ \\text{TB/s} \\approx 19.6$ ms, i.e. ~51 tokens/s. Smaller weights (FP8, INT4) or bigger batches help; faster FLOPs do not."
+    },
+    {
+      "id": "M18-q02",
+      "type": "numeric",
+      "difficulty": 2,
+      "ref": "Arithmetic intensity and the roofline",
+      "prompt": "An H200 has the same BF16 tensor-core peak as an H100 (about 989 TFLOP/s dense) but 4.8 TB/s of HBM bandwidth. What is its ridge point in FLOPs per byte? Using $\\text{AI}_{\\text{linear}} \\approx B$, this is also roughly how many tokens per decode step you need before BF16 linear layers become compute-bound.",
+      "answer": 206,
+      "tolerance": 0.03,
+      "unit": "FLOPs/byte",
+      "common_errors": [
+        {
+          "value": 295,
+          "why": "That is the H100's ridge (3.35 TB/s). The H200 has more bandwidth, so the ridge moves down: decode becomes compute-bound at a smaller batch."
+        },
+        {
+          "value": 412,
+          "why": "You probably used the sparse peak (~1,979 TFLOP/s). Dense matmuls in LLMs do not use 2:4 sparsity; use the dense number."
+        },
+        {
+          "value": 0.00485,
+          "why": "You divided bandwidth by compute. The ridge is FLOPs/s divided by bytes/s."
+        },
+        {
+          "value": 25.8,
+          "why": "You probably converted bytes to bits (4.8 TB/s x 8). Intensity is per byte."
+        }
+      ],
+      "explanation": "Ridge $= F / W = 989 \\times 10^{12} / 4.8 \\times 10^{12} \\approx 206$ FLOPs/byte. Below it a kernel is bandwidth-bound. Since a BF16 linear layer at batch $B$ has intensity $\\approx B$, an H200 needs ~206 tokens per step (instead of ~295 on an H100) to saturate its tensor cores."
+    },
+    {
+      "id": "M18-q03",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "Arithmetic intensity and the roofline",
+      "prompt": "You raise the decode batch of Qwen3-32B (64 query heads, 8 KV heads) from 1 to 128 sequences, all at 32k context. What happens to the arithmetic intensity of the **attention** part of each decode step?",
+      "options": [
+        {
+          "text": "It grows about 128x, just like the intensity of the linear layers does.",
+          "correct": false,
+          "why": "This assumes the KV cache is shared like the weights. It is not: 128 sequences means 128 different caches, so bytes grow as fast as FLOPs."
+        },
+        {
+          "text": "It drops, because 128 sequences mean far more memory traffic per FLOP done.",
+          "correct": false,
+          "why": "Both FLOPs and bytes scale by 128, so the ratio is unchanged. More traffic in total does not mean less work per byte."
+        },
+        {
+          "text": "It becomes compute-bound once the batch is above the ridge point of ~295.",
+          "correct": false,
+          "why": "The ridge-point rule applies to the linear layers, where intensity equals the batch size. Attention's intensity does not depend on batch, so it stays memory-bound at any batch."
+        },
+        {
+          "text": "It stays near $n_h / n_{kv} = 8$ FLOPs/byte: each sequence reads its own cache.",
+          "correct": true,
+          "why": "Correct. Batching amortizes the shared weights, but KV caches are per sequence. Each cached element is used only by the 8 query heads of its group, about 2 FLOPs each per 2-byte element."
+        }
+      ],
+      "explanation": "For one new query token, attention reads each cached key/value element (2 bytes in BF16) and uses it in about 2 FLOPs per query head that shares it. With GQA that is $g = n_h / n_{kv} = 8$ heads, so intensity $\\approx 8$ FLOPs/byte, whatever the batch. This is why long-context decode is dominated by KV reads and why MLA (128 heads sharing one latent) has a much higher decode intensity."
+    },
+    {
+      "id": "M18-q04",
+      "type": "numeric",
+      "difficulty": 1,
+      "ref": "The size formula",
+      "prompt": "Llama 3.3 70B has $L = 80$ layers, 64 query heads, 8 KV heads and $d_h = 128$. What is the BF16 KV cache for a batch of 4 sequences of 8,192 tokens each, in **GiB**?",
+      "answer": 10.0,
+      "tolerance": 0.02,
+      "unit": "GiB",
+      "common_errors": [
+        {
+          "value": 5.0,
+          "why": "You forgot the factor 2: the cache holds both a key and a value vector per KV head."
+        },
+        {
+          "value": 80.0,
+          "why": "You used the 64 query heads. Under GQA only the 8 KV heads are cached."
+        },
+        {
+          "value": 10.74,
+          "why": "That is GB (10^9 bytes). The question asks for GiB (2^30 bytes); the two differ by 7.4%."
+        },
+        {
+          "value": 2.5,
+          "why": "That is one sequence. Multiply by the batch of 4."
+        },
+        {
+          "value": 20.0,
+          "why": "You counted 4 bytes per element (FP32). BF16 is 2 bytes."
+        }
+      ],
+      "explanation": "$2 \\cdot L \\cdot n_{kv} \\cdot d_h \\cdot b = 2 \\cdot 80 \\cdot 8 \\cdot 128 \\cdot 2 = 327{,}680$ bytes $= 320$ KiB per token. Times $8192 \\times 4$ tokens $= 10{,}737{,}418{,}240$ bytes $= 10.0$ GiB."
+    },
+    {
+      "id": "M18-q05",
+      "type": "numeric",
+      "difficulty": 2,
+      "ref": "Worked example: GQA vs MLA at 32k context",
+      "prompt": "DeepSeek-V3 uses MLA with $L = 61$, a latent of $d_c = 512$ and a shared RoPE key of $d_h^R = 64$ per layer. What is its KV cache for **one** sequence of 131,072 tokens if the cache is stored in **FP8** (1 byte per element)? Give GiB.",
+      "answer": 4.289,
+      "tolerance": 0.02,
+      "unit": "GiB",
+      "common_errors": [
+        {
+          "value": 8.578,
+          "why": "Either you used 2 bytes (BF16) or you multiplied by 2 for K and V. MLA caches one latent (from which both K and V are rebuilt) plus one RoPE key: no separate V, no factor 2."
+        },
+        {
+          "value": 3.8125,
+          "why": "You left out the decoupled RoPE key. MLA caches $d_c + d_h^R = 576$ elements per token per layer, not 512."
+        },
+        {
+          "value": 4.605,
+          "why": "That is GB (10^9 bytes); the question asks for GiB."
+        },
+        {
+          "value": 549.0,
+          "why": "You probably multiplied by 128 heads. MLA's latent is shared by all heads; it is not stored per head."
+        }
+      ],
+      "explanation": "Per token: $L (d_c + d_h^R) b = 61 \\times 576 \\times 1 = 35{,}136$ bytes. Times 131,072 tokens $= 4.605 \\times 10^9$ bytes $= 4.29$ GiB. For comparison, Qwen3-32B (GQA, 8 KV heads) needs 16 GiB at the same length in FP8."
+    },
+    {
+      "id": "M18-q06",
+      "type": "numeric",
+      "difficulty": 3,
+      "ref": "How many users fit on the GPU",
+      "prompt": "You serve Qwen3-32B ($L = 64$, 8 KV heads, $d_h = 128$, 32.8B parameters) on **one** 80 GB H100 with FP8 weights and an FP8 KV cache. The engine may use 90% of GPU memory, and you ignore activation memory. How many sequences of 16,384 tokens fit at the same time? (Whole number.)",
+      "answer": 18,
+      "tolerance": 0.02,
+      "unit": "sequences",
+      "common_errors": [
+        {
+          "value": 9,
+          "why": "You used a BF16 cache (256 KiB/token). The question says the cache is FP8, 128 KiB per token."
+        },
+        {
+          "value": 21,
+          "why": "You used all 80 GB. The engine reserves only 90%, i.e. 72 GB, before subtracting the weights."
+        },
+        {
+          "value": 2,
+          "why": "You subtracted BF16 weights (65.6 GB) from 72 GB. The weights are FP8, so they take 32.8 GB."
+        },
+        {
+          "value": 36,
+          "why": "You probably forgot the factor 2 for K and V in the per-token size."
+        }
+      ],
+      "explanation": "Free memory: $0.9 \\times 80 - 32.8 = 39.2$ GB. Per token FP8 cache: $2 \\times 64 \\times 8 \\times 128 \\times 1 = 131{,}072$ bytes. Per sequence: $131{,}072 \\times 16{,}384 = 2.147$ GB (2 GiB). $39.2 / 2.147 = 18.3$, so 18 full-length sequences. Real engines fit somewhat fewer after activations and CUDA graphs, and more when sequences are shorter than the maximum, which PagedAttention exploits."
+    },
+    {
+      "id": "M18-q07",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "Top-k, top-p and min-p",
+      "prompt": "Next-token probabilities are $[0.40, 0.25, 0.15, 0.10, 0.06, 0.04]$. Which tokens survive **min-p** with $p_{\\min} = 0.3$?",
+      "options": [
+        {
+          "text": "The first two: 0.40 and 0.25.",
+          "correct": false,
+          "why": "This treats 0.3 as an absolute threshold (keep p >= 0.3 would keep only 0.40) or as a cumulative cut. Min-p scales the threshold by the top probability."
+        },
+        {
+          "text": "Only the first: 0.40.",
+          "correct": false,
+          "why": "This uses 0.3 as an absolute probability cut-off. Min-p's cut-off is relative: 0.3 times the top probability."
+        },
+        {
+          "text": "The first four: 0.40, 0.25, 0.15 and 0.10.",
+          "correct": false,
+          "why": "This looks like a top-p cut at about 0.8-0.9 cumulative mass. Min-p does not use cumulative mass; 0.10 is below the 0.12 threshold."
+        },
+        {
+          "text": "The first three: 0.40, 0.25 and 0.15.",
+          "correct": true,
+          "why": "Correct. The threshold is $p_{\\min} \\cdot \\max p = 0.3 \\times 0.40 = 0.12$; only tokens with probability at least 0.12 survive."
+        }
+      ],
+      "explanation": "Min-p keeps tokens with $p_i \\ge p_{\\min} \\max_j p_j$. Here $0.3 \\times 0.4 = 0.12$, so 0.40, 0.25 and 0.15 survive and are renormalized to $[0.5, 0.3125, 0.1875]$. When the model is more confident (larger max), the threshold rises and fewer tokens survive."
+    },
+    {
+      "id": "M18-q08",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "Top-k, top-p and min-p",
+      "prompt": "Same probabilities $[0.40, 0.25, 0.15, 0.10, 0.06, 0.04]$. Which set does **top-p** with $p = 0.75$ keep?",
+      "options": [
+        {
+          "text": "Every token with probability at least 0.25.",
+          "correct": false,
+          "why": "That is an absolute threshold, closer to a fixed cut-off (or a min-p rule). Top-p is defined by cumulative mass, not a per-token threshold."
+        },
+        {
+          "text": "0.40, 0.25, 0.15 and 0.10 (cumulative 0.90).",
+          "correct": false,
+          "why": "This overshoots: after three tokens the cumulative mass is already 0.80 >= 0.75. Top-p keeps the smallest prefix that reaches p."
+        },
+        {
+          "text": "0.40, 0.25 and 0.15 (cumulative 0.80).",
+          "correct": true,
+          "why": "Correct. Cumulative sums are 0.40, 0.65, 0.80; 0.65 < 0.75, so the third token is needed, and 0.80 >= 0.75 stops the set there."
+        },
+        {
+          "text": "0.40 and 0.25 (cumulative 0.65).",
+          "correct": false,
+          "why": "This stops before the mass reaches p. Top-p keeps the smallest set whose mass is at least p, so it must include the token that crosses 0.75."
+        }
+      ],
+      "explanation": "Sort descending, accumulate, and keep tokens until the cumulative probability first reaches $p$: $0.40 \\to 0.65 \\to 0.80$. The kept set $\\{0.40, 0.25, 0.15\\}$ is renormalized by 0.80. A useful implementation detail: drop a token if the mass *before* it is already $\\ge p$, which always keeps the top token."
+    },
+    {
+      "id": "M18-q09",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "Repetition, frequency and presence penalties",
+      "prompt": "A user complains that your coding assistant writes `self.cach` and `retrun` and invents new variable names halfway through a function. The server applies `repetition_penalty=1.5`. What is the most likely cause?",
+      "options": [
+        {
+          "text": "A penalty of 1.5 is too weak to stop repetition loops.",
+          "correct": false,
+          "why": "This gets the direction backwards. CTRL suggested $\\theta \\approx 1.2$; 1.5 divides positive logits of every seen token by 1.5, which is strong, not weak."
+        },
+        {
+          "text": "The penalty also pushes down identifiers and keywords that must repeat in code.",
+          "correct": true,
+          "why": "Correct. Repetition penalties are blind to whether repeating is right. In code, the correct next token is often one that already appeared (a variable name, `return`), so a strong penalty forces near-miss alternatives."
+        },
+        {
+          "text": "Temperature is set too low, so the model is too deterministic and repeats itself.",
+          "correct": false,
+          "why": "Low temperature makes the model pick its top choice more often, which would favour the correct, already-seen identifiers. The symptom here is avoidance of seen tokens."
+        },
+        {
+          "text": "The KV cache is corrupted, so the model forgets the earlier tokens of the function.",
+          "correct": false,
+          "why": "A cache bug would usually produce gibberish or ignore context entirely, and would not specifically avoid repeating tokens. The penalty explains the exact pattern."
+        }
+      ],
+      "explanation": "The CTRL repetition penalty divides positive logits (and multiplies negative ones) of every previously seen token by $\\theta$. It does not know which repeats are legitimate. For code and reasoning, use no or tiny penalties and rely on temperature with top-p/top-k or min-p; fix degenerate repetition in training."
+    },
+    {
+      "id": "M18-q10",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "PagedAttention",
+      "prompt": "Which problem does PagedAttention (vLLM) mainly solve?",
+      "options": [
+        {
+          "text": "Memory wasted by reserving max-length KV buffers for every request.",
+          "correct": true,
+          "why": "Correct. Fixed-size blocks mapped by a block table remove external fragmentation and cap internal waste at under one block per sequence, so more sequences fit in the batch."
+        },
+        {
+          "text": "The quadratic number of attention FLOPs when long prompts are prefilled.",
+          "correct": false,
+          "why": "That is FlashAttention's and sparse attention's territory (M09). PagedAttention computes exactly the same attention; it changes where the KV cache lives."
+        },
+        {
+          "text": "The quality loss that comes from quantizing the KV cache to FP8.",
+          "correct": false,
+          "why": "PagedAttention is about memory layout, not precision. It works with BF16 or FP8 caches alike."
+        },
+        {
+          "text": "Moving the KV cache between prefill and decode GPUs.",
+          "correct": false,
+          "why": "That is the cost of disaggregated serving. Block-based layouts make transfers easier, but PagedAttention was introduced for memory waste inside one engine."
+        }
+      ],
+      "explanation": "PagedAttention stores the KV cache in fixed-size blocks (16 tokens by default in vLLM) that can live anywhere in GPU memory, with a per-sequence block table, like virtual-memory pages. Blocks are allocated on demand and reference-counted so prefixes can be shared with copy-on-write. The vLLM paper reports 2-4x throughput over FasterTransformer and Orca at the same latency."
+    },
+    {
+      "id": "M18-q11",
+      "type": "multi",
+      "difficulty": 2,
+      "ref": "Serving many requests",
+      "prompt": "Which of these serving techniques can change the **tokens** a model generates for a given request (beyond tiny floating-point differences), compared with running that request alone in BF16?",
+      "options": [
+        {
+          "text": "Quantizing the weights to INT4 with AWQ.",
+          "correct": true,
+          "why": "Correct. Quantization changes the function the model computes, so logits and, sometimes, sampled tokens change. That is why quantized models must be re-evaluated."
+        },
+        {
+          "text": "Storing the KV cache in FP8.",
+          "correct": true,
+          "why": "Correct. A lower-precision cache perturbs every attention score; small but real changes in outputs follow, especially over long generations."
+        },
+        {
+          "text": "Prefix caching / RadixAttention.",
+          "correct": false,
+          "why": "Reused KV entries are exactly the ones prefill would have produced for the same tokens at the same positions. It saves compute; it does not change the math."
+        },
+        {
+          "text": "PagedAttention.",
+          "correct": false,
+          "why": "It only changes memory layout. Thinking that non-contiguous storage changes attention is a common confusion; the kernel gathers the same keys and values."
+        },
+        {
+          "text": "Continuous batching with other users' requests.",
+          "correct": false,
+          "why": "Each sequence's attention only sees its own cache, and linear layers process tokens independently. Batch composition can cause tiny numerical differences, not systematic changes."
+        },
+        {
+          "text": "Chunked prefill.",
+          "correct": false,
+          "why": "Splitting a prompt into chunks with a correct causal mask over the cache gives the same keys and values as one big prefill. It changes scheduling, not results."
+        }
+      ],
+      "explanation": "Scheduling and memory techniques (continuous batching, PagedAttention, prefix caching, chunked prefill, disaggregation) are exact: they compute the same attention over the same keys and values, up to floating-point non-determinism from different kernel shapes. Quantization of weights, activations or the KV cache changes the numbers the model computes and must be evaluated for quality."
+    },
+    {
+      "id": "M18-q12",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "Chunked prefill",
+      "prompt": "In vLLM you lower `max_num_batched_tokens` from 16,384 to 2,048. Most likely effect?",
+      "options": [
+        {
+          "text": "Lower memory use for the KV cache.",
+          "correct": false,
+          "why": "The KV cache size depends on how many tokens are stored, not on how many are processed per step. The budget changes scheduling, not storage."
+        },
+        {
+          "text": "No effect, because chunked prefill only changes the order of computation.",
+          "correct": false,
+          "why": "It does not change the results, but it changes latency a lot. The budget is the main knob trading TTFT against TPOT."
+        },
+        {
+          "text": "Smoother inter-token latency, but slower TTFT for long prompts.",
+          "correct": true,
+          "why": "Correct. Each step now carries at most 2,048 tokens, so a long prompt is spread over more steps (slower TTFT), but each step is short, so running decodes are not stalled (better ITL/TPOT)."
+        },
+        {
+          "text": "Faster time to first token, because every scheduler step is now shorter.",
+          "correct": false,
+          "why": "Shorter steps help the decodes, not the prefill. A 16k prompt now needs 8 steps instead of 1-2, so its first token arrives later."
+        }
+      ],
+      "explanation": "With chunked prefill, each step is built from a token budget: running decodes first (one token each), then as much prefill as fits. vLLM's docs say smaller budgets give better inter-token latency and larger ones better TTFT and throughput, recommending > 8,192 for throughput on large GPUs."
+    },
+    {
+      "id": "M18-q13",
+      "type": "mcq",
+      "difficulty": 3,
+      "ref": "The basic recipe: scales and groups",
+      "prompt": "You quantize a 32B model to W4A16 (INT4 weights, BF16 activations) with AWQ and serve it on one H100. Compared with FP16 weights, what speedups do you expect?",
+      "options": [
+        {
+          "text": "Speedup only at large batch sizes, when the GPU is compute-bound.",
+          "correct": false,
+          "why": "At large batch the linear layers approach the compute-bound regime, where weight bytes matter least. Weight-only quantization helps most at small batch."
+        },
+        {
+          "text": "Large speedup in small-batch decode, little or none in prefill.",
+          "correct": true,
+          "why": "Correct. Decode is bandwidth-bound, so reading ~4x fewer weight bytes cuts step time a lot. Prefill is compute-bound, and W4A16 kernels dequantize to BF16 and still do BF16 math."
+        },
+        {
+          "text": "About 4x faster in both prefill and decode, since there are 4x fewer bits.",
+          "correct": false,
+          "why": "This assumes all costs scale with weight bytes. Prefill cost is FLOPs, which do not shrink in a weight-only scheme."
+        },
+        {
+          "text": "Faster prefill but slower decode, because of dequantization overhead.",
+          "correct": false,
+          "why": "This reverses the regimes. Dequantization costs a few extra instructions, which are free in bandwidth-bound decode; prefill is where extra ALU work could show up."
+        }
+      ],
+      "explanation": "Weight-only quantization reduces bytes, not FLOPs. Decode at small batch has intensity $\\approx B$, far below the ridge, so its time is weight bytes / bandwidth and drops roughly with bits per weight (16 → 4.125). Prefill has intensity in the thousands and runs at the BF16 tensor-core rate either way. To speed up prefill you need low-precision compute: W8A8 FP8 on Hopper or W4A4 NVFP4/MXFP4 on Blackwell."
+    },
+    {
+      "id": "M18-q14",
+      "type": "numeric",
+      "difficulty": 2,
+      "ref": "FP8 and FP4 formats: MXFP4 and NVFP4",
+      "prompt": "A 36B-parameter dense model is stored entirely in **NVFP4** (ignore the per-tensor FP32 scales). How many GB do the weights take?",
+      "answer": 20.25,
+      "tolerance": 0.02,
+      "unit": "GB",
+      "common_errors": [
+        {
+          "value": 18.0,
+          "why": "You counted 4 bits per weight and forgot the scales: NVFP4 adds one 8-bit E4M3 scale per 16 values, so 4.5 bits per weight."
+        },
+        {
+          "value": 19.125,
+          "why": "That is MXFP4: one 8-bit scale per 32 values gives 4.25 bits. NVFP4 uses 16-value blocks."
+        },
+        {
+          "value": 72.0,
+          "why": "That is BF16 (2 bytes per weight)."
+        },
+        {
+          "value": 162.0,
+          "why": "You used bits as bytes. 4.5 bits per weight is 0.5625 bytes."
+        }
+      ],
+      "explanation": "Bits per weight $= 4 + 8/16 = 4.5$. Bytes $= 36 \\times 10^9 \\times 4.5 / 8 = 20.25 \\times 10^9$ = 20.25 GB. The per-tensor FP32 scale adds a few bytes per matrix, negligible."
+    },
+    {
+      "id": "M18-q15",
+      "type": "mcq",
+      "difficulty": 3,
+      "ref": "Tensor parallelism at inference",
+      "prompt": "Qwen3-32B has 64 query heads and 8 KV heads. A colleague proposes TP = 16 across two 8-GPU nodes to cut latency. What is the main problem?",
+      "options": [
+        {
+          "text": "Tensor parallelism cannot split attention heads; it can only split the MLP layers.",
+          "correct": false,
+          "why": "Megatron-style TP splits attention by heads (column-split QKV, row-split output). Heads are the natural unit of attention TP."
+        },
+        {
+          "text": "TP = 16 would make each GPU read more weight bytes for every token.",
+          "correct": false,
+          "why": "Each GPU reads 1/16 of the weights, less than at TP = 8. Bytes per GPU go down; the problems are communication and KV duplication."
+        },
+        {
+          "text": "TP changes the model's outputs, so you would have to re-evaluate quality first.",
+          "correct": false,
+          "why": "TP computes the same function (up to floating-point summation order). It is a performance decision, not a quality one."
+        },
+        {
+          "text": "Beyond TP = 8, KV heads get replicated and all-reduces cross nodes.",
+          "correct": true,
+          "why": "Correct. With 8 KV heads, 16 ranks cannot each own a distinct KV head, so caches are duplicated (wasting memory), and 128 all-reduces per token over InfiniBand instead of NVLink add latency that eats the gain."
+        }
+      ],
+      "explanation": "TP needs 2 all-reduces per layer (after attention and after the MLP), so 128 small collectives per token for a 64-layer model. These are latency-sensitive and need NVLink, so TP stays within a node (TP $\\le 8$). Each rank should own whole KV heads; with $n_{kv} = 8$ that also caps useful TP at 8. To scale further, add data-parallel replicas or, for MoE, expert parallelism."
+    },
+    {
+      "id": "M18-q16",
+      "type": "order",
+      "difficulty": 2,
+      "ref": "Serving many requests",
+      "prompt": "Put the life of one chat request in a vLLM-style server (prefix caching and chunked prefill on) in order.",
+      "items": [
+        "The scheduler admits the request and looks up its prompt blocks in the prefix cache.",
+        "Prefill runs on the uncached part of the prompt, in chunks that share each step's token budget with running decodes.",
+        "The first token is sampled from the last prompt position's logits (this moment sets TTFT).",
+        "The request joins the running batch and gets one decode token per step, allocating a new KV block every 16 tokens.",
+        "On a stop token or length limit it leaves the batch and its blocks go back to the pool, where full blocks remain reusable as cached prefixes."
+      ],
+      "explanation": "Admission and prefix lookup come first (cache hits skip prefill work). Prefill of the remaining tokens, chunked under the token budget, produces the KV cache and the logits for the first token, whose arrival defines TTFT. Then continuous batching gives the request one token per step (TPOT), with paged blocks allocated on demand. When it finishes it leaves at once, and its blocks are freed; full blocks stay in the LRU pool so a follow-up turn can hit the cache."
+    },
+    {
+      "id": "M18-q17",
+      "type": "free",
+      "difficulty": 3,
+      "ref": "Quality trade-offs",
+      "prompt": "You must serve your own 32B dense **reasoning** model (often 10k+ output tokens) on H100s as cheaply as possible. Propose a precision plan for weights, activations and KV cache, say what you would keep in higher precision, and describe how you would check that quality did not drop.",
+      "reference_answer": "Start with FP8 W8A8 for the linear layers using fine-grained scales (per-row or 128x128 weight blocks with dynamic per-token or 1x128 activation scales), which uses the H100's FP8 tensor cores and speeds up both prefill and decode while halving weight memory to ~33 GB, so the model fits on one GPU with ~36 GiB for cache. Keep embeddings, the output head, norms and (following Meta's Llama 3 practice) possibly attention projections and the first and last layers in BF16; cap dynamic scales to avoid underflow from outlier tokens. Use an FP8 KV cache with calibrated per-head scales, which halves cache memory and the KV reads that dominate long decodes. Avoid INT4 post-training quantization for a long-chain-of-thought model, because small errors accumulate over thousands of tokens; if 4-bit is needed for cost, do quantization-aware training on the post-training data as Kimi K2 Thinking did. Validate with the actual workload: long-generation reasoning benchmarks with many samples (pass@1 averaged), side-by-side win rates or reward-model score distributions against BF16 over many prompts, output-length and repetition statistics, and a check for corrupted outputs, not only perplexity or short benchmarks.",
+      "rubric": [
+        "Chooses FP8 (W8A8) with fine-grained (per-row or block) scales as the main format on H100 and explains that it speeds up compute and halves memory.",
+        "Names components to keep in higher precision (e.g. embeddings/output head, norms, first/last layers or attention) or mentions scale capping for outliers.",
+        "Quantizes the KV cache (FP8) and links this to long-context decode being dominated by KV reads and capacity.",
+        "Explains why low-bit PTQ is risky for long reasoning outputs and names QAT as the fix if 4-bit is required.",
+        "Proposes an evaluation beyond perplexity or short benchmarks: long-generation evals, multiple samples, reward-score or win-rate distributions, or corruption checks."
+      ],
+      "explanation": "The key facts: H100 has FP8 tensor cores (no FP4), so FP8 W8A8 is the sweet spot; weight-only INT4 helps only decode and risks error accumulation in long reasoning; KV-cache size dominates long outputs; Meta found that benchmarks missed FP8 corruption in Llama 3 405B and used reward-score distributions instead; Moonshot used QAT to make INT4 work for Kimi K2 Thinking."
+    },
+    {
+      "id": "M18-q18",
+      "type": "free",
+      "difficulty": 2,
+      "ref": "TTFT, TPOT and throughput",
+      "prompt": "Explain the trade-off between throughput and latency when you raise the decode batch size, and explain how chunked prefill and disaggregated prefill/decode each change that trade-off.",
+      "reference_answer": "Decode is bandwidth-bound: one step reads all weights once whatever the batch, so adding sequences raises tokens per step almost for free and throughput rises nearly linearly at first. But each step also reads every sequence's KV cache, and at large batch or long context those reads (and eventually the FLOPs, past the ridge point) make each step longer, so TPOT rises for every user; memory also caps the batch. New requests make it worse: a long prefill inserted into the batch stalls all running decodes, causing TPOT spikes, while holding prefills back to protect decodes raises TTFT. Chunked prefill splits prompts into pieces under a per-step token budget and adds them to steps that already contain all running decodes, so decodes are never stalled and the compute-heavy prefill chunk fills the GPU alongside memory-bound decodes; the budget trades TTFT (bigger) against TPOT (smaller). Disaggregation removes the interference entirely by running prefill and decode on different GPU pools, each with its own parallelism and batch size, tuned for TTFT and TPOT respectively, at the cost of shipping the KV cache over the network; it maximizes goodput, the request rate served within both latency targets.",
+      "rubric": [
+        "States that bigger decode batches raise throughput because weight reads are shared, while each step gets slower (KV reads, eventually compute), raising TPOT.",
+        "Identifies prefill-decode interference: long prefills stall running decodes (TPOT spikes) or wait (TTFT).",
+        "Explains chunked prefill: token budget, decodes first, prefill in chunks; budget trades TTFT vs TPOT.",
+        "Explains disaggregation: separate pools tuned per phase, KV cache transferred between them, cost is network transfer.",
+        "Mentions goodput or latency targets (percentiles) as the right metric."
+      ],
+      "explanation": "Throughput is set by how many tokens share each weight read; latency is set by how long each step takes and how often it is interrupted. Chunked prefill bounds step length; disaggregation separates the two phases so each can be tuned for its own latency target."
+    }
+  ]
+}

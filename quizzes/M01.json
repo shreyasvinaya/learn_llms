@@ -1,0 +1,490 @@
+{
+  "lesson": "M01",
+  "questions": [
+    {
+      "id": "M01-q01",
+      "type": "mcq",
+      "difficulty": 1,
+      "prompt": "A batch of activations `X` has shape `[8192, 5120]` (tokens, hidden). A key projection `nn.Linear(5120, 1024)` stores `weight` with shape `[1024, 5120]` and computes `X @ weight.T`. What is the output shape?",
+      "options": [
+        {
+          "text": "`[8192, 1024]`",
+          "correct": true,
+          "why": "Correct. `weight.T` is `[5120, 1024]`; the inner 5120s are contracted, leaving `[8192, 1024]`: one 1024-dim key vector (8 KV heads x 128) per token."
+        },
+        {
+          "text": "`[1024, 8192]`",
+          "correct": false,
+          "why": "This is the shape of `weight @ X.T`. You transposed the whole product. PyTorch keeps tokens as rows, so the token dimension stays first."
+        },
+        {
+          "text": "`[8192, 5120]`",
+          "correct": false,
+          "why": "This assumes a linear layer preserves width. It maps `in_features=5120` to `out_features=1024`; only the token dimension is preserved."
+        },
+        {
+          "text": "Shape error: 5120 does not match 1024",
+          "correct": false,
+          "why": "This comes from multiplying by `weight` instead of `weight.T`. `nn.Linear` stores `[out, in]` and multiplies by the transpose, so the inner dimensions (5120, 5120) do match."
+        }
+      ],
+      "explanation": "Shape rule: $(m \\times n)(n \\times p) \\to (m \\times p)$. `X` is $8192 \\times 5120$, `weight.T` is $5120 \\times 1024$, so the result is $8192 \\times 1024$. `nn.Linear` stores weights as `[out, in]` and computes $Y = XW^\\top$.",
+      "ref": "Vectors, matrices and the matmul shape rule"
+    },
+    {
+      "id": "M01-q02",
+      "type": "numeric",
+      "difficulty": 2,
+      "prompt": "An MLP up-projection multiplies activations of shape `[4096, 5120]` by a weight of shape `[5120, 25600]`. How many TFLOPs (1 TFLOP = $10^{12}$ floating-point operations) does this one matmul cost? Count a multiply and an add as 2 FLOPs.",
+      "answer": 1.0737,
+      "tolerance": 0.02,
+      "unit": "TFLOP",
+      "common_errors": [
+        {
+          "value": 0.5369,
+          "why": "You counted multiply-accumulates (MACs), not FLOPs. Each MAC is one multiply plus one add = 2 FLOPs, so a matmul costs 2mnp."
+        },
+        {
+          "value": 1073.7,
+          "why": "Unit slip: you gave GFLOPs. 1.07e12 FLOPs is 1.07 TFLOPs."
+        },
+        {
+          "value": 0.1074,
+          "why": "Check the exponent: 2 x 4096 x 5120 x 25600 = 1.07e12, not 1.07e11."
+        }
+      ],
+      "explanation": "A matmul $(m \\times n)(n \\times p)$ does $mp$ dot products of length $n$, each $n$ multiplies and $n$ adds: $2mnp = 2 \\cdot 4096 \\cdot 5120 \\cdot 25600 = 1.074 \\times 10^{12}$ FLOPs $\\approx 1.07$ TFLOP. On an H100 at ~990 dense bf16 TFLOP/s this is about 1 ms at full utilization.",
+      "ref": "Vectors, matrices and the matmul shape rule"
+    },
+    {
+      "id": "M01-q03",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "`logits` has shape `[B, T, V]`. You want each row to sum to 1 after exponentiating. Which line is correct?",
+      "options": [
+        {
+          "text": "`e = logits.exp(); p = e / e.sum(dim=-1, keepdim=True)`",
+          "correct": true,
+          "why": "Correct (though not overflow-safe; see max-subtraction). `keepdim=True` gives `[B, T, 1]`, which broadcasts over V, so each token's row is divided by its own sum."
+        },
+        {
+          "text": "`e = logits.exp(); p = e / e.sum(dim=-1)`",
+          "correct": false,
+          "why": "Without `keepdim`, the sum has shape `[B, T]`. Broadcasting aligns from the right, so it tries to match T with V: an error if T != V, or silently wrong axes if T == V. Keep the reduced dim."
+        },
+        {
+          "text": "`e = logits.exp(); p = e / e.sum()`",
+          "correct": false,
+          "why": "This divides by the sum over the whole batch, not per token. The result is a single distribution over all B*T*V entries, so no individual row sums to 1."
+        },
+        {
+          "text": "`e = logits.exp(); p = e / e.sum(dim=0, keepdim=True)`",
+          "correct": false,
+          "why": "This normalizes across the batch dimension: for each (t, v) the B values sum to 1. Softmax must normalize over the vocabulary axis (the last one)."
+        }
+      ],
+      "explanation": "Broadcasting aligns shapes from the right. A per-token normalizer must be `[B, T, 1]` to broadcast against `[B, T, V]`. `keepdim=True` on reductions you broadcast back is the habit that prevents silent axis mix-ups.",
+      "ref": "Broadcasting"
+    },
+    {
+      "id": "M01-q04",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "`q` and `k` both have shape `[B, H, T, D]`. Which einsum gives attention scores of shape `[B, H, T, T]`, where entry `[b,h,i,j]` is the dot product of query `i` with key `j`?",
+      "options": [
+        {
+          "text": "`einsum('bhid,bhjd->bhij', q, k)`",
+          "correct": true,
+          "why": "Correct. `d` appears in both inputs and not in the output, so it is summed: a dot product over the head dimension for every (i, j) pair."
+        },
+        {
+          "text": "`einsum('bhid,bhid->bhi', q, k)`",
+          "correct": false,
+          "why": "Using the same letter `i` for both sequence axes pairs query i only with key i (the diagonal). You get T scores per head, not a T x T matrix."
+        },
+        {
+          "text": "`einsum('bhid,bhjd->bhid', q, k)`",
+          "correct": false,
+          "why": "Here `j` is summed away and `d` is kept: each query is scaled element-wise by the sum of all keys. The contracted axis must be `d`, not `j`."
+        },
+        {
+          "text": "`einsum('bhid,bhjd->bij', q, k)`",
+          "correct": false,
+          "why": "Dropping `h` from the output sums the scores over heads. Heads must stay separate; only letters missing from the output are summed."
+        }
+      ],
+      "explanation": "Einsum rule: letters missing from the output are summed. For scores we want to sum over $d$ and keep $b, h, i, j$: `bhid,bhjd->bhij`, equivalent to `q @ k.transpose(-1, -2)`.",
+      "ref": "Einsum notation"
+    },
+    {
+      "id": "M01-q05",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "For $Y = XW^\\top$ with $X \\in \\mathbb{R}^{N \\times n}$, $W \\in \\mathbb{R}^{m \\times n}$ and upstream gradient $G = \\partial L/\\partial Y \\in \\mathbb{R}^{N \\times m}$, what is $\\nabla_W L$?",
+      "options": [
+        {
+          "text": "$G^\\top X$",
+          "correct": true,
+          "why": "Correct. $\\partial L/\\partial W_{ij} = \\sum_t G_{ti} X_{tj}$, which is $(G^\\top X)_{ij}$; shape $(m \\times N)(N \\times n) = m \\times n$, matching $W$."
+        },
+        {
+          "text": "$X^\\top G$",
+          "correct": false,
+          "why": "This is the right sum but the transposed result: shape $n \\times m$. That is the gradient for a layer written $Y = XW$ with $W$ of shape $n \\times m$. A gradient must have exactly the parameter's shape."
+        },
+        {
+          "text": "$G W$",
+          "correct": false,
+          "why": "That is $\\nabla_X L$, the gradient passed to the previous layer, not the weight gradient."
+        },
+        {
+          "text": "$\\sum_t G_t$ (sum of rows of $G$)",
+          "correct": false,
+          "why": "That is the gradient of a bias term. A weight gradient also needs the input activations: each weight's effect on the loss is scaled by the input it multiplies."
+        }
+      ],
+      "explanation": "Write $Y_{ti} = \\sum_j X_{tj}W_{ij}$. Then $\\partial L/\\partial W_{ij} = \\sum_t G_{ti}X_{tj} = (G^\\top X)_{ij}$ and $\\partial L/\\partial X_{tj} = \\sum_i G_{ti}W_{ij} = (GW)_{tj}$. Both backward matmuls cost $2Nmn$ FLOPs like the forward, so backward is about 2x forward.",
+      "ref": "Worked example: gradient of a linear layer"
+    },
+    {
+      "id": "M01-q06",
+      "type": "mcq",
+      "difficulty": 1,
+      "prompt": "For logits $z$, $q = \\mathrm{softmax}(z)$ and a one-hot target $y$, what is $\\partial \\ell / \\partial z$ for $\\ell = -\\sum_v y_v \\log q_v$?",
+      "options": [
+        {
+          "text": "$q - y$",
+          "correct": true,
+          "why": "Correct. Using $\\log q_v = z_v - \\mathrm{LSE}(z)$ and $\\partial\\,\\mathrm{LSE}/\\partial z_k = q_k$ gives $-y_k + q_k$."
+        },
+        {
+          "text": "$y - q$",
+          "correct": false,
+          "why": "Sign slip. This is the gradient of the log-likelihood (which we maximize), not of the loss (which we minimize). Gradient descent subtracts $q - y$, which raises the correct logit."
+        },
+        {
+          "text": "$-1/q_c$ on the correct token, 0 elsewhere",
+          "correct": false,
+          "why": "That is the gradient with respect to the probabilities $q$, not the logits $z$. Pushing it through the softmax Jacobian $\\mathrm{diag}(q) - qq^\\top$ gives $q - y$."
+        },
+        {
+          "text": "$(\\mathrm{diag}(q) - qq^\\top)(q - y)$",
+          "correct": false,
+          "why": "This applies the softmax Jacobian twice. The Jacobian is already folded into $q - y$; there is no extra factor."
+        }
+      ],
+      "explanation": "$\\ell = -z_c + \\mathrm{LSE}(z)$. Differentiating, $\\partial\\ell/\\partial z_k = -[k=c] + q_k$. So the gradient is predicted minus target: wrong tokens are pushed down in proportion to their probability, the correct one up by $1 - q_c$.",
+      "ref": "Cross-entropy and its gradient"
+    },
+    {
+      "id": "M01-q07",
+      "type": "numeric",
+      "difficulty": 1,
+      "prompt": "Llama 3 uses a vocabulary of 128,256 tokens. At initialization the model predicts a nearly uniform distribution. What training loss (cross-entropy in nats, as PyTorch reports it) should the first step show?",
+      "answer": 11.762,
+      "tolerance": 0.01,
+      "unit": "nats",
+      "common_errors": [
+        {
+          "value": 16.969,
+          "why": "You used log base 2, which gives bits. PyTorch's cross_entropy uses the natural log, so the loss is in nats (1 nat = 1.443 bits)."
+        },
+        {
+          "value": 5.108,
+          "why": "You used log base 10. Cross-entropy losses use the natural log."
+        },
+        {
+          "value": 7.8e-06,
+          "why": "That is the probability 1/128256, not the loss. The loss is -ln(1/128256) = ln(128256)."
+        }
+      ],
+      "explanation": "Uniform $q$ gives each token $1/128256$, so $-\\ln(1/128256) = \\ln 128256 = 11.76$ nats. A first loss near this value is a standard sanity check that the loss code, label shift and init scale are right.",
+      "ref": "Worked example: loss at initialization"
+    },
+    {
+      "id": "M01-q08",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "Why does a stable log-softmax compute $\\mathrm{LSE}(z) = m + \\log\\sum_j e^{z_j - m}$ with $m = \\max_j z_j$?",
+      "options": [
+        {
+          "text": "All exponents become $\\le 0$, so no term overflows, and the largest term is exactly 1, so the sum never underflows to 0",
+          "correct": true,
+          "why": "Correct. Both failure modes are removed: no $e^{x}$ with large $x$ (overflow) and no $\\log 0$ (the sum is at least 1)."
+        },
+        {
+          "text": "Subtracting the max makes the probabilities sum to 1",
+          "correct": false,
+          "why": "Softmax already sums to 1 for any logits; the shift is invariant ($e^{-m}$ cancels). The point is numerics, not normalization."
+        },
+        {
+          "text": "It changes the result slightly but the error is small enough to ignore",
+          "correct": false,
+          "why": "The identity is exact: $\\log\\sum e^{z_j} = m + \\log\\sum e^{z_j-m}$ algebraically. No approximation is involved."
+        },
+        {
+          "text": "It is only needed in fp16; in fp32 the naive formula is safe",
+          "correct": false,
+          "why": "fp32 $e^{x}$ overflows at $x \\approx 88.7$. LLM logits above that occur, especially in unstable runs, so the shift is needed in every precision."
+        }
+      ],
+      "explanation": "$\\sum_j e^{z_j} = e^m \\sum_j e^{z_j - m}$, so $\\mathrm{LSE}(z) = m + \\log\\sum_j e^{z_j-m}$ exactly. The shifted exponents are $\\le 0$ (no overflow) and one equals $e^0 = 1$ (no $\\log 0$). The same running-max trick lets FlashAttention compute softmax tile by tile.",
+      "ref": "Log-softmax and logsumexp"
+    },
+    {
+      "id": "M01-q09",
+      "type": "multi",
+      "difficulty": 3,
+      "prompt": "Select every true statement about KL divergence.",
+      "options": [
+        {
+          "text": "$\\mathrm{KL}(p\\|q) = H(p, q) - H(p)$",
+          "correct": true,
+          "why": "True. Expand $\\sum p\\log(p/q) = \\sum p \\log p - \\sum p\\log q = -H(p) + H(p,q)$."
+        },
+        {
+          "text": "Minimizing cross-entropy $H(p_{\\text{data}}, q_\\theta)$ over $\\theta$ gives the same optimum as minimizing $\\mathrm{KL}(p_{\\text{data}}\\|q_\\theta)$",
+          "correct": true,
+          "why": "True. They differ by $H(p_{\\text{data}})$, which does not depend on $\\theta$. So MLE is forward-KL minimization."
+        },
+        {
+          "text": "$\\mathrm{KL}(p\\|q) = \\mathrm{KL}(q\\|p)$ for all $p, q$",
+          "correct": false,
+          "why": "False. KL is asymmetric; the expectation is under the first argument. In the lesson's example $\\mathrm{KL}(P\\|Q) = 0.085$ but $\\mathrm{KL}(Q\\|P) = 0.092$ nats."
+        },
+        {
+          "text": "Reverse KL $\\mathrm{KL}(q\\|p)$, minimized over $q$, tends to make $q$ lock onto one mode of $p$",
+          "correct": true,
+          "why": "True. The average is under $q$, so $q$ is not penalized for ignoring parts of $p$, only for putting mass where $p$ is small: mode-seeking."
+        },
+        {
+          "text": "KL can be negative when $q$ fits the data better than $p$",
+          "correct": false,
+          "why": "False. By Gibbs' inequality KL is always $\\ge 0$, with equality only when $p = q$. Negative estimates come only from noisy sample estimators."
+        }
+      ],
+      "explanation": "KL is $H(p,q) - H(p) \\ge 0$ and asymmetric. Forward KL (MLE, distillation) is mass-covering; reverse KL (the RLHF penalty $\\mathrm{KL}(\\pi_\\theta\\|\\pi_{\\text{ref}})$) is mode-seeking. Because $H(p_{\\text{data}})$ is constant, minimizing cross-entropy and forward KL are the same problem.",
+      "ref": "KL divergence and forward vs reverse KL"
+    },
+    {
+      "id": "M01-q10",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "bf16 has fewer mantissa bits than fp16 (7 vs 10). Why did bf16, not fp16, become the default for LLM training?",
+      "options": [
+        {
+          "text": "bf16 keeps fp32's 8 exponent bits, so it has fp32's range; tiny gradients and large activations stay representable without loss scaling",
+          "correct": true,
+          "why": "Correct. Training fails on range problems (inf, underflow to 0) far more than on the 3rd significant digit, which is noise that averages out."
+        },
+        {
+          "text": "bf16 is more precise than fp16 for values near 1",
+          "correct": false,
+          "why": "The reverse: bf16's epsilon is $2^{-7} \\approx 0.0078$, fp16's is $2^{-10} \\approx 0.00098$. bf16 gave up precision to gain range."
+        },
+        {
+          "text": "bf16 matmuls are twice as fast as fp16 matmuls on GPUs",
+          "correct": false,
+          "why": "On H100 they have the same tensor-core throughput. The win is numerical (no loss scaling, no overflow), not speed."
+        },
+        {
+          "text": "bf16 has a larger maximum value than fp32",
+          "correct": false,
+          "why": "bf16's max ($3.39 \\times 10^{38}$) is about equal to (slightly below) fp32's ($3.40 \\times 10^{38}$) because they share the exponent width."
+        }
+      ],
+      "explanation": "fp16's max is 65,504 and its smallest normal $6.1\\times10^{-5}$; LLM gradients go below and activations above that, so fp16 needs dynamic loss scaling. bf16 has 8 exponent bits, the same range as fp32, and works without it. Precision-sensitive steps (accumulation, master weights, reductions) stay in fp32.",
+      "ref": "fp32, fp16 and bf16"
+    },
+    {
+      "id": "M01-q11",
+      "type": "numeric",
+      "difficulty": 3,
+      "prompt": "The fp8 E4M3 format has 1 sign bit, 4 exponent bits (bias 7) and 3 mantissa bits. It has no infinities; the only NaN is exponent field 1111 with mantissa 111. What is its largest finite value?",
+      "answer": 448,
+      "tolerance": 0.001,
+      "common_errors": [
+        {
+          "value": 480,
+          "why": "You used mantissa 111 (1.875) with exponent 1111. That bit pattern is the NaN, so the largest finite mantissa at the top exponent is 110 = 1.75: 256 x 1.75 = 448."
+        },
+        {
+          "value": 240,
+          "why": "You reserved exponent 1111 for inf/NaN as in IEEE formats. E4M3 does not; the top exponent field holds normal numbers, giving 2^(15-7) = 256 as the scale."
+        },
+        {
+          "value": 57344,
+          "why": "That is the max of E5M2 (5 exponent bits, bias 15), the range-oriented fp8 format."
+        },
+        {
+          "value": 256,
+          "why": "You forgot the implicit leading 1 plus the mantissa fraction. The value is 2^8 x 1.75, not 2^8."
+        }
+      ],
+      "explanation": "Top exponent field $1111 = 15$, minus bias 7, gives scale $2^8 = 256$. The largest non-NaN mantissa is $110$, i.e. $1 + 6/8 = 1.75$. So max $= 256 \\times 1.75 = 448$. Dropping infinities buys E4M3 one extra binade of range.",
+      "ref": "fp8: E4M3 and E5M2"
+    },
+    {
+      "id": "M01-q12",
+      "type": "numeric",
+      "difficulty": 2,
+      "prompt": "A micro-batch has 16,384 tokens and the vocabulary has 128,256 entries. How many GiB does the full logits tensor take in fp32? (1 GiB = $2^{30}$ bytes.)",
+      "answer": 7.828,
+      "tolerance": 0.01,
+      "unit": "GiB",
+      "common_errors": [
+        {
+          "value": 8.405,
+          "why": "That is GB (10^9 bytes). The question asks GiB (2^30 bytes), which is 7.4% larger, so the number is smaller."
+        },
+        {
+          "value": 3.914,
+          "why": "You used 2 bytes per value (bf16). The question says fp32: 4 bytes."
+        },
+        {
+          "value": 62.625,
+          "why": "You multiplied by 8 bits per byte. Memory is counted in bytes; fp32 is 4 bytes."
+        }
+      ],
+      "explanation": "$16384 \\times 128256 = 2.10\\times10^{9}$ values $\\times$ 4 bytes $= 8.41\\times10^{9}$ bytes $= 7.83$ GiB, before the same-sized gradient. This is why frameworks fuse the output projection with cross-entropy and process the vocabulary in chunks.",
+      "ref": "Worked example: overflow and the vocabulary-sized softmax"
+    },
+    {
+      "id": "M01-q13",
+      "type": "order",
+      "difficulty": 2,
+      "prompt": "Put the steps of a numerically stable per-token cross-entropy computation from logits in order.",
+      "items": [
+        "Upcast the logits for this token to fp32",
+        "Compute m = max over the vocabulary of the logits",
+        "Subtract m from every logit",
+        "Exponentiate the shifted logits and sum them",
+        "LSE = m + log(sum)",
+        "loss = LSE - logit of the correct token"
+      ],
+      "explanation": "Upcast first so the reduction runs in fp32. Then find the max, shift, exponentiate (all exponents $\\le 0$), sum (at least 1), take the log and add $m$ back to get $\\mathrm{LSE}$. The loss is $-\\log q_c = \\mathrm{LSE}(z) - z_c$. Fused kernels do exactly this, chunked over the vocabulary.",
+      "ref": "Log-softmax and logsumexp"
+    },
+    {
+      "id": "M01-q14",
+      "type": "mcq",
+      "difficulty": 3,
+      "prompt": "A weight equals 0.5 and is stored only in bf16 (no fp32 master copy). The optimizer computes an update of $+0.001$. What value does the weight have after `w = w + update` in bf16?",
+      "options": [
+        {
+          "text": "0.5: the update is lost",
+          "correct": true,
+          "why": "Correct. In $[0.5, 1)$ the bf16 spacing is $2^{-1}\\times 2^{-7} = 2^{-8} \\approx 0.0039$. 0.001 is less than half that (0.00195), so the sum rounds back to 0.5. This is why fp32 master weights exist."
+        },
+        {
+          "text": "0.501",
+          "correct": false,
+          "why": "This assumes bf16 can represent 0.501. Near 0.5 the representable values are 0.5, 0.50390625, ...; 0.501 is not one of them."
+        },
+        {
+          "text": "0.50390625: it rounds up to the next bf16 value",
+          "correct": false,
+          "why": "Round-to-nearest picks the closer value. 0.501 is 0.001 from 0.5 and 0.0029 from 0.5039, so it rounds down to 0.5."
+        },
+        {
+          "text": "inf, because bf16 overflows",
+          "correct": false,
+          "why": "Overflow needs values near $3.4\\times10^{38}$. This is a precision problem (too few mantissa bits), not a range problem."
+        }
+      ],
+      "explanation": "bf16 has 7 mantissa bits, so the gap between neighbours is $2^{e-7}$ for a value in $[2^e, 2^{e+1})$. At 0.5 the gap is $2^{-8} \\approx 0.0039$. Updates smaller than half a gap vanish. Mixed-precision training applies updates to an fp32 master copy, where the gap at 0.5 is about $6\\times10^{-8}$.",
+      "ref": "Worked example: memory and precision for a 32B model"
+    },
+    {
+      "id": "M01-q15",
+      "type": "mcq",
+      "difficulty": 1,
+      "prompt": "A well-tuned pretraining run's loss flattens around 1.9 nats/token and will not go lower however long you train. What is the best explanation?",
+      "options": [
+        {
+          "text": "The loss is $H(p_{\\text{data}}) + \\mathrm{KL}(p_{\\text{data}}\\|q_\\theta)$; the entropy of real text is a floor no model can beat",
+          "correct": true,
+          "why": "Correct. Even a perfect model pays the data's own uncertainty. Only the KL part can shrink."
+        },
+        {
+          "text": "The optimizer is stuck in a local minimum; a better optimizer would reach 0",
+          "correct": false,
+          "why": "Zero loss would mean predicting every next token with certainty, which is impossible for text that is genuinely unpredictable. The floor is information-theoretic, not an optimization failure."
+        },
+        {
+          "text": "Cross-entropy is bounded below by 1 nat",
+          "correct": false,
+          "why": "Cross-entropy can be anywhere $\\ge 0$; its floor is the data entropy, which depends on the data, not a universal constant."
+        },
+        {
+          "text": "bf16 cannot represent losses below about 1.9",
+          "correct": false,
+          "why": "bf16 represents small numbers fine (range down to $10^{-38}$); losses are also reduced in fp32. The plateau is not a precision artifact."
+        }
+      ],
+      "explanation": "$H(p, q) = H(p) + \\mathrm{KL}(p\\|q)$ and $\\mathrm{KL} \\ge 0$, so cross-entropy is at least the data entropy. Scaling laws model this as an irreducible term (M12). Training can only reduce the KL part.",
+      "ref": "KL divergence and forward vs reverse KL"
+    },
+    {
+      "id": "M01-q16",
+      "type": "free",
+      "difficulty": 3,
+      "prompt": "DeepSeek-V3 trained with fp8 E4M3 for all fp8 tensors, using one scale per $1\\times128$ activation tile and per $128\\times128$ weight block, instead of one scale per tensor. Explain why the fine-grained scaling is needed, why it lets them use E4M3 even for gradients, and what else must stay in higher precision.",
+      "reference_answer": "fp8 has very little dynamic range (E4M3 max 448, smallest normal about 0.0156), so every fp8 tensor needs a scale factor chosen so that its largest magnitude maps near the top of the range. With one scale per tensor, a single outlier (LLM activations have a few channels with values orders of magnitude larger than the rest) forces a large scale, and the many ordinary values get pushed into the coarse low end or underflow to zero, which destroys information. With a scale per 1x128 tile (per token, per 128 channels) or per 128x128 weight block, an outlier only affects the 128 or 16,384 values that share its scale; all other blocks keep a scale fitted to their own values. Because the effective dynamic range now comes mostly from the many per-block scales, the format itself needs less range, so the more precise E4M3 (3 mantissa bits) can be used everywhere instead of E5M2 for gradients. Other parts stay in higher precision: matmul accumulation is promoted to fp32 (every 128 elements in DeepSeek-V3), master weights, weight gradients and optimizer states are kept in higher precision (moments in bf16), and sensitive operators such as embeddings, the output head, MoE gating, normalization and attention stay in bf16/fp32. The result was a relative loss error vs bf16 below 0.25%.",
+      "rubric": [
+        "States that fp8 has small dynamic range so each tensor needs a scale factor mapping its max to the top of the range",
+        "Explains that with per-tensor scaling one outlier forces a large scale and crushes or underflows the ordinary values",
+        "Explains that per-tile/per-block scales confine an outlier's damage to its own block",
+        "Connects finer scaling to needing less format range, which allows E4M3 (more mantissa) instead of E5M2 for gradients",
+        "Names at least two things kept in higher precision: fp32 accumulation, master weights/optimizer states, or sensitive ops (embedding, output head, norms, attention, gating)"
+      ],
+      "explanation": "Block scaling moves dynamic range out of the per-element format and into many local scales. That is the common idea behind DeepSeek-V3's tiles, the OCP MX formats (32-element blocks with E8M0 scales) and NVFP4 (16-element blocks with E4M3 scales).",
+      "ref": "Block scaling and 4-bit formats"
+    },
+    {
+      "id": "M01-q17",
+      "type": "free",
+      "difficulty": 2,
+      "prompt": "Derive the Jacobian of $p = \\mathrm{softmax}(z)$, then use it (or log-softmax) to show that the gradient of cross-entropy with a one-hot target $y$ with respect to the logits is $p - y$. Say why this matters for an implementation with a 150k-token vocabulary.",
+      "reference_answer": "Let $Z = \\sum_j e^{z_j}$ and $p_i = e^{z_i}/Z$. For $k = i$: $\\partial p_i/\\partial z_i = (e^{z_i}Z - e^{z_i}e^{z_i})/Z^2 = p_i(1-p_i)$. For $k \\ne i$: $\\partial p_i/\\partial z_k = -e^{z_i}e^{z_k}/Z^2 = -p_ip_k$. So $J = \\mathrm{diag}(p) - pp^\\top$. Cross-entropy is $\\ell = -\\log p_c$, so $\\partial\\ell/\\partial p = -e_c/p_c$; then $\\nabla_z\\ell = J^\\top(-e_c/p_c) = -(1/p_c)(p_c e_c - p_c p) = p - e_c = p - y$. Equivalently, $\\ell = -z_c + \\log\\sum_j e^{z_j}$ and the derivative of logsumexp is $p$. This matters because the Jacobian would be $V \\times V$ (about $2.3\\times10^{10}$ entries for 151,936 tokens) per token, which nobody can store; but the combined gradient is just a vector subtraction, computed from the softmax probabilities, so fused cross-entropy kernels never form the Jacobian and can even compute the gradient chunk by chunk.",
+      "rubric": [
+        "Correct diagonal entries $p_i(1-p_i)$ and off-diagonal entries $-p_ip_k$, i.e. $\\mathrm{diag}(p) - pp^\\top$",
+        "Correctly chains with $\\partial\\ell/\\partial p$ (or uses $\\ell = \\mathrm{LSE}(z) - z_c$) to reach $p - y$",
+        "Notes the Jacobian is $V\\times V$ per token and infeasible to materialize at LLM vocab sizes",
+        "Concludes that implementations compute $p - y$ directly (fused/chunked cross-entropy) without forming the Jacobian"
+      ],
+      "explanation": "The softmax Jacobian collapses when composed with cross-entropy: $\\nabla_z \\ell = p - y$. That is why the loss and softmax are always implemented together.",
+      "ref": "Softmax and its Jacobian"
+    },
+    {
+      "id": "M01-q18",
+      "type": "mcq",
+      "difficulty": 1,
+      "prompt": "You sample next tokens from $\\mathrm{softmax}(z/\\tau)$. What happens as the temperature $\\tau \\to 0$?",
+      "options": [
+        {
+          "text": "Sampling approaches greedy decoding: almost all mass goes to the highest logit",
+          "correct": true,
+          "why": "Correct. Dividing by a tiny $\\tau$ magnifies logit gaps, so the max logit's probability approaches 1."
+        },
+        {
+          "text": "The distribution approaches uniform over the vocabulary",
+          "correct": false,
+          "why": "That is $\\tau \\to \\infty$: dividing by a huge $\\tau$ squashes all logits toward 0, making them equal."
+        },
+        {
+          "text": "Nothing changes: softmax is invariant to scaling the logits",
+          "correct": false,
+          "why": "Softmax is invariant to adding a constant to the logits, not to multiplying them. Scaling changes the sharpness."
+        },
+        {
+          "text": "The probabilities stop summing to 1",
+          "correct": false,
+          "why": "Softmax always normalizes, whatever the temperature. Only the shape of the distribution changes."
+        }
+      ],
+      "explanation": "$\\mathrm{softmax}(z/\\tau)$: for small $\\tau$ the gaps $(z_i - z_j)/\\tau$ grow, so the argmax dominates (greedy); for large $\\tau$ they shrink toward a uniform distribution. Softmax is shift-invariant but not scale-invariant.",
+      "ref": "Sampling from a categorical distribution"
+    }
+  ]
+}

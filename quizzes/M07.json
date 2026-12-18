@@ -1,0 +1,458 @@
+{
+  "lesson": "M07",
+  "questions": [
+    {
+      "id": "M07-q01",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "Encoder, decoder and three kinds of attention",
+      "prompt": "In the original 2017 encoder-decoder Transformer, where do the queries, keys and values of the decoder's **cross-attention** come from?",
+      "options": [
+        {
+          "text": "Queries, keys and values all from the encoder's final-layer output.",
+          "correct": false,
+          "why": "That is encoder self-attention. If all three came from the encoder, the decoder's state could not influence what is retrieved."
+        },
+        {
+          "text": "Queries, keys and values all from the decoder's own previous sub-layer output.",
+          "correct": false,
+          "why": "That describes the decoder's causal self-attention, the first sub-layer. Cross-attention is the second sub-layer and is the only place the decoder reads the encoder."
+        },
+        {
+          "text": "Queries from the decoder; keys and values from the encoder output.",
+          "correct": true,
+          "why": "Correct. Cross-attention lets each target position ask (query) the source sentence (keys/values from the encoder output) what it needs."
+        },
+        {
+          "text": "Queries from the encoder output; keys and values from the decoder states.",
+          "correct": false,
+          "why": "This reverses the roles. The decoder is the one generating, so it asks the questions (queries); the encoder output is the memory being searched (keys/values)."
+        }
+      ],
+      "explanation": "The 2017 model has three attention types: bidirectional encoder self-attention, causal decoder self-attention, and decoder-to-encoder cross-attention. In cross-attention, $Q$ is computed from the decoder hidden states and $K, V$ from the final encoder output, so every generated token can look up the relevant source tokens. Decoder-only LLMs delete this sub-layer entirely."
+    },
+    {
+      "id": "M07-q02",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "Three families",
+      "prompt": "Which description matches the block of a decoder-only LLM such as Qwen3 or Llama 3?",
+      "options": [
+        {
+          "text": "Causal self-attention, cross-attention to an encoder, then an MLP, each with residuals.",
+          "correct": false,
+          "why": "This is the 2017 decoder block. The name 'decoder-only' misleads people into keeping cross-attention, but with no encoder there is nothing to cross-attend to."
+        },
+        {
+          "text": "Bidirectional self-attention followed by an MLP, each with a norm and a residual.",
+          "correct": false,
+          "why": "That is an encoder (BERT) block. A generative model cannot let position $t$ see position $t+1$, or next-token prediction becomes trivial copying."
+        },
+        {
+          "text": "A recurrent cell that updates a hidden state token by token, followed by an MLP.",
+          "correct": false,
+          "why": "That is an RNN-style design. The Transformer's point was to drop recurrence so all positions are computed in parallel during training."
+        },
+        {
+          "text": "Causal self-attention then an MLP, each with a norm and a residual.",
+          "correct": true,
+          "why": "Correct. A decoder-only block is the 2017 decoder block with the cross-attention sub-layer removed."
+        }
+      ],
+      "explanation": "Decoder-only = causal self-attention + MLP, repeated $L$ times, with residuals and norms. The difference from an encoder is the causal mask; the difference from the 2017 decoder is the missing cross-attention."
+    },
+    {
+      "id": "M07-q03",
+      "type": "multi",
+      "difficulty": 2,
+      "ref": "Why decoder-only won for LLMs",
+      "prompt": "Which of these are real reasons decoder-only models became the standard for general-purpose LLMs? Select all that apply.",
+      "options": [
+        {
+          "text": "Any task can be written as 'continue this text', so one pretrained model can be prompted (including few-shot) instead of getting a task-specific head.",
+          "correct": true,
+          "why": "Correct. GPT-3 showed in-context learning from prompts with no fine-tuning."
+        },
+        {
+          "text": "In Wang et al. (2022), causal decoder-only LMs had the best zero-shot generalization after purely self-supervised pretraining.",
+          "correct": true,
+          "why": "Correct. That controlled study is the main empirical evidence for decoder-only as a general prompted model."
+        },
+        {
+          "text": "Wang et al. (2022) found decoder-only beats encoder-decoder in every setting, including after multitask fine-tuning.",
+          "correct": false,
+          "why": "Wrong: in that paper, non-causal models with MLM followed by multitask fine-tuning performed best. Decoder-only won the zero-shot, no-fine-tuning setting, which is the one that matters for a general prompted model."
+        },
+        {
+          "text": "Next-token prediction turns every position of every sequence into a training target, while MLM only scores the ~15% masked tokens.",
+          "correct": true,
+          "why": "Correct. More supervised predictions per unit of compute is a big advantage at scale."
+        },
+        {
+          "text": "Decoder-only models see context on both sides of each token, so they understand text better.",
+          "correct": false,
+          "why": "Wrong: that is the encoder's property. Decoder-only models see only the left context; this is a cost they accept, and it is why encoders still win for embeddings and classifiers."
+        },
+        {
+          "text": "Past keys and values never change under a causal mask, so generation is one stack with one KV cache.",
+          "correct": true,
+          "why": "Correct. This makes inference simple and fast, and fits multi-turn chat where output becomes input."
+        }
+      ],
+      "explanation": "Decoder-only won through dense supervision (every token is a target), a single universal objective that enables prompting, simple cached generation, and controlled zero-shot evidence, plus the tooling ecosystem that grew around it. It did not win by seeing more context: it sees less."
+    },
+    {
+      "id": "M07-q04",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "Pre-norm vs post-norm",
+      "prompt": "Why does a pre-norm Transformer ($x + F(\\mathrm{Norm}(x))$) train more stably than a post-norm one ($\\mathrm{Norm}(x + F(x))$) at depth 60+?",
+      "options": [
+        {
+          "text": "It renormalizes the residual stream after every block, so the stream's scale can never grow with depth.",
+          "correct": false,
+          "why": "This is backwards: pre-norm never normalizes the stream itself, which is why its scale grows with depth and why a final norm is needed. Post-norm is the one that renormalizes the stream."
+        },
+        {
+          "text": "It uses fewer parameters than post-norm, so there are fewer weights that can blow up early in training.",
+          "correct": false,
+          "why": "Both placements have the same norm parameters (one norm per sub-layer). The difference is where the norm sits relative to the residual sum, not how many weights there are."
+        },
+        {
+          "text": "Post-norm cannot be combined with a causal mask, so deep decoder-only models must use pre-norm.",
+          "correct": false,
+          "why": "Post-norm works fine with any mask (the original decoder was causal and post-norm). Its problem is optimization stability, not masking."
+        },
+        {
+          "text": "Its residual path is a pure sum, so gradients reach early layers through an identity term.",
+          "correct": true,
+          "why": "Correct. Xiong et al. (2020) showed post-norm has large gradients near the output at init and needs warmup; pre-norm is well-behaved without it."
+        }
+      ],
+      "explanation": "In post-norm, the norm sits on the residual path, so the gradient to layer $\\ell$ is multiplied by every later norm's Jacobian and early training is unstable without warmup. Pre-norm places the norm on the branch input; $\\partial x_L/\\partial x_\\ell$ contains an identity term, giving a clean gradient highway. The price is that the stream is never normalized, so a final norm is needed."
+    },
+    {
+      "id": "M07-q05",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "Pre-norm vs post-norm",
+      "prompt": "You implement a 48-layer pre-norm GPT and forget the final norm before the LM head. What is the most likely symptom?",
+      "options": [
+        {
+          "text": "Nothing changes, because every block already normalizes its own input, so the final output is normalized too.",
+          "correct": false,
+          "why": "Each block normalizes the input to its branch, not the stream it adds to. The stream leaving the last block is unnormalized."
+        },
+        {
+          "text": "The causal mask stops working and future tokens start leaking into the logits.",
+          "correct": false,
+          "why": "The mask lives inside attention and is unrelated to normalization. A missing norm changes scale, not information flow."
+        },
+        {
+          "text": "Badly scaled logits: a very high first loss and unstable early training.",
+          "correct": true,
+          "why": "Correct. In pre-norm the residual stream is a running sum that is never normalized, so without a final norm the LM head sees an input whose scale depends on depth and training state."
+        },
+        {
+          "text": "The model can no longer use weight tying between the embedding and the LM head.",
+          "correct": false,
+          "why": "Weight tying only shares the embedding and LM-head matrix; it works with or without a final norm (though the scale problem would hurt either way)."
+        }
+      ],
+      "explanation": "The final norm exists precisely because pre-norm never normalizes the residual stream. Without it, the hidden state's norm grows with the number of layers and the LM head's logits are badly scaled; the first sign is an initial loss far above $\\ln V$."
+    },
+    {
+      "id": "M07-q06",
+      "type": "order",
+      "difficulty": 2,
+      "ref": "Step by step with shapes",
+      "prompt": "Put the steps of a pre-norm decoder-only forward pass in order, from input to loss.",
+      "items": [
+        "Token IDs of shape (B, T)",
+        "Embedding lookup to (B, T, d)",
+        "L decoder blocks, each keeping shape (B, T, d)",
+        "Final norm",
+        "LM head to logits of shape (B, T, V)",
+        "Shift targets by one and compute cross-entropy"
+      ],
+      "explanation": "Tokens are integers; the embedding gathers one $d$-vector per token; $L$ blocks refine the residual stream without changing its shape; the final norm fixes the stream's scale (needed in pre-norm); the LM head maps $d \\to V$; the loss compares the prediction at position $t$ with the token at $t+1$."
+    },
+    {
+      "id": "M07-q07",
+      "type": "numeric",
+      "difficulty": 1,
+      "ref": "Step by step with shapes",
+      "prompt": "A freshly initialized Llama-3-style model has vocabulary size $V = 128{,}256$. Roughly what cross-entropy loss (in nats) should the first training step report if initialization is correct?",
+      "answer": 11.76,
+      "tolerance": 0.02,
+      "unit": "nats",
+      "common_errors": [
+        {
+          "value": 16.97,
+          "why": "You used $\\log_2$, which gives bits. PyTorch's cross-entropy uses the natural log, so the loss is in nats: $\\ln V$."
+        },
+        {
+          "value": 5.11,
+          "why": "You used $\\log_{10}$. Cross-entropy in PyTorch is $-\\ln p$, natural log."
+        }
+      ],
+      "explanation": "A good init gives near-uniform predictions, $p = 1/V$ for every token, so the loss is $-\\ln(1/V) = \\ln 128256 \\approx 11.76$ nats. A first loss far above this points to bad init, a missing final norm or wrong output scaling."
+    },
+    {
+      "id": "M07-q08",
+      "type": "numeric",
+      "difficulty": 2,
+      "ref": "Derivation of $12 L d^2$",
+      "prompt": "A GPT-3-style model (full multi-head attention, 2-matrix MLP with $d_{ff} = 4d$) has $L = 48$ layers and $d = 6144$. Estimate its non-embedding parameter count, in billions.",
+      "answer": 21.74,
+      "tolerance": 0.02,
+      "unit": "B params",
+      "common_errors": [
+        {
+          "value": 7.25,
+          "why": "You counted only attention ($4d^2$ per layer). The MLP has $W_1$ and $W_2$ of $4d^2$ each, adding $8d^2$."
+        },
+        {
+          "value": 14.5,
+          "why": "You counted only the MLP ($8d^2$). Attention adds $W_Q, W_K, W_V, W_O$: $4d^2$ more per layer."
+        },
+        {
+          "value": 0.453,
+          "why": "That is one layer ($12d^2$). Multiply by $L = 48$."
+        }
+      ],
+      "explanation": "Per layer: attention $4d^2$ + MLP $8d^2$ = $12d^2$. So $N \\approx 12 \\cdot 48 \\cdot 6144^2 = 21.74$B. Embeddings are extra."
+    },
+    {
+      "id": "M07-q09",
+      "type": "numeric",
+      "difficulty": 3,
+      "ref": "The general formula for modern blocks",
+      "prompt": "OLMo 2 32B has $L = 64$, $d = 5120$, 40 query heads and 8 KV heads of size $d_h = 128$, and a SwiGLU MLP with $d_{ff} = 27648$. Ignoring norm weights and embeddings, how many non-embedding parameters does it have, in billions?",
+      "answer": 31.21,
+      "tolerance": 0.01,
+      "unit": "B params",
+      "common_errors": [
+        {
+          "value": 20.13,
+          "why": "You used $12Ld^2$. That assumes full MHA and a $4d$, 2-matrix MLP; here the MLP is $5.4d$ wide with 3 matrices and K/V are shared (GQA)."
+        },
+        {
+          "value": 22.15,
+          "why": "You counted the SwiGLU MLP as 2 matrices. SwiGLU has gate, up and down projections: $3 d\\, d_{ff}$."
+        },
+        {
+          "value": 33.89,
+          "why": "You gave K and V full width ($d \\times d$ each). With GQA there are only 8 KV heads: $W_K, W_V$ are $5120 \\times 1024$ each."
+        }
+      ],
+      "explanation": "Attention: $W_Q$ $5120 \\times 5120 = 26.2$M, $W_K$ and $W_V$ $2 \\times 5120 \\times 1024 = 10.5$M, $W_O$ $26.2$M, total 62.9M. MLP: $3 \\times 5120 \\times 27648 = 424.7$M. Per layer 487.6M; times 64 = 31.21B. The untied embeddings ($2 \\times 100352 \\times 5120 \\approx 1.03$B) bring the total to about 32.2B."
+    },
+    {
+      "id": "M07-q10",
+      "type": "numeric",
+      "difficulty": 2,
+      "ref": "Worked example: training budget for a 32B model",
+      "prompt": "Using $C \\approx 6ND$, how many training FLOPs does a Chinchilla-optimal run of a 32B-parameter model need (20 tokens per parameter)?",
+      "answer": 1.2288e+23,
+      "tolerance": 0.03,
+      "unit": "FLOPs",
+      "common_errors": [
+        {
+          "value": 4.096e+22,
+          "why": "You used $2ND$, the forward pass only. Training adds a backward pass of about $4N$ per token."
+        },
+        {
+          "value": 8.192e+22,
+          "why": "You used $4N$ per token. The backward pass alone is $4N$ (input gradients + weight gradients); add the $2N$ forward for $6N$."
+        },
+        {
+          "value": 1.6384e+23,
+          "why": "You used $8N$, which is what the hardware does with full activation recomputation. Compute budgets and MFU are quoted with $6N$."
+        }
+      ],
+      "explanation": "$D = 20 \\times 32\\text{B} = 640\\text{B}$ tokens. $C = 6 \\cdot 32 \\times 10^9 \\cdot 640 \\times 10^9 = 1.23 \\times 10^{23}$ FLOPs. For scale, Qwen3-32B's ~36T tokens are about 57x more."
+    },
+    {
+      "id": "M07-q11",
+      "type": "numeric",
+      "difficulty": 3,
+      "ref": "Weight tying and the output head",
+      "prompt": "A micro-batch has 8 sequences of 4,096 tokens and the vocabulary is $V = 151{,}936$ (Qwen3). If you materialize the full logits tensor in **fp32**, how large is it in GB ($10^9$ bytes)?",
+      "answer": 19.91,
+      "tolerance": 0.02,
+      "unit": "GB",
+      "common_errors": [
+        {
+          "value": 9.96,
+          "why": "You used 2 bytes per value (bf16). The question says fp32: 4 bytes. Many trainers upcast logits to fp32 for the softmax, which is exactly why this is expensive."
+        },
+        {
+          "value": 159.3,
+          "why": "You computed bits (32 per value) instead of bytes. Divide by 8."
+        },
+        {
+          "value": 18.55,
+          "why": "That is GiB ($2^{30}$ bytes). The question asks for GB ($10^9$ bytes)."
+        },
+        {
+          "value": 2.49,
+          "why": "You forgot the batch of 8 sequences; that is one sequence."
+        }
+      ],
+      "explanation": "Entries: $8 \\times 4096 \\times 151936 = 4.98 \\times 10^9$. Times 4 bytes = $19.9 \\times 10^9$ bytes $\\approx 19.9$ GB, before the backward pass stores its gradient. This is why production trainers fuse the LM head with cross-entropy and process it in chunks."
+    },
+    {
+      "id": "M07-q12",
+      "type": "mcq",
+      "difficulty": 3,
+      "ref": "When the attention term matters",
+      "prompt": "For Qwen3-32B ($N \\approx 32.8$B, $L = 64$, $n_h d_h = 8192$), which statement about forward FLOPs per token is correct?",
+      "options": [
+        {
+          "text": "GQA removes most of the attention-score FLOPs, because only 8 KV heads exist and scores are computed per KV head.",
+          "correct": false,
+          "why": "GQA shrinks the K/V projections and the KV cache, but each of the 64 query heads still computes scores against all keys. The score FLOPs depend on the number of query heads."
+        },
+        {
+          "text": "The attention-score term is always negligible, because it has no parameters and FLOPs come from parameters.",
+          "correct": false,
+          "why": "No parameters does not mean no FLOPs. $QK^\\top$ and the weighted sum over $V$ grow linearly with context per token, so at long context they rival the parameter FLOPs."
+        },
+        {
+          "text": "It should be computed with $d = 5120$ rather than $n_h d_h$, which makes it smaller than the projections at every length.",
+          "correct": false,
+          "why": "The score computations run in the attention width $n_h d_h = 8192$, which is larger than $d$ in Qwen3-32B. And even with $d$, the term grows with $T$ and eventually dominates."
+        },
+        {
+          "text": "About 7% of $2N$ at 4k context and about half of $2N$ at 32k, so $6N$ underestimates long-context cost.",
+          "correct": true,
+          "why": "Correct. $2 L T d_{attn} = 2 \\cdot 64 \\cdot 4096 \\cdot 8192 \\approx 4.3$ GFLOPs vs $2N \\approx 65.5$ GFLOPs; at $T = 32768$ it is 34.4 GFLOPs."
+        }
+      ],
+      "explanation": "Per token, causal attention costs about $2 L T d_{attn}$ FLOPs on top of $2N$. With $d_{attn} = 8192$: 4.3 GFLOPs at 4k (7% of 65.5), 34.4 at 32k (52%), 137 at 128k (210%). Long-context stages are therefore much more expensive per token than $6N$ predicts."
+    },
+    {
+      "id": "M07-q13",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "Backward: twice the forward",
+      "prompt": "Why is the backward pass about $4N$ FLOPs per token when the forward pass is $2N$?",
+      "options": [
+        {
+          "text": "The backward pass must recompute the full forward pass twice to recover the activations it needs.",
+          "correct": false,
+          "why": "Plain backpropagation reuses stored activations and does not recompute anything. Activation recomputation is an optional memory trick and adds about $2N$, giving $8N$, not $4N$."
+        },
+        {
+          "text": "Gradients are kept in fp32 instead of bf16, which doubles the number of floating-point operations.",
+          "correct": false,
+          "why": "Precision changes speed and memory, not the count of operations. FLOP counting is independent of number format."
+        },
+        {
+          "text": "The AdamW optimizer step costs about $2N$ FLOPs for every token in the batch.",
+          "correct": false,
+          "why": "The optimizer runs once per step, not per token; its cost is a few FLOPs per parameter per step, negligible next to $6N \\times$ tokens in the batch."
+        },
+        {
+          "text": "Each matmul needs two forward-sized products in backward: one for the input gradient, one for the weight gradient.",
+          "correct": true,
+          "why": "Correct. Two forward-sized matmuls per weight matrix: $2 \\times 2N = 4N$."
+        }
+      ],
+      "explanation": "Backprop through $y = Wu$ needs the gradient for the previous layer ($W^\\top g$) and for the weights ($g u^\\top$). Each costs the same $2mn$ FLOPs as the forward product, so backward is $4N$ and a training step is $6N$ per token."
+    },
+    {
+      "id": "M07-q14",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "Weight tying and the output head",
+      "prompt": "Which statement about weight tying is correct?",
+      "options": [
+        {
+          "text": "Every frontier LLM ties its embeddings, because tying always improves quality at any model scale.",
+          "correct": false,
+          "why": "Many large models untie them. At 30B+ the saved $Vd$ parameters are about 2-3% of the model and labs prefer the extra flexibility of a separate head."
+        },
+        {
+          "text": "One matrix serves as both input embedding and LM head; small models often tie, Qwen3-32B does not.",
+          "correct": true,
+          "why": "Correct. Tying saves $Vd$ parameters, which matters at small scale and is a small fraction at 30B+."
+        },
+        {
+          "text": "It ties $W_Q$ and $W_K$ in every head so that attention scores become symmetric between tokens.",
+          "correct": false,
+          "why": "No mainstream LLM does that; queries and keys need different projections so attention can be asymmetric (token A attending to B does not imply B to A)."
+        },
+        {
+          "text": "It ties the weights of all $L$ blocks together, so the model is one block reused $L$ times in sequence.",
+          "correct": false,
+          "why": "That is layer sharing (as in ALBERT or Universal Transformers), a different idea. Tying refers to the embedding and the output head."
+        }
+      ],
+      "explanation": "Weight tying sets $W_U = E$. For Qwen3-32B the untied embeddings are $2 \\times 151936 \\times 5120 = 1.56$B parameters, about 5% of the total; for a 0.6B model, the same vocabulary would be a much larger share, so tying pays off there."
+    },
+    {
+      "id": "M07-q15",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "Forward: 2 FLOPs per parameter",
+      "prompt": "Why does the $2N$ FLOPs-per-token rule strictly use $N$ **without** the input embedding matrix?",
+      "options": [
+        {
+          "text": "The embedding matrix is frozen during pretraining, so it does not take part in the forward computation.",
+          "correct": false,
+          "why": "Embeddings are trained like every other weight. They are excluded from the FLOP count because of how they are used, not because they are frozen."
+        },
+        {
+          "text": "The embedding matrix is too small relative to the blocks for its FLOPs to matter in the estimate.",
+          "correct": false,
+          "why": "It is not small: for Qwen3-32B it is 0.78B parameters. It is excluded because a lookup does no multiply-adds."
+        },
+        {
+          "text": "The embedding is a row lookup (gather), not a matmul, so it costs almost no FLOPs.",
+          "correct": true,
+          "why": "Correct. Only matrices that multiply activations cost $2$ FLOPs per weight per token. The LM head is a real matmul and does count."
+        },
+        {
+          "text": "Embeddings are stored in int8 during training, and integer operations are not counted as FLOPs.",
+          "correct": false,
+          "why": "Embeddings are usually bf16 or fp32 in training. The reason is the gather operation, not the data type."
+        }
+      ],
+      "explanation": "Each weight used in a matmul costs 1 multiply + 1 add per token. The input embedding only selects one row per token, so Kaplan et al. count non-embedding parameters. The output head ($d \\to V$) is a matmul and is included."
+    },
+    {
+      "id": "M07-q16",
+      "type": "free",
+      "difficulty": 2,
+      "ref": "Pre-norm vs post-norm",
+      "prompt": "Compare post-norm, pre-norm, Gemma's 'sandwich' norm and OLMo 2's reordered norm. Write each formula, say where the norm sits relative to the residual path, and explain which property all the modern variants share.",
+      "reference_answer": "Post-norm (2017, BERT): $x' = \\mathrm{Norm}(x + F(x))$; the norm is on the residual path, so the stream is renormalized every sub-layer and gradients to early layers pass through every norm Jacobian; it needs warmup and is unstable at depth. Pre-norm (GPT-2, Llama, Qwen3, DeepSeek-V3): $x' = x + F(\\mathrm{Norm}(x))$; the norm is on the branch input; the residual path is a pure sum, so there is an identity gradient path; the stream grows and needs a final norm. Sandwich (Gemma 2/3): $x' = x + \\mathrm{Norm}_{post}(F(\\mathrm{Norm}_{pre}(x)))$; norms on both branch input and branch output. OLMo 2: $x' = x + \\mathrm{Norm}(F(x))$; norm on the branch output only, combined with QK-norm, which together reduced gradient-norm spikes. Shared property: all modern variants keep normalization off the residual highway, putting norms only inside the branch, so the stream stays a clean sum.",
+      "rubric": [
+        "Gives correct formulas for post-norm and pre-norm.",
+        "States that post-norm normalizes the residual path while pre-norm normalizes only the branch input, and links this to gradient flow / need for warmup.",
+        "Describes sandwich (pre + post on the branch) and OLMo 2 (norm on branch output, with QK-norm).",
+        "Identifies the shared property: residual path stays an un-normalized sum (identity path).",
+        "Mentions that pre-norm needs a final norm before the LM head."
+      ],
+      "explanation": "Every modern variant keeps the residual path an un-normalized sum and puts norms only inside the branch (input, output or both). That preserves the identity gradient path that makes 60-120-layer models trainable. Post-norm is the odd one out: its norm sits on the sum itself. Pre-norm's cost is a growing stream, fixed by a final norm before the LM head."
+    },
+    {
+      "id": "M07-q17",
+      "type": "free",
+      "difficulty": 3,
+      "ref": "Training a tiny GPT end to end",
+      "prompt": "You have just written a tiny GPT and its training loss is not behaving as you expect. Describe four quick checks you would run before touching hyperparameters, what each check catches, and what result you expect if the code is correct.",
+      "reference_answer": "(1) Initial loss: with correct init the first loss should be about $\\ln V$ (e.g. 10.8 for $V = 50257$); much higher means bad init, wrong output scaling or a missing final norm. (2) Overfit one batch: train on a single fixed batch; loss should go near zero; if it does not, the optimizer, gradients or loss wiring are broken (e.g. targets not shifted, gradients not flowing, wrong parameters given to the optimizer). (3) Causal-mask test: change the token at position $t+1$ and verify logits at positions $\\le t$ are unchanged; if they change, the mask is wrong and the model is cheating by looking ahead (training loss will look suspiciously good). (4) Parameter count: compare the model's count with the formula ($12Ld^2$ or the general GQA/SwiGLU formula plus embeddings); a mismatch reveals wrong shapes, missing layers, or accidental untying. Also useful: check that targets are inputs shifted by one and that the loss uses the right reduction.",
+      "rubric": [
+        "Includes the initial-loss check ≈ ln V and what deviations mean.",
+        "Includes overfitting a single batch to near-zero loss and what failure indicates.",
+        "Includes a causal-leakage test (perturb a future token, earlier logits must not change) and explains the symptom of a broken mask.",
+        "Includes a parameter-count check against the formula, or an equivalent shape check.",
+        "For each check, states the expected result when the code is correct."
+      ],
+      "explanation": "Cheap structural checks catch most bugs before any tuning: the initial loss should be about $\\ln V$; one batch should overfit to near-zero loss; perturbing a future token must not change earlier logits (causal mask); and the parameter count must match the formula. Each takes seconds and isolates a different class of error: init/scale, optimization wiring, information leakage, and shapes."
+    }
+  ]
+}

@@ -1,0 +1,414 @@
+{
+  "lesson": "M06",
+  "questions": [
+    {
+      "id": "M06-q01",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "The bottleneck of recurrent networks",
+      "prompt": "Which limitation of RNNs does self-attention remove most directly?",
+      "options": [
+        {
+          "text": "Information about the past must squeeze through one fixed-size hidden state updated step by step, and the steps cannot run in parallel.",
+          "correct": true,
+          "why": "Correct. Attention lets every position read every earlier position directly (path length 1) and computes all positions as parallel matmuls."
+        },
+        {
+          "text": "RNNs cannot be trained with backpropagation.",
+          "correct": false,
+          "why": "RNNs are trained with backpropagation through time. The problem is the long sequential path and the fixed-size state, not the absence of gradients."
+        },
+        {
+          "text": "RNNs need a tokenizer, while attention works on raw text.",
+          "correct": false,
+          "why": "Both consume the same token sequences; tokenization is independent of the sequence-mixing layer (M05)."
+        },
+        {
+          "text": "RNNs have more parameters than transformers of the same width.",
+          "correct": false,
+          "why": "Parameter count is not the issue; an LSTM layer of width d has about $8d^2$ parameters, comparable to a transformer block. The issue is how information and computation flow over time."
+        }
+      ],
+      "explanation": "An RNN carries the past in $h_t$ and computes $h_t$ from $h_{t-1}$: a bottleneck and a sequential dependency. Self-attention gives each position direct access to all earlier positions and computes all positions in parallel, at the cost of $O(T^2)$ work."
+    },
+    {
+      "id": "M06-q02",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "Attention as a soft dictionary lookup",
+      "prompt": "In the 'soft dictionary lookup' view of attention, what happens when one key matches a query much better than all the others?",
+      "options": [
+        {
+          "text": "The softmax weight on that key approaches 1, so the output is almost exactly that key's value — the hard lookup is recovered.",
+          "correct": true,
+          "why": "Correct. A large score gap makes the softmax nearly one-hot, so the weighted average collapses to one value."
+        },
+        {
+          "text": "The output is that key itself, not its value.",
+          "correct": false,
+          "why": "Keys are only used for matching; what gets returned is always a weighted average of values. Separate K and V let 'how I am found' differ from 'what I pass on'."
+        },
+        {
+          "text": "All values are still averaged equally, because softmax weights always sum to 1.",
+          "correct": false,
+          "why": "Summing to 1 does not mean equal weights. Softmax gives exponentially more weight to higher scores."
+        },
+        {
+          "text": "The query is replaced by the matching key for the next layer.",
+          "correct": false,
+          "why": "Nothing replaces the query. The attention output is added to the residual stream; the next layer computes new queries from it."
+        }
+      ],
+      "explanation": "Output $= \\sum_j \\alpha_{ij} v_j$ with $\\alpha = \\operatorname{softmax}(s)$. If $s_{ij^*} \\gg s_{ij}$ for all other $j$, then $\\alpha_{ij^*} \\approx 1$ and the output is $\\approx v_{j^*}$. With several similar scores, you get a blend. Everything is differentiable, so the model learns what to match on."
+    },
+    {
+      "id": "M06-q03",
+      "type": "numeric",
+      "difficulty": 1,
+      "ref": "Why divide by sqrt(d_k)",
+      "prompt": "Query and key entries are independent with mean 0 and variance 1. With head dimension $d_k = 128$, what is the standard deviation of the raw (unscaled) score $q \\cdot k$?",
+      "answer": 11.3137,
+      "tolerance": 0.02,
+      "common_errors": [
+        {
+          "value": 128,
+          "why": "That is the variance. The standard deviation is its square root, $\\sqrt{128} \\approx 11.3$."
+        },
+        {
+          "value": 1,
+          "why": "That is the standard deviation after dividing by $\\sqrt{d_k}$. The question asks for the raw score."
+        },
+        {
+          "value": 0,
+          "why": "The mean is 0, but the spread is not: the variance of a sum of 128 independent unit-variance products is 128."
+        }
+      ],
+      "explanation": "Each term $q_m k_m$ has mean 0 and variance $\\mathbb{E}[q_m^2]\\mathbb{E}[k_m^2] = 1$. The 128 terms are independent, so variances add: $\\operatorname{Var}(q\\cdot k) = 128$ and the standard deviation is $\\sqrt{128} \\approx 11.31$. Dividing by $\\sqrt{d_k}$ restores a standard deviation of 1."
+    },
+    {
+      "id": "M06-q04",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "Why divide by sqrt(d_k)",
+      "prompt": "What goes wrong if you remove the $1/\\sqrt{d_k}$ factor in a model with $d_k = 128$ and standard initialization?",
+      "options": [
+        {
+          "text": "Scores have a standard deviation of about 11, the softmax becomes nearly one-hot, and its Jacobian is close to zero, so Q and K get almost no gradient early in training.",
+          "correct": true,
+          "why": "Correct. A saturated softmax has $\\alpha_i(\\delta_{ij}-\\alpha_j) \\approx 0$ everywhere, so the layer cannot learn where to attend."
+        },
+        {
+          "text": "The attention output becomes larger by a factor of $\\sqrt{128}$, which overflows bf16.",
+          "correct": false,
+          "why": "The output is a convex combination of values, so its scale does not grow with the scores; and $\\sqrt{128}\\approx 11$ is nowhere near bf16's range limit. The real effect is on the softmax's sharpness."
+        },
+        {
+          "text": "Nothing; the softmax is invariant to scaling its inputs.",
+          "correct": false,
+          "why": "Softmax is invariant to *adding* a constant, not to *multiplying* by one. Multiplying logits by 11 makes the distribution much sharper."
+        },
+        {
+          "text": "The causal mask stops working because $-\\infty$ is no longer smaller than the scores.",
+          "correct": false,
+          "why": "$-\\infty$ is smaller than any finite score, so masking is unaffected by the scale."
+        }
+      ],
+      "explanation": "The scale keeps the variance of the logits near 1 at initialization. Without it, logits spread by $\\sqrt{d_k}$, the softmax saturates, gradients through it vanish, and learning of attention patterns stalls. (During training logits can still grow, which is why many 2025 models add QK-norm.)"
+    },
+    {
+      "id": "M06-q05",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "The mask",
+      "prompt": "A teammate implements causal attention as `w = softmax(QK^T/sqrt(d)); w = w * tril(ones(T,T))`. What is wrong?",
+      "options": [
+        {
+          "text": "The softmax normalizer includes future scores, so information from future tokens leaks into past positions' weights, and the masked rows no longer sum to 1.",
+          "correct": true,
+          "why": "Correct. Mask by adding $-\\infty$ to the scores before the softmax; then future positions get exactly zero weight and the rest renormalize."
+        },
+        {
+          "text": "Nothing; masking before or after the softmax is equivalent.",
+          "correct": false,
+          "why": "They are not equivalent: the softmax denominator $\\sum_j e^{s_{ij}}$ already contains the future terms if you mask afterwards."
+        },
+        {
+          "text": "The mask should be upper-triangular, because queries attend to later keys.",
+          "correct": false,
+          "why": "Causal attention lets query $i$ see keys $j \\le i$: the allowed pattern is lower-triangular (with rows = queries, columns = keys)."
+        },
+        {
+          "text": "It is only wrong at inference; training is unaffected.",
+          "correct": false,
+          "why": "Training is exactly where it hurts: the model can read future scores through the normalizer and learns a shortcut it cannot use at generation time."
+        }
+      ],
+      "explanation": "Set masked scores to $-\\infty$ before the softmax: $e^{-\\infty} = 0$, so future keys get zero weight and the remaining weights sum to 1. Zeroing after the softmax keeps the future in the denominator (a leak) and leaves unnormalized rows."
+    },
+    {
+      "id": "M06-q06",
+      "type": "multi",
+      "difficulty": 2,
+      "ref": "Training and generation with the same mask",
+      "prompt": "Which statements about the causal mask in a decoder-only LM are true? Select all that apply.",
+      "options": [
+        {
+          "text": "It lets one forward pass train all $T$ next-token predictions in a sequence.",
+          "correct": true,
+          "why": "Correct. Each position sees exactly its own prefix, so the $T$ predictions are valid simultaneously."
+        },
+        {
+          "text": "It is why keys and values of past tokens can be cached during generation.",
+          "correct": true,
+          "why": "Correct. Past positions never see future tokens, so their K and V never change when a token is appended."
+        },
+        {
+          "text": "Every query row has at least one allowed key, so plain causal masking never produces NaN.",
+          "correct": true,
+          "why": "Correct. The diagonal is always allowed. NaN rows appear only with extra masks (padding, some document masks) that block a query completely."
+        },
+        {
+          "text": "It gives the model full information about token order, so positional encodings are unnecessary.",
+          "correct": false,
+          "why": "The mask gives only a weak, indirect order signal. Modern LLMs still add RoPE (M08); NoPE models exist but are a deliberate research choice."
+        },
+        {
+          "text": "It halves the number of parameters in the attention layer.",
+          "correct": false,
+          "why": "The mask changes which scores are used, not the weight matrices. Parameters stay $4d^2$ (for MHA)."
+        }
+      ],
+      "explanation": "The mask makes output $t$ a function of tokens $1..t$ only. That gives parallel training (teacher forcing), unchanged past K/V (KV cache), and no empty rows. It does not replace positional encoding and does not change parameter count; efficient kernels can skip the masked half of the FLOPs."
+    },
+    {
+      "id": "M06-q07",
+      "type": "order",
+      "difficulty": 1,
+      "ref": "Shapes end to end",
+      "prompt": "Order the steps of a multi-head attention forward pass for an input of shape `(B, T, d_model)`.",
+      "items": [
+        "Project the input to Q, K, V with learned matrices (one fused matmul)",
+        "Reshape each to (B, T, h, d_head) and transpose to (B, h, T, d_head)",
+        "Compute scores Q K^T / sqrt(d_head), shape (B, h, T, T)",
+        "Add the causal mask (-inf above the diagonal) and softmax over keys",
+        "Multiply the weights by V to get (B, h, T, d_head)",
+        "Transpose back and concatenate heads to (B, T, h * d_head)",
+        "Apply the output projection W_O and add to the residual stream"
+      ],
+      "explanation": "Project, split into heads (reshape + transpose so heads act like a batch dimension), score and scale, mask then softmax, weight the values, merge heads, and mix them with $W_O$. The mask must come before the softmax."
+    },
+    {
+      "id": "M06-q08",
+      "type": "numeric",
+      "difficulty": 2,
+      "ref": "Parameter count",
+      "prompt": "A standard multi-head attention layer has $d_{\\text{model}} = 4{,}096$, $h = 32$ heads with $d_{\\text{head}} = 128$, and no biases. How many parameters does it have, in millions?",
+      "answer": 67.108864,
+      "tolerance": 0.02,
+      "unit": "million parameters",
+      "common_errors": [
+        {
+          "value": 50.331648,
+          "why": "You counted $W_Q$, $W_K$, $W_V$ but forgot the output projection $W_O$, another $d^2$."
+        },
+        {
+          "value": 2.097152,
+          "why": "That is one head's share ($4 \\cdot d_{\\text{model}} \\cdot d_{\\text{head}}$). Multiply by the 32 heads — or just use $4d^2$."
+        },
+        {
+          "value": 201.326592,
+          "why": "$12d^2$ is the whole transformer block (attention plus a 4x MLP). Attention alone is $4d^2$."
+        },
+        {
+          "value": 2147.483648,
+          "why": "You multiplied $4d^2$ by the number of heads. With $h \\cdot d_{\\text{head}} = d$, heads split the width; they do not multiply the parameters."
+        }
+      ],
+      "explanation": "$W_Q, W_K, W_V$ are each $d \\times d$ (all heads together) and $W_O$ is $d \\times d$: $4d^2 = 4 \\times 4{,}096^2 \\approx 67.1$M. The number of heads does not change this, because $h \\cdot d_{\\text{head}} = d$."
+    },
+    {
+      "id": "M06-q09",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "Why several heads",
+      "prompt": "You keep $d_{\\text{model}} = 4{,}096$ fixed and change from 32 heads of 128 to 64 heads of 64. What changes?",
+      "options": [
+        {
+          "text": "Parameters and projection FLOPs stay the same; you get more, lower-dimensional independent attention patterns per layer.",
+          "correct": true,
+          "why": "Correct. The projections are still $d \\times d$; only how the width is split into softmaxes changes."
+        },
+        {
+          "text": "Parameters double because each head has its own $W_Q$, $W_K$, $W_V$.",
+          "correct": false,
+          "why": "Each head's matrices are $d \\times d_{\\text{head}}$; with twice as many heads each is half as wide. The total stays $d \\times d$ per projection."
+        },
+        {
+          "text": "Attention becomes cheaper because each head's dot product is shorter.",
+          "correct": false,
+          "why": "Score FLOPs are $\\approx 2T^2 h d_{\\text{head}}$ for $QK^\\top$, and $h \\cdot d_{\\text{head}}$ is unchanged. Smaller heads can actually run less efficiently on tensor cores."
+        },
+        {
+          "text": "The model can no longer use a causal mask.",
+          "correct": false,
+          "why": "The mask is applied per head and does not depend on head count or size."
+        }
+      ],
+      "explanation": "Multi-head attention splits $d_{\\text{model}}$ into $h$ subspaces of size $d_{\\text{head}} = d_{\\text{model}}/h$. Parameter count ($4d^2$) and FLOPs ($\\propto T h d_{\\text{head}}$ per token) depend on $h \\cdot d_{\\text{head}}$, not on $h$ alone. What changes is the number of separate softmaxes (attention patterns) and the dimension each one matches in."
+    },
+    {
+      "id": "M06-q10",
+      "type": "numeric",
+      "difficulty": 3,
+      "ref": "Worked example: attention at 32k context",
+      "prompt": "A naive attention implementation materializes the full score matrix. For one layer of Qwen3-32B (64 query heads), one sequence of $T = 32{,}768$ tokens, scores stored in bf16: how much memory does the score matrix take, in GiB?",
+      "answer": 128,
+      "tolerance": 0.02,
+      "unit": "GiB",
+      "common_errors": [
+        {
+          "value": 2,
+          "why": "That is one head. The layer has 64 query heads, each with its own $T \\times T$ matrix."
+        },
+        {
+          "value": 256,
+          "why": "You used 4 bytes (fp32). The question says bf16, 2 bytes per number."
+        },
+        {
+          "value": 137.44,
+          "why": "That is the value in GB ($10^9$ bytes). In GiB ($2^{30}$ bytes) it is exactly 128."
+        },
+        {
+          "value": 64,
+          "why": "You halved for the causal mask. A naive implementation still allocates the full $T \\times T$ matrix and fills the masked half with $-\\infty$."
+        },
+        {
+          "value": 16,
+          "why": "You used the 8 KV heads. Scores are computed per *query* head, and Qwen3-32B has 64 of them; GQA shares K and V, not the score matrix."
+        }
+      ],
+      "explanation": "Per head: $32{,}768^2 \\times 2$ bytes $= 2^{31}$ bytes $= 2$ GiB. Times 64 query heads: 128 GiB for a single layer of a single sequence, more than one 80 GB GPU. FlashAttention avoids storing this matrix, making memory linear in $T$."
+    },
+    {
+      "id": "M06-q11",
+      "type": "mcq",
+      "difficulty": 3,
+      "ref": "Time: quadratic in sequence length",
+      "prompt": "For Qwen3-32B ($2N \\approx 65.6$ GFLOP of weight FLOPs per token, 64 layers, $h\\,d_{\\text{head}} = 8{,}192$), roughly how large are causal attention-score FLOPs per token at 4k context compared with the weight FLOPs?",
+      "options": [
+        {
+          "text": "About 4.3 GFLOP, roughly 6-7% extra.",
+          "correct": true,
+          "why": "Correct. $2 \\times 4{,}096 \\times 8{,}192 \\times 64 \\approx 4.3$ GFLOP per token, versus 65.6 GFLOP for the weights."
+        },
+        {
+          "text": "About 65 GFLOP, roughly equal to the weight FLOPs.",
+          "correct": false,
+          "why": "This is the picture at about 32k context (34 GFLOP causal, ~69 GFLOP if you ignore the mask), not 4k. Attention FLOPs per token grow linearly with context."
+        },
+        {
+          "text": "About 17.6 PFLOP, dominating everything.",
+          "correct": false,
+          "why": "That is the attention cost of the whole 4k-token sequence ($\\propto T^2$), not per token. Per token, attention costs $\\approx 4 T h d_{\\text{head}}$ per layer (halved for causal), linear in $T$."
+        },
+        {
+          "text": "Zero: attention has no parameters, so it has no FLOPs.",
+          "correct": false,
+          "why": "Attention scores and the weighted sum of values are matmuls between activations; they cost FLOPs even though they involve no weights. That is why $6N$ undercounts at long context."
+        }
+      ],
+      "explanation": "Per token per layer, causal attention costs about $2 T h d_{\\text{head}}$ (half of $4 T h d_{\\text{head}}$). At $T = 4{,}096$: $2 \\times 4{,}096 \\times 8{,}192 \\times 64 \\approx 4.3$ GFLOP, about 6.5% of 65.6 GFLOP. At 32k it is about 34 GFLOP, more than half. Attention matters for FLOPs only at long context; for memory, the naive $T \\times T$ matrix is the problem."
+    },
+    {
+      "id": "M06-q12",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "Induction heads",
+      "prompt": "Why can't a one-layer attention-only transformer form an induction head?",
+      "options": [
+        {
+          "text": "The induction head's key must contain 'which token came before me', which only a previous-token head in an earlier layer can write; one layer has no earlier layer to compose with.",
+          "correct": true,
+          "why": "Correct. Induction is a two-step circuit: a previous-token head, then a head whose query matches against that shifted information (K-composition)."
+        },
+        {
+          "text": "One-layer models have no softmax.",
+          "correct": false,
+          "why": "Every attention layer has a softmax. The missing ingredient is composition between heads in different layers."
+        },
+        {
+          "text": "One-layer models cannot use a causal mask.",
+          "correct": false,
+          "why": "The causal mask works with any number of layers; it is unrelated to induction."
+        },
+        {
+          "text": "Induction heads need more than 64 heads per layer.",
+          "correct": false,
+          "why": "Head count is irrelevant; Olsson et al. found induction heads in small models with few heads, as long as they have two or more layers."
+        }
+      ],
+      "explanation": "For `... A B ... A` → predict `B`, position of `B` must advertise 'preceded by A' in its key. A previous-token head in layer 1 writes that into the residual stream; the induction head in layer 2 queries with the current token `A`, matches it, and copies `B`. Olsson et al. saw induction heads (and the loss bump) only in models with more than one layer."
+    },
+    {
+      "id": "M06-q13",
+      "type": "mcq",
+      "difficulty": 3,
+      "ref": "Attention sinks",
+      "prompt": "You deploy a 32B chat model with a sliding KV window: you keep only the most recent 4,096 tokens' keys and values. Quality collapses once a conversation passes 4,096 tokens. What is the most likely cause and fix?",
+      "options": [
+        {
+          "text": "The first tokens act as attention sinks that absorb probability mass; evicting them breaks the softmax distribution. Keep the KV of the first few tokens plus the recent window (StreamingLLM).",
+          "correct": true,
+          "why": "Correct. Xiao et al. showed keeping ~4 initial tokens restores window-attention performance."
+        },
+        {
+          "text": "The model needs a longer RoPE base; increase it at inference.",
+          "correct": false,
+          "why": "A position-encoding change would matter if positions exceeded the trained range, but here the window keeps distances short. The collapse is from evicting the sink tokens."
+        },
+        {
+          "text": "The KV cache is too small; increase the window to 8,192 and the problem goes away.",
+          "correct": false,
+          "why": "A bigger window only delays the collapse to 8,192 tokens. The problem is which tokens are evicted (the sinks), not how many are kept."
+        },
+        {
+          "text": "Softmax overflow in bf16 when the window is full; switch to fp32.",
+          "correct": false,
+          "why": "Attention kernels subtract the row maximum before exponentiating, so there is no overflow. The failure is semantic: the heads lose the token they dump attention on."
+        }
+      ],
+      "explanation": "Softmax forces weights to sum to 1, so heads with nothing to read dump weight on early tokens (sinks). If those keys disappear, the weight is redistributed onto real tokens and hidden states drift out of distribution. Keeping a few initial tokens plus a recent window fixes it; newer models build in a learned sink bias (gpt-oss) or an output gate (Qwen3-Next)."
+    },
+    {
+      "id": "M06-q14",
+      "type": "free",
+      "difficulty": 3,
+      "ref": "Why divide by sqrt(d_k)",
+      "prompt": "Derive why scaled dot-product attention divides by $\\sqrt{d_k}$. State your assumptions, compute the variance of $q \\cdot k$, and explain what goes wrong in the softmax and its gradient without the factor. Then explain why some 2025 models add QK-norm even though they already scale by $\\sqrt{d_k}$.",
+      "reference_answer": "Assume the $d_k$ components of $q$ and $k$ are independent, mean 0, variance 1 (approximately true at initialization with normalized inputs). Then $q\\cdot k = \\sum_m q_m k_m$; each term has mean 0 and variance $\\mathbb{E}[q_m^2]\\mathbb{E}[k_m^2] = 1$, and independent variances add, so $\\operatorname{Var}(q\\cdot k) = d_k$ and std $= \\sqrt{d_k}$ (11.3 for $d_k = 128$). Dividing by $\\sqrt{d_k}$ makes the score variance 1 for any head size. Without it, logits differ by many units, the softmax becomes nearly one-hot, and its Jacobian $\\partial\\alpha_i/\\partial s_j = \\alpha_i(\\delta_{ij} - \\alpha_j)$ is near zero everywhere, so gradients to $W_Q$ and $W_K$ vanish and the model cannot learn where to attend; attention is also arbitrary (hard) at init. The scaling only fixes variance at initialization: during training the norms of $q$ and $k$ (through $W_Q$, $W_K$ and the residual stream) can grow, logits grow without bound, attention saturates again and loss spikes or divergence follow at large scale. QK-norm applies RMSNorm to $q$ and $k$ before the dot product, bounding logits throughout training (OLMo 2, Qwen3, Gemma 3 replaced soft-capping with it).",
+      "rubric": [
+        "States independence, zero-mean, unit-variance assumptions for the components",
+        "Derives Var(q·k) = d_k (variances of independent terms add) and std = sqrt(d_k)",
+        "Explains softmax saturation and the near-zero softmax Jacobian / vanishing gradient without scaling",
+        "Notes that scaling only controls variance at initialization; logits can grow during training",
+        "Explains QK-norm as normalizing q and k to bound logits throughout training, ideally naming a model that uses it"
+      ],
+      "explanation": "The $\\sqrt{d_k}$ argument is a variance calculation at initialization; QK-norm extends the same goal (bounded logits) to the whole training run."
+    },
+    {
+      "id": "M06-q15",
+      "type": "free",
+      "difficulty": 2,
+      "ref": "Attention as a soft dictionary lookup",
+      "prompt": "Explain to a colleague who knows MLPs why self-attention needs separate query, key and value projections instead of computing $\\operatorname{softmax}(XX^\\top)X$ directly. Use the dictionary analogy and one concrete language example.",
+      "reference_answer": "Attention is a soft dictionary lookup: each position issues a query (what it is looking for), every position offers a key (how it can be found) and a value (what it hands over). These are different roles. With $\\operatorname{softmax}(XX^\\top)X$, the same vector does all three: a token would match tokens similar to itself (the score matrix is symmetric and each token tends to attend most to itself, since $x\\cdot x$ is large), and it could only pass on its whole representation. Example: for the pronoun 'it' in 'The trophy didn't fit in the suitcase because it was too big', 'it' must look for a noun that could be big (query), the noun 'trophy' must be findable by features like 'object, singular' (key), and what should flow back is the identity/properties of 'trophy' (value), not the features used to find it. Learned $W_Q$, $W_K$, $W_V$ project into subspaces for each role; $QK^\\top$ need not be symmetric, so 'A attends to B' need not imply the reverse. Multiple heads repeat this with different subspaces.",
+      "rubric": [
+        "Describes the query/key/value roles (looking for / being matched / what is passed on)",
+        "Points out a concrete failure of using X for all roles (symmetric scores, self-attention dominance, or no separation of matching vs content)",
+        "Gives a concrete language example where what is matched differs from what is passed on",
+        "Notes that learned projections make the score matrix asymmetric and role-specific"
+      ],
+      "explanation": "Separate projections give each token three different 'faces'. That is the essence of the soft-lookup view."
+    }
+  ]
+}

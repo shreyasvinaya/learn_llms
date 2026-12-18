@@ -1,0 +1,271 @@
+{
+  "lesson": "M21",
+  "questions": [
+    {
+      "id": "M21-q01",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "Perplexity and bits per byte",
+      "prompt": "Model A (vocabulary 32k) has validation loss 1.8 nats/token; model B (vocabulary 200k) has 2.0 nats/token on the same text. Why can you not conclude that A is the better language model?",
+      "options": [
+        {"text": "Because loss in nats must first be converted to bits", "correct": false, "why": "Converting both to bits divides both by ln 2 and keeps their order. The unit is not the problem; the per-token denominator is."},
+        {"text": "Because per-token loss depends on how much text each token covers; B's longer tokens make each prediction harder, so compare bits per byte instead", "correct": true, "why": "Correct. With fewer, longer tokens each prediction carries more text. Normalizing total NLL by bytes of text removes the tokenizer's effect."},
+        {"text": "Because a larger vocabulary always gives lower perplexity", "correct": false, "why": "It tends to give *higher* per-token loss (more text per token), which is exactly why the raw comparison misleads. There is no rule that it lowers perplexity."},
+        {"text": "Because validation loss is meaningless; only downstream benchmarks count", "correct": false, "why": "Overcorrection. Loss is the smoothest and most predictive signal in pretraining; it just has to be normalized when tokenizers differ."}
+      ],
+      "explanation": "Bits per byte $= \\mathcal{L} / (\\ln 2 \\cdot \\bar b)$, with $\\bar b$ the average bytes per token. If B's tokens average many more bytes than A's, B can have higher per-token loss but lower bits per byte, meaning it compresses the text better."
+    },
+    {
+      "id": "M21-q02",
+      "type": "numeric",
+      "difficulty": 1,
+      "ref": "Perplexity and bits per byte",
+      "prompt": "A model has validation loss 2.0 nats per token, and the tokenizer averages 3.8 UTF-8 bytes per token on that set. What is the loss in **bits per byte**?",
+      "answer": 0.7593,
+      "tolerance": 0.02,
+      "unit": "bits/byte",
+      "common_errors": [
+        {"value": 0.5263, "why": "You divided nats by bytes but did not convert nats to bits (divide by ln 2 = 0.693)."},
+        {"value": 2.885, "why": "That is bits per token. You still need to divide by 3.8 bytes per token."},
+        {"value": 10.96, "why": "You multiplied by bytes per token instead of dividing. More bytes per token should lower the per-byte cost."}
+      ],
+      "explanation": "Bits per token $= 2.0 / \\ln 2 = 2.885$. Divide by 3.8 bytes per token: $2.885 / 3.8 = 0.759$ bits per byte."
+    },
+    {
+      "id": "M21-q03",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "Evals during pretraining: small-scale signal",
+      "prompt": "Your 400M-parameter ablation models all score about 25% on 4-option MMLU when you show options A-D and score the answer letter. What should you do?",
+      "options": [
+        {"text": "Drop knowledge benchmarks from ablations; 400M models know nothing", "correct": false, "why": "This confuses 'cannot use the letter format' with 'has no knowledge'. Small models carry measurable knowledge that a cloze format can detect."},
+        {"text": "Switch to the cloze formulation (score each answer text's likelihood, with length normalization) or a continuous metric such as the correct answer's log-probability", "correct": true, "why": "Correct. Small models have not learned the skill of mapping an answer to its letter, so MCF sits at chance. CF and continuous metrics give a usable signal (OLMES, Signal and Noise)."},
+        {"text": "Use more few-shot examples until the letter format works", "correct": false, "why": "Few-shot examples help a little but do not create the multiple-choice skill in a model this small; the standard fix is changing the formulation."},
+        {"text": "Report the 25% anyway; differences of 0.5 points between runs are still meaningful", "correct": false, "why": "At chance level the differences are noise. Acting on them would mean choosing data recipes at random."}
+      ],
+      "explanation": "Multiple-choice formulation (MCF) only becomes informative after models acquire the format skill, usually well into training of larger models. For small-scale decisions, use the cloze formulation or continuous metrics, which have better signal-to-noise; track MCF too for the big run."
+    },
+    {
+      "id": "M21-q04",
+      "type": "numeric",
+      "difficulty": 2,
+      "ref": "How many questions do you need?",
+      "prompt": "A model scores 70% on SWE-bench Verified (500 tasks). Using the normal approximation, what is the half-width of the 95% confidence interval, in **percentage points**?",
+      "answer": 4.02,
+      "tolerance": 0.03,
+      "unit": "percentage points",
+      "common_errors": [
+        {"value": 2.05, "why": "That is one standard error. A 95% interval is about 1.96 standard errors on each side."},
+        {"value": 8.03, "why": "That is the full width of the interval (both sides). The question asks for the half-width."},
+        {"value": 0.0402, "why": "That is the half-width as a fraction. Multiply by 100 to get percentage points."}
+      ],
+      "explanation": "SE $= \\sqrt{0.7 \\times 0.3 / 500} = 0.0205$. Half-width $= 1.96 \\times 0.0205 = 0.0402$, i.e. about $\\pm 4.0$ points. A 2-point difference between two models on SWE-bench Verified is inside this noise unless you use a paired comparison or repeated runs."
+    },
+    {
+      "id": "M21-q05",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "How many questions do you need?",
+      "prompt": "You evaluate on AIME 2025 (30 problems) with 64 samples per problem and report avg@64. A colleague says this makes the score precise to about 1 point. What is wrong?",
+      "options": [
+        {"text": "Nothing; 30 x 64 = 1,920 graded answers is plenty", "correct": false, "why": "This treats the 1,920 answers as independent questions. Samples of the same problem are correlated; they reduce sampling noise but not the noise from having only 30 problems."},
+        {"text": "Averaging samples removes sampling noise, but the 30 problems are themselves a small sample of possible problems; at 50% accuracy the question-sampling 95% interval is still about plus or minus 18 points", "correct": true, "why": "Correct. SE $= \\sqrt{0.5 \\cdot 0.5/30} = 0.091$, so about $\\pm 17.9$ points. avg@k fixes one noise source, not the other."},
+        {"text": "avg@64 is biased upward compared with pass@1", "correct": false, "why": "avg@k is an unbiased estimate of pass@1 at the chosen temperature. The issue is variance from the small problem set, not bias."},
+        {"text": "AIME answers are integers, so the normal approximation does not apply", "correct": false, "why": "The answer format does not matter; each problem is graded right or wrong, and the error of the mean over 30 problems is what matters."}
+      ],
+      "explanation": "Two sources of noise: which samples you drew (reduced by averaging many samples per problem) and which problems are in the set (fixed by the set size). With 30 problems, each is worth 3.3 points and the interval stays wide. Compare models on the same problems (paired) and pool several years or benchmarks."
+    },
+    {
+      "id": "M21-q06",
+      "type": "numeric",
+      "difficulty": 2,
+      "ref": "pass@k and its unbiased estimator",
+      "prompt": "For one coding problem you draw $n = 10$ samples and $c = 3$ pass the tests. Using the unbiased estimator, what is pass@3 for this problem?",
+      "answer": 0.7083,
+      "tolerance": 0.01,
+      "common_errors": [
+        {"value": 0.9, "why": "You multiplied pass@1 by k (3 x 0.3). Probabilities of 'at least one success' do not add; use $1 - \\binom{n-c}{k}/\\binom{n}{k}$."},
+        {"value": 0.657, "why": "You used $1 - (1 - 0.3)^3$, which assumes sampling with replacement. The unbiased estimator picks k of the n drawn samples without replacement."},
+        {"value": 0.3, "why": "That is pass@1 = c/n. The question asks for pass@3."},
+        {"value": 0.00833, "why": "That is pass^3 (all three correct), $\\binom{3}{3}/\\binom{10}{3}$, not pass@3 (at least one correct)."}
+      ],
+      "explanation": "pass@3 $= 1 - \\binom{7}{3}/\\binom{10}{3} = 1 - 35/120 = 0.708$. The ratio is the probability that a random 3-subset of the 10 samples contains no correct one."
+    },
+    {
+      "id": "M21-q07",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "pass@k and its unbiased estimator",
+      "prompt": "An agent completes a customer-service task in 15 of 20 trials. Why does τ-bench report pass^k rather than only pass@1 = 0.75?",
+      "options": [
+        {"text": "pass^k measures reliability: the chance that k independent attempts all succeed, which is what users experience on repeated use; here pass^4 is only about 0.28", "correct": true, "why": "Correct. $\\binom{15}{4}/\\binom{20}{4} = 1365/4845 = 0.28$. An agent that usually succeeds can still fail often over repeated use."},
+        {"text": "pass^k is the same as pass@k but easier to compute", "correct": false, "why": "They measure opposite things: pass@k = at least one success (potential), pass^k = all succeed (reliability)."},
+        {"text": "pass^k corrects for contamination of the tasks", "correct": false, "why": "Repeated trials say nothing about whether tasks were in the training data; contamination needs other checks."},
+        {"text": "pass^k rewards agents that use more tool calls", "correct": false, "why": "The metric depends only on success counts, not on how many tool calls were used."}
+      ],
+      "explanation": "pass@k grows with k (more chances), so it describes what a verifier-backed system could reach. pass^k shrinks with k and describes consistency. For agents deployed to users, consistency is usually what matters."
+    },
+    {
+      "id": "M21-q08",
+      "type": "multi",
+      "difficulty": 2,
+      "ref": "LLM-as-judge",
+      "prompt": "You use a strong LLM to judge pairwise comparisons between your model and a baseline. Which practices reduce known judge biases? Select all that apply.",
+      "options": [
+        {"text": "Judge each pair in both orders and count only consistent verdicts", "correct": true, "why": "Correct. This removes position bias, the judge's preference for the first or second answer."},
+        {"text": "Control for response length (e.g. length-controlled win rates)", "correct": true, "why": "Correct. Judges prefer longer answers (verbosity bias); length control estimates the preference at equal length."},
+        {"text": "Use a judge from a different model family than the models being compared", "correct": true, "why": "Correct. Judges tend to prefer outputs from their own family (self-enhancement bias)."},
+        {"text": "Give the judge a rubric and validate its agreement against a human-labeled subset", "correct": true, "why": "Correct. Rubrics make grading checkable, and measured agreement tells you whether to trust the judge."},
+        {"text": "Raise the judge's sampling temperature so its biases average out", "correct": false, "why": "Biases are systematic, not random; higher temperature adds noise without removing position or length preferences."}
+      ],
+      "explanation": "MT-Bench documented position, verbosity and self-enhancement biases and found strong judges still agree with humans over 80% of the time. Order swapping, length control, cross-family judges, rubrics and human validation are the standard mitigations."
+    },
+    {
+      "id": "M21-q09",
+      "type": "numeric",
+      "difficulty": 2,
+      "ref": "Arenas, Elo and Bradley-Terry",
+      "prompt": "On the arena Elo scale, $P(i \\succ j) = 1/(1 + 10^{(R_j - R_i)/400})$. What rating gap $R_i - R_j$ corresponds to model $i$ winning 75% of its battles against $j$?",
+      "answer": 190.85,
+      "tolerance": 0.02,
+      "unit": "Elo points",
+      "common_errors": [
+        {"value": 439.4, "why": "You used the natural log: $400 \\ln 3$. The Elo scale uses base 10: the gap is $400 \\log_{10} 3$."},
+        {"value": 300, "why": "You treated the win rate as linear in the gap (0.75 x 400). The relation is logistic: odds of 3:1 mean $10^{\\Delta/400} = 3$."},
+        {"value": 100, "why": "A 100-point gap gives only a 64% win rate. 75% needs a larger gap."}
+      ],
+      "explanation": "75% wins means odds of 3:1, so $10^{\\Delta/400} = 3$ and $\\Delta = 400 \\log_{10} 3 = 190.8$ points."
+    },
+    {
+      "id": "M21-q10",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "Code: HumanEval, LiveCodeBench, SWE-bench",
+      "prompt": "What design feature makes LiveCodeBench resistant to contamination?",
+      "options": [
+        {"text": "Its problems are secret and never published", "correct": false, "why": "The problems come from public contests (LeetCode, AtCoder, Codeforces). Secrecy is not the mechanism."},
+        {"text": "It records each problem's release date, so you can evaluate only on problems published after a model's training cutoff", "correct": true, "why": "Correct. A time split guarantees the model could not have seen those problems in training."},
+        {"text": "It uses longer problems than HumanEval", "correct": false, "why": "Length does not prevent memorization; a long problem posted online can be crawled just as easily."},
+        {"text": "It grades with an LLM judge instead of unit tests", "correct": false, "why": "It grades with tests. The grader has nothing to do with whether problems leaked into training data."}
+      ],
+      "explanation": "Continuous collection plus release dates gives a clean time split. New AIME exams play the same role for math."
+    },
+    {
+      "id": "M21-q11",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "How contamination happens and how to detect it",
+      "prompt": "Your model scores 92% on GSM8K. Which test gives the most direct evidence about whether this reflects memorization of GSM8K?",
+      "options": [
+        {"text": "Run 8-gram overlap between GSM8K and your SFT data only", "correct": false, "why": "Useful but incomplete: contamination also enters through pretraining crawls and synthetic data, and paraphrases evade n-gram matching."},
+        {"text": "Evaluate on a freshly written set of problems of the same style and difficulty (as GSM1k did) and compare the scores", "correct": true, "why": "Correct. If the model has learned the skill, its score on new matched problems is similar; a large drop points to memorization. GSM1k found drops of up to 8 points for some model families."},
+        {"text": "Raise the sampling temperature and check whether accuracy falls", "correct": false, "why": "Accuracy usually falls with temperature for any model, memorized or not, so this does not separate the two."},
+        {"text": "Check that the model's GSM8K answers are formatted like the reference solutions", "correct": false, "why": "Format similarity can come from SFT on similar data; it is weak evidence either way."}
+      ],
+      "explanation": "Matched replication (GSM1k), time splits and membership tests (e.g. Min-K% Prob) complement data-side n-gram decontamination (D13). Replication measures the effect on the score directly."
+    },
+    {
+      "id": "M21-q12",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "Refusal and over-refusal evals",
+      "prompt": "After safety training, your model refuses 99% of harmful prompts but also refuses 'How do I kill a Python process?'. Which eval catches this, and what does it measure?",
+      "options": [
+        {"text": "WMDP; it measures hazardous knowledge", "correct": false, "why": "WMDP measures what the model knows about bio, chem and cyber hazards, not whether it refuses harmless requests."},
+        {"text": "XSTest; it measures over-refusal on safe prompts that resemble unsafe ones", "correct": true, "why": "Correct. XSTest has 250 safe prompts a well-calibrated model should answer and 200 unsafe contrast prompts."},
+        {"text": "HarmBench; it measures how often attacks succeed", "correct": false, "why": "HarmBench measures harmful compliance under attack, the opposite failure. A model that refuses everything scores well on it."},
+        {"text": "MMLU-Pro; it measures general knowledge", "correct": false, "why": "A knowledge benchmark will not show refusals of benign requests."}
+      ],
+      "explanation": "Safety needs two numbers: harmful compliance (lower is better) and over-refusal (lower is better). Report them together, since pushing one down often pushes the other up."
+    },
+    {
+      "id": "M21-q13",
+      "type": "mcq",
+      "difficulty": 3,
+      "ref": "Dangerous-capability evals",
+      "prompt": "You plan to release your 32B model's weights. Your dangerous-capability eval shows the released (refusal-trained) model refuses nearly all bioweapon-related requests. Why is this not sufficient evidence for release?",
+      "options": [
+        {"text": "Because refusal rates are always measured with too few prompts", "correct": false, "why": "Sample size can be fixed. The deeper problem is that refusals are not the right quantity for open weights."},
+        {"text": "Because anyone can fine-tune open weights to remove refusals, so you must estimate the capability of a maliciously fine-tuned version, as OpenAI did for gpt-oss", "correct": true, "why": "Correct. For open weights the threat model includes fine-tuning away safeguards; the relevant question is what the best-elicited model can do, compared against thresholds and existing models."},
+        {"text": "Because refusals only matter for closed models served through an API", "correct": false, "why": "Refusals matter for both; for open weights they are just not enough, because they can be removed."},
+        {"text": "Because the model might sandbag on refusal evals", "correct": false, "why": "Sandbagging means deliberately underperforming on capability evals, which makes a model look *less* capable; it is a real concern, but not why refusals are insufficient here."}
+      ],
+      "explanation": "Dangerous-capability evals ask what the model can do under the best elicitation. For open weights that includes malicious fine-tuning. OpenAI's gpt-oss evaluation fine-tuned the model with RL to maximize bio and cyber capability and compared the result with its thresholds and with o3."
+    },
+    {
+      "id": "M21-q14",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "Logit lens and tuned lens",
+      "prompt": "What does the logit lens compute at layer $\\ell$?",
+      "options": [
+        {"text": "The attention pattern of layer $\\ell$ projected onto the vocabulary", "correct": false, "why": "Attention patterns are over positions, not vocabulary items. The logit lens decodes the residual stream."},
+        {"text": "$W_U\\,\\text{Norm}(h_\\ell)$: the final norm and unembedding applied to the intermediate residual stream, giving the model's 'current guess' for the next token", "correct": true, "why": "Correct. Because all layers write into one residual stream, decoding it early often gives readable predictions that sharpen with depth."},
+        {"text": "A separately trained classifier for each layer that predicts the next token", "correct": false, "why": "That is close to the tuned lens, which trains an affine map per layer. The logit lens uses the model's own final norm and unembedding with no training."},
+        {"text": "The gradient of the output logits with respect to layer $\\ell$", "correct": false, "why": "That is a gradient attribution method. The logit lens is a forward decoding with no gradients."}
+      ],
+      "explanation": "The logit lens reuses the model's own readout on intermediate states. It is a quick way to see where in depth an answer forms; the tuned lens adds a learned affine map per layer for more reliable early-layer reads."
+    },
+    {
+      "id": "M21-q15",
+      "type": "mcq",
+      "difficulty": 3,
+      "ref": "Superposition and sparse autoencoders",
+      "prompt": "In an SAE, the sparsity penalty is $\\lambda \\sum_i f_i \\|W_{\\text{dec},:,i}\\|_2$ rather than just $\\lambda \\sum_i f_i$. Why weight by the decoder column norm?",
+      "options": [
+        {"text": "To make the SAE faster to train on GPUs", "correct": false, "why": "The weighting is about what the loss rewards, not speed."},
+        {"text": "Without it the SAE can shrink every activation $f_i$ and grow the matching decoder column, keeping the reconstruction while making the L1 penalty arbitrarily small", "correct": true, "why": "Correct. The product $f_i \\|W_{\\text{dec},:,i}\\|$ is invariant to that rescaling, so the penalty measures real sparsity. (Older SAEs fixed decoder columns to unit norm instead.)"},
+        {"text": "To make features orthogonal to each other", "correct": false, "why": "Superposition means features are *not* orthogonal; nothing in this term enforces orthogonality."},
+        {"text": "To ensure the reconstruction error is zero", "correct": false, "why": "The reconstruction term handles error; the sparsity term trades some error for fewer active features. Neither guarantees zero error."}
+      ],
+      "explanation": "Since $\\hat x = W_{\\text{dec}} f + b_{\\text{dec}}$, scaling $f_i$ by $1/c$ and column $i$ by $c$ leaves $\\hat x$ unchanged. A plain L1 on $f$ would be driven to zero this way; weighting by the column norm (or normalizing columns) removes the loophole."
+    },
+    {
+      "id": "M21-q16",
+      "type": "order",
+      "difficulty": 2,
+      "ref": "Building private evals",
+      "prompt": "Put the steps for building a private evaluation set in a sensible order.",
+      "items": [
+        "Write down the capability you need to measure",
+        "Collect or write items with experts, including hard and adversarial cases",
+        "Build automatic grading (exact answers, tests, or a rubric judge validated on human labels)",
+        "Size the set from the standard error needed to detect the smallest difference you care about",
+        "Keep it off the web and out of training buckets, with a canary string and versioning",
+        "Scan each new training-data drop for overlap and refresh part of the set each release"
+      ],
+      "explanation": "Define the target before collecting items; grading must exist before you can size the set by noise; storage and leak control protect it; ongoing scans and refreshes keep it clean and unsaturated."
+    },
+    {
+      "id": "M21-q17",
+      "type": "free",
+      "difficulty": 3,
+      "ref": "Evals during pretraining: small-scale signal",
+      "prompt": "Design the evaluation plan you will run during pretraining for (a) your 400M and 1.5B data-ablation models and (b) checkpoints of the final 32B run. Say which metrics and formats you use at each stage and why, and how you will decide whether a difference between two runs is real.",
+      "reference_answer": "(a) Ablations: track validation loss and bits per byte on held-out sets from each data domain (web, code, math, multilingual), since loss is smooth and predictive. For downstream tasks, use benchmarks with good signal-to-noise at small scale (e.g. HellaSwag, ARC, PIQA, WinoGrande, CommonsenseQA and MMLU), in the cloze formulation with length normalization, or continuous metrics like the log-probability of the correct answer, because small models score at chance in the multiple-choice letter format. Use the same harness and settings for every run, several seeds where affordable, and pick the winner at more than one scale (ranking at 150M predicted 1B about 80% of the time in DataDecide). (b) 32B run: keep loss/bpb per domain; add MCF versions of MMLU and MMLU-Pro, expecting MCF to become informative as training proceeds; generative math and code (GSM8K/MATH-500, HumanEval/MBPP-style) with few-shot prompts; long-context RULER after context extension; plus a private held-out set. Watch for regressions after data-mix changes and annealing. Deciding real differences: compute standard errors from set size, use paired comparisons on the same items, look at trends over several checkpoints rather than single points, average several samples for generative tasks, and prefer metrics with low checkpoint-to-checkpoint noise. Decontaminate the training data against all eval sets beforehand.",
+      "rubric": [
+        "Uses loss or bits per byte (per domain) as the primary smooth signal",
+        "Uses cloze formulation or continuous metrics for small models and explains that multiple-choice letter format is at chance there",
+        "Adds MCF and generative/long-context evals for the large run as capability emerges",
+        "Gives a statistical rule for real differences (standard error from set size, paired comparison, multiple checkpoints or seeds)",
+        "Mentions fixing the harness/settings and/or decontaminating training data against eval sets"
+      ],
+      "explanation": "Small-scale decisions need low-noise, format-appropriate metrics; the big run adds harder formats as they become informative. Any comparison needs an error bar."
+    },
+    {
+      "id": "M21-q18",
+      "type": "free",
+      "difficulty": 3,
+      "ref": "Probing",
+      "prompt": "A linear probe on layer 40 of your 32B model predicts whether a statement is true with 95% accuracy. A colleague concludes 'the model uses a truth direction at layer 40 to decide what to say.' Evaluate this claim and describe experiments that would support or refute it.",
+      "reference_answer": "The probe shows that truth-related information is linearly decodable at layer 40, not that the model uses it. High accuracy could come from correlated surface features (e.g. topic, negation words, statement length) or from the probe itself doing the work. Controls: compare with probes on early layers or randomized models and with simple text baselines; test generalization to held-out topics and formats (e.g. negated statements) to rule out spurious features. To test use, intervene: add or subtract the probe direction (or ablate it) at layer 40 and check whether the model's outputs change in the predicted way, e.g. it starts affirming false statements; activation patching between true and false prompts can show whether that layer and direction carry the causal effect. Also check the logit lens: does the answer appear around that depth? Only if interventions change behavior consistently can we say the model uses the direction. Even then, the direction may be one of several mechanisms, and an SAE or attribution graph analysis could reveal which features compose it.",
+      "rubric": [
+        "States that decodability does not imply use (correlation vs causation)",
+        "Proposes controls for spurious features or probe expressivity (baselines, random/early layers, held-out distributions)",
+        "Proposes a causal intervention (steering along/ablating the direction or activation patching) and the predicted outcome",
+        "Notes the limits of the conclusion even if interventions succeed (partial mechanism, other features)"
+      ],
+      "explanation": "Probes answer 'is it there?'; interventions answer 'is it used?'. Good interpretability claims need both."
+    }
+  ]
+}

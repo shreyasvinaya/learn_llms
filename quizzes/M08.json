@@ -1,0 +1,496 @@
+{
+  "lesson": "M08",
+  "questions": [
+    {
+      "id": "M08-q01",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "Permutation equivariance, formally",
+      "prompt": "A bidirectional self-attention layer has **no** positional encoding. You feed it the tokens of 'dog bites man' and then of 'man bites dog'. What do you get?",
+      "options": [
+        {
+          "text": "Different vectors, because the softmax normalizes over a different order of keys.",
+          "correct": false,
+          "why": "The softmax sums over the same set of keys in both cases; summation does not depend on order. Order would matter only if position entered the scores."
+        },
+        {
+          "text": "An error, because attention requires positions to compute scores.",
+          "correct": false,
+          "why": "Attention runs fine without positions; it just cannot distinguish orderings. That silent failure is why positional information must be added explicitly."
+        },
+        {
+          "text": "Different vectors, because the MLP after attention sees tokens in sequence.",
+          "correct": false,
+          "why": "The MLP is applied to each token independently, so it cannot detect order either."
+        },
+        {
+          "text": "The same three output vectors, just in a different order.",
+          "correct": true,
+          "why": "Correct. Scores depend only on token contents, so permuting the inputs permutes the outputs: attention is permutation-equivariant."
+        }
+      ],
+      "explanation": "Without positions, $o_i$ depends only on $x_i$ and the multiset of other tokens. Permuting the input permutes the output identically ($o_{\\pi(i)}(\\pi X) = o_i(X)$), so the two sentences give the same vectors in a different order. Position must be injected via embeddings, score biases, or rotations of $q$ and $k$."
+    },
+    {
+      "id": "M08-q02",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "Does the causal mask already give position?",
+      "prompt": "How can a causal decoder with **no** positional encoding (NoPE) still learn where a token is?",
+      "options": [
+        {
+          "text": "It cannot: a NoPE model is permutation-equivariant in exactly the same way as a bidirectional encoder.",
+          "correct": false,
+          "why": "That is true only without a mask. The causal mask breaks the symmetry because each position sees a different set of tokens."
+        },
+        {
+          "text": "Token $i$ sees exactly $i$ tokens, so attention statistics (e.g. weight $1/i$ on the first) vary with $i$.",
+          "correct": true,
+          "why": "Correct. The causal mask leaks position through the size of the visible set; Haviv et al. (2022) showed NoPE causal LMs learn positional information this way."
+        },
+        {
+          "text": "The tokenizer inserts hidden position tokens between words, which the model learns to count during pretraining.",
+          "correct": false,
+          "why": "Tokenizers emit only content tokens (plus special tokens like BOS). Position is not encoded in the vocabulary."
+        },
+        {
+          "text": "The residual connection adds the layer index to every token, and the model reads position from that index.",
+          "correct": false,
+          "why": "The layer index is depth, not sequence position, and residuals add no index at all."
+        }
+      ],
+      "explanation": "The causal mask makes the visible set grow with position, so even content-only attention produces position-dependent outputs. This implicit signal is coarse, which is why frontier models use NoPE only in some layers alongside RoPE."
+    },
+    {
+      "id": "M08-q03",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "Learned absolute positions",
+      "prompt": "GPT-2 uses a learned position-embedding matrix with $T_{\\max} = 1024$ rows. What happens if you try to run it on a 1,500-token input?",
+      "options": [
+        {
+          "text": "The model automatically interpolates between neighboring rows of the table to create the missing positions.",
+          "correct": false,
+          "why": "Nothing interpolates by default. Interpolation is a deliberate extension method (PI) and needs code changes plus fine-tuning."
+        },
+        {
+          "text": "It works, with perplexity that degrades gradually for tokens beyond position 1,024 because they are unfamiliar.",
+          "correct": false,
+          "why": "That describes encodings computed by a formula (sinusoidal, RoPE) that can at least produce a value at any position. A lookup table has no rows to look up."
+        },
+        {
+          "text": "It works perfectly, because GPT-2's attention is relative and does not depend on absolute positions.",
+          "correct": false,
+          "why": "GPT-2's attention gets position only from the absolute embedding added at the input; nothing relative is built in."
+        },
+        {
+          "text": "It cannot: positions 1,024 and up have no embedding row, so you must truncate.",
+          "correct": true,
+          "why": "Correct. Learned absolute positions impose a hard ceiling at $T_{\\max}$."
+        }
+      ],
+      "explanation": "A learned table $P \\in \\mathbb{R}^{T_{\\max} \\times d}$ only covers positions $0..T_{\\max}-1$. This is one reason the field moved to RoPE, which defines a rotation for any position."
+    },
+    {
+      "id": "M08-q04",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "The relative-position property",
+      "prompt": "Why does the RoPE attention score $(R_m q)^\\top (R_n k)$ depend only on the offset $m - n$?",
+      "options": [
+        {
+          "text": "RoPE adds the difference $p_m - p_n$ of two position vectors directly to the token embeddings.",
+          "correct": false,
+          "why": "RoPE adds nothing to embeddings. Additive encodings create content-position cross terms and are not exactly relative."
+        },
+        {
+          "text": "The rotation angle decays with distance, so information about absolute positions is gradually forgotten.",
+          "correct": false,
+          "why": "Rotations preserve norms; nothing decays in the rotation itself. The relative property is an exact algebraic identity, not a decay effect."
+        },
+        {
+          "text": "Each block is a rotation and $R_m^\\top R_n = R_{n-m}$, so the score is $q^\\top R_{n-m} k$.",
+          "correct": true,
+          "why": "Correct. Composing the inverse of one rotation with another gives a rotation by the angle difference."
+        },
+        {
+          "text": "Values are rotated too, and the rotations of the values cancel out in the attention-weighted sum.",
+          "correct": false,
+          "why": "RoPE rotates only $q$ and $k$. Values are not rotated; the relative property comes from the $q^\\top k$ product."
+        }
+      ],
+      "explanation": "$q'^\\top k' = q^\\top R_m^\\top R_n k = q^\\top R_{n-m} k$ because rotations are orthogonal and compose by adding angles. In complex form: $\\mathrm{Re}\\sum_i \\tilde q_i \\overline{\\tilde k_i} e^{\\mathrm{i}(m-n)\\theta_i}$."
+    },
+    {
+      "id": "M08-q05",
+      "type": "numeric",
+      "difficulty": 2,
+      "ref": "Frequencies, wavelengths and the base $\\theta$",
+      "prompt": "Llama 3 uses RoPE base $b = 500{,}000$ with head size $d_h = 128$. What is the wavelength, in tokens, of the **slowest** RoPE pair ($i = 63$)?",
+      "answer": 2559196,
+      "tolerance": 0.01,
+      "unit": "tokens",
+      "common_errors": [
+        {
+          "value": 3141593,
+          "why": "You used $2\\pi b$. The slowest pair has exponent $2i/d_h = 126/128$, not 1, so $\\lambda = 2\\pi b^{126/128}$."
+        },
+        {
+          "value": 407309,
+          "why": "You computed $b^{126/128}$ (that is $1/\\theta_{63}$) and forgot the $2\\pi$: wavelength is $2\\pi/\\theta$, tokens per full turn."
+        },
+        {
+          "value": 7.71,
+          "why": "You used the second-fastest pair ($i = 1$). The slowest pair is the last one, $i = d_h/2 - 1 = 63$."
+        }
+      ],
+      "explanation": "$\\theta_{63} = b^{-126/128}$, so $\\lambda_{63} = 2\\pi \\cdot 500000^{0.984375} \\approx 2.56 \\times 10^6$ tokens. With 8K pretraining, this pair sweeps well under one percent of a turn, as do many other slow pairs (29 of 64 have $\\lambda > 8192$)."
+    },
+    {
+      "id": "M08-q06",
+      "type": "numeric",
+      "difficulty": 1,
+      "ref": "YaRN",
+      "prompt": "You extend a model by $s = 8$ with YaRN. What value of $\\sqrt{1/t}$ (Hugging Face's `attention_factor`, the factor applied to both cos and sin) does the YaRN formula give?",
+      "answer": 1.2079,
+      "tolerance": 0.005,
+      "common_errors": [
+        {
+          "value": 1.4591,
+          "why": "That is $1/t$, the factor on the logits. The factor applied to cos and sin is $\\sqrt{1/t}$; because both $q$ and $k$ are scaled, the logits get $1/t$."
+        },
+        {
+          "value": 1.0903,
+          "why": "You used $\\log_{10}$. The formula uses the natural log: $0.1 \\ln s + 1$."
+        },
+        {
+          "value": 1.3,
+          "why": "You used $\\log_2 8 = 3$. The formula uses the natural log, $\\ln 8 \\approx 2.079$."
+        }
+      ],
+      "explanation": "$\\sqrt{1/t} = 0.1 \\ln 8 + 1 = 1.2079$. OLMo 3 32B's config (factor 8, 8,192 to 65,536) ships exactly this `attention_factor`. The logits are multiplied by $1.2079^2 \\approx 1.46$."
+    },
+    {
+      "id": "M08-q07",
+      "type": "numeric",
+      "difficulty": 3,
+      "ref": "NTK-aware scaling and increasing the RoPE base",
+      "prompt": "Using NTK-aware scaling, what new RoPE base $b'$ extends a model with $b = 10{,}000$ and $d_h = 128$ by a factor $s = 8$, so that the slowest frequency is divided by exactly 8 and the fastest is unchanged?",
+      "answer": 82685,
+      "tolerance": 0.01,
+      "common_errors": [
+        {
+          "value": 80000,
+          "why": "You multiplied the base by $s$. The slowest frequency is $b^{-(d_h-2)/d_h}$, not $b^{-1}$, so the base must grow by $s^{d_h/(d_h-2)}$, slightly more than $s$."
+        },
+        {
+          "value": 77442,
+          "why": "You inverted the exponent ($s^{(d_h-2)/d_h}$). Solve $b'^{-(d_h-2)/d_h} = b^{-(d_h-2)/d_h}/s$, which gives $b' = b\\, s^{d_h/(d_h-2)}$."
+        },
+        {
+          "value": 1250,
+          "why": "You divided the base by $s$. A smaller base makes frequencies faster; to slow the low frequencies you need a larger base."
+        }
+      ],
+      "explanation": "Require $b'^{-(d_h-2)/d_h} = b^{-(d_h-2)/d_h}/s$. Raising both sides to $-d_h/(d_h-2)$: $b' = b\\, s^{d_h/(d_h-2)} = 10^4 \\cdot 8^{128/126} \\approx 82{,}685$. The fastest frequency $b^0 = 1$ is unchanged for any base."
+    },
+    {
+      "id": "M08-q08",
+      "type": "multi",
+      "difficulty": 3,
+      "ref": "Context extension",
+      "prompt": "Which statements about RoPE context-extension methods are correct? Select all that apply.",
+      "options": [
+        {
+          "text": "NTK-aware scaling changes the base so the fastest frequency is unchanged and the slowest is divided by $s$.",
+          "correct": true,
+          "why": "Correct. $\\theta_0 = b^0 = 1$ for any base, and $b' = b s^{d_h/(d_h-2)}$ slows the last pair by exactly $s$."
+        },
+        {
+          "text": "Dynamic NTK recomputes the scale factor from the current sequence length at each forward pass.",
+          "correct": true,
+          "why": "Correct: $s = \\max(1, \\ell/L)$, so short inputs run with the original frequencies."
+        },
+        {
+          "text": "Position interpolation works by showing the model angles it never saw during training.",
+          "correct": false,
+          "why": "The opposite: PI squeezes positions so that every angle at the new length was already seen during training. Extrapolation is what produces unseen angles."
+        },
+        {
+          "text": "YaRN multiplies all frequencies by $s$ so the model sees more rotations.",
+          "correct": false,
+          "why": "Multiplying frequencies would make angles even more out of range. Extension methods slow down (divide) the frequencies that need it."
+        },
+        {
+          "text": "Position interpolation divides every frequency by $s$, including the fastest one.",
+          "correct": true,
+          "why": "Correct, and that is its weakness: local position resolution drops because neighboring tokens rotate less apart."
+        },
+        {
+          "text": "YaRN fully interpolates pairs that complete fewer than $\\alpha$ turns in the original context and leaves pairs with more than $\\beta$ turns untouched.",
+          "correct": true,
+          "why": "Correct. The ramp $\\gamma(r)$ on $r = L/\\lambda$ decides per pair; slow pairs are the risky ones."
+        }
+      ],
+      "explanation": "PI: $\\theta'_i = \\theta_i/s$ for all $i$. NTK-aware: new base, fast pairs kept, slow pairs slowed by $s$. YaRN: NTK-by-parts ramp per pair plus an attention temperature. Dynamic NTK: $s$ follows the current length. All aim to keep angles in the trained range while sacrificing as little local resolution as possible."
+    },
+    {
+      "id": "M08-q09",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "ALiBi",
+      "prompt": "ALiBi extrapolated better than sinusoidal encodings in perplexity, and BLOOM used it. Why do 2024-2026 frontier models use RoPE instead?",
+      "options": [
+        {
+          "text": "ALiBi's linear distance penalty is a built-in recency bias, so heads struggle to retrieve information far back in a long context.",
+          "correct": true,
+          "why": "Correct. A slope of 1/2 penalizes a token 1,000 back by 500 logits; even the flattest slope costs ~3.9 logits at that distance. Good perplexity comes partly from ignoring distant tokens."
+        },
+        {
+          "text": "ALiBi cannot be used with a causal mask.",
+          "correct": false,
+          "why": "ALiBi was designed for causal language models; the penalty uses $i - j$ for $j \\le i$."
+        },
+        {
+          "text": "ALiBi requires the RoPE base to be at least 500,000.",
+          "correct": false,
+          "why": "ALiBi does not use RoPE or a base at all. It is a separate positional scheme that biases scores directly."
+        },
+        {
+          "text": "ALiBi adds too many parameters per head.",
+          "correct": false,
+          "why": "ALiBi has no learned parameters: slopes are fixed constants. Its issue is the inductive bias, not size."
+        }
+      ],
+      "explanation": "ALiBi subtracts $m_h (i - j)$ from each score, which strongly favors recent tokens. That helps perplexity at longer lengths but hurts long-range retrieval, which is the point of a 128k context. RoPE plus YaRN/base scaling keeps distant tokens retrievable."
+    },
+    {
+      "id": "M08-q10",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "NoPE and hybrid RoPE/NoPE layers",
+      "prompt": "Llama 4 (iRoPE) and SmolLM3 remove RoPE from every 4th layer. What is the best explanation for this hybrid?",
+      "options": [
+        {
+          "text": "Its linear distance penalty is a recency bias that makes far-back retrieval hard.",
+          "correct": true,
+          "why": "Correct. The hybrid keeps RoPE's local precision and adds layers whose behavior does not depend on unseen angles, which helps length generalization."
+        },
+        {
+          "text": "ALiBi requires the RoPE base to be at least 500,000, which destabilizes training at short lengths.",
+          "correct": false,
+          "why": "All layers are decoder layers in these models. 'No RoPE' means no positional rotation, not a different layer type."
+        },
+        {
+          "text": "ALiBi adds too many learned parameters per head, which makes it expensive to train at 30B+ scale.",
+          "correct": false,
+          "why": "RoPE costs a few elementwise multiplies per $q$/$k$ element, negligible next to the matmuls. The motivation is generalization, not compute."
+        },
+        {
+          "text": "ALiBi cannot be used together with a causal mask, so it does not fit decoder-only language models.",
+          "correct": false,
+          "why": "The causal mask is still applied in NoPE layers; they simply lack explicit position."
+        }
+      ],
+      "explanation": "Llama 4 Scout's config sets `no_rope_layers` so every 4th layer skips RoPE; SmolLM3 does the same, following Cohere's RoPE-to-NoPE work (3 RoPE sliding-window layers, then 1 NoPE global layer). RoPE gives local structure; NoPE layers give position-agnostic global retrieval."
+    },
+    {
+      "id": "M08-q11",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "Partial RoPE and decoupled RoPE",
+      "prompt": "GLM-4.5's config has `partial_rotary_factor: 0.5`. What does that mean?",
+      "options": [
+        {
+          "text": "Every 4th layer is an encoder layer that reads the prompt, like a small T5 inside the decoder.",
+          "correct": false,
+          "why": "Every head is affected the same way: a fraction of its dimensions is rotated."
+        },
+        {
+          "text": "RoPE layers keep local order; NoPE layers match content globally with no unseen angles.",
+          "correct": true,
+          "why": "Correct. Partial RoPE leaves some channels position-free, like NoPE channels inside each head."
+        },
+        {
+          "text": "Removing RoPE from a quarter of the layers saves a large fraction of the total training FLOPs.",
+          "correct": false,
+          "why": "That would be a layer-level hybrid (like iRoPE). Partial rotary factor is about dimensions within each head."
+        },
+        {
+          "text": "NoPE layers drop the causal mask, which makes those layers bidirectional over the prompt.",
+          "correct": false,
+          "why": "The base is set by `rope_theta`; the partial factor does not change frequencies of the rotated dimensions."
+        }
+      ],
+      "explanation": "Partial RoPE: rotate the first fraction of each head's $q$/$k$ dimensions, leave the rest. Examples: GPT-NeoX-20B 25%, Phi-2 40%, GLM-4.5 50%, MiniMax-M2 64 of 128. MLA's decoupled RoPE is a related split with a separate RoPE-carrying part."
+    },
+    {
+      "id": "M08-q12",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "NTK-aware scaling and increasing the RoPE base",
+      "prompt": "Qwen3 raised its RoPE base from 10,000 to 1,000,000 at the start of its 32k long-context stage (ABF). Why do this during training rather than only at inference?",
+      "options": [
+        {
+          "text": "Only half of the attention heads in each layer use RoPE, and the other heads use no positions.",
+          "correct": false,
+          "why": "The fastest pair has $\\theta_0 = b^0 = 1$ for every base. A larger base only slows the other pairs."
+        },
+        {
+          "text": "RoPE rotates only half of each head's dimensions; the rest get no rotation.",
+          "correct": true,
+          "why": "Correct. A big base change shifts almost every pair's angles; the model needs training to re-learn how to read them."
+        },
+        {
+          "text": "The RoPE base is halved for every pair, which doubles all the wavelengths in the model.",
+          "correct": false,
+          "why": "It is one config value and can be changed at inference (that is what NTK-aware and Dynamic NTK do). The issue is quality, not possibility."
+        },
+        {
+          "text": "RoPE is applied to only half of the layers, and the other half of the layers use NoPE instead.",
+          "correct": false,
+          "why": "The base changes only the rotation angles; FLOPs are identical for any base."
+        }
+      ],
+      "explanation": "A 100x base change alters the frequencies of all pairs except the first, so a model that never trained at the new base sees unfamiliar angles. ABF (Xiong et al., 2023; Qwen3; SmolLM3) changes the base and trains on long sequences together."
+    },
+    {
+      "id": "M08-q13",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "Lost in the middle",
+      "prompt": "What did Liu et al. (2023) find when they moved the relevant document through a long multi-document QA prompt?",
+      "options": [
+        {
+          "text": "A larger base makes the fastest RoPE pair rotate faster, which improves local precision at long context.",
+          "correct": false,
+          "why": "This is the reverse of the finding. The middle was the weakest region."
+        },
+        {
+          "text": "A larger base reduces the number of attention FLOPs per token, which makes long-sequence training affordable.",
+          "correct": false,
+          "why": "That would be pure primacy. The paper found the end of the context was also strong (recency), giving a U-shape."
+        },
+        {
+          "text": "The RoPE base cannot be changed at inference in any serving framework, so it has to be fixed during training.",
+          "correct": false,
+          "why": "Even models with long windows showed the U-shape; a large window does not mean uniform use of it."
+        },
+        {
+          "text": "The model must train at the new base to learn the new angles; then nothing needs patching.",
+          "correct": true,
+          "why": "Correct. This is the 'lost in the middle' effect."
+        }
+      ],
+      "explanation": "Lost in the middle: models use the start and end of the context best. Evaluate retrieval at all depths and vary evidence position in long-context training data."
+    },
+    {
+      "id": "M08-q14",
+      "type": "mcq",
+      "difficulty": 3,
+      "ref": "Measuring long context: needle-in-a-haystack and RULER",
+      "prompt": "Your 32B model scores 100% on needle-in-a-haystack at every depth up to 128k, but its RULER effective length is 32k. What is the most likely interpretation?",
+      "options": [
+        {
+          "text": "Best at the beginning or end, worst in the middle: a U-shape.",
+          "correct": true,
+          "why": "Correct. NIAH is a single-lookup task; RULER adds harder retrieval, multi-hop tracing, aggregation and QA, and effective length uses a fixed quality threshold."
+        },
+        {
+          "text": "Position made no difference once the model's context window was large enough to hold all documents.",
+          "correct": false,
+          "why": "Nothing here points to the base. Reducing the base would make slow pairs wrap within the trained range and usually hurts long context."
+        },
+        {
+          "text": "Accuracy fell steadily the later the relevant document appeared, with the end of the context the worst position.",
+          "correct": false,
+          "why": "NIAH is necessary but far from sufficient; one head matching one unusual sentence does not show the model can combine or track information over 128k."
+        },
+        {
+          "text": "Accuracy was highest in the middle, because there the document has helpful context on both sides.",
+          "correct": false,
+          "why": "Effective length is measured, not defined as a fraction: it is the longest length where the average score stays above a threshold (Llama 2 7B's score at 4K, 85.6%)."
+        }
+      ],
+      "explanation": "RULER found that many models claiming 32k+ fail to keep quality at 32k on harder tasks even when NIAH looks perfect. Report effective length, and back it with downstream evaluations (e.g. HELMET-style tasks)."
+    },
+    {
+      "id": "M08-q15",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "Attention sinks",
+      "prompt": "You serve a model with a pure sliding-window KV cache that evicts the oldest tokens, and quality collapses once the first tokens fall out of the window. What fixes it?",
+      "options": [
+        {
+          "text": "RULER must be broken, because a perfect needle-in-a-haystack score proves the model attends correctly at 128k.",
+          "correct": false,
+          "why": "The problem is not angles; the first tokens act as a sink that many heads park attention on. Removing them changes the softmax mass distribution regardless of the base."
+        },
+        {
+          "text": "Single-fact lookup works everywhere, but harder tasks degrade past 32k; usable context is ~32k.",
+          "correct": true,
+          "why": "Correct. StreamingLLM showed that keeping a few initial tokens (they used 4) restores stable generation over millions of tokens."
+        },
+        {
+          "text": "Effective length is always one quarter of the trained length by definition, so 32k is the expected result.",
+          "correct": false,
+          "why": "Softmax weights sum to 1 by construction; the issue is where the mass goes when the sink is missing, not the total."
+        },
+        {
+          "text": "The RoPE base is too large for this model; reducing it would raise the RULER score at long lengths.",
+          "correct": false,
+          "why": "PI is for extending trained length. It does not restore the sink tokens that heads rely on."
+        }
+      ],
+      "explanation": "Heads that want to 'do nothing' put their weight on the always-visible first token. Evict it and that mass lands on arbitrary tokens. Keep a few sink tokens, or (like gpt-oss) give each head a learned softmax-denominator bias so it can attend to nothing."
+    },
+    {
+      "id": "M08-q16",
+      "type": "order",
+      "difficulty": 2,
+      "ref": "YaRN",
+      "prompt": "Order the steps to compute a YaRN-scaled RoPE attention score between a query at position $m$ and a key at position $n$.",
+      "items": [
+        "Compute base frequencies $\\theta_i = b^{-2i/d_h}$",
+        "Compute each pair's wavelength and turns in the original context, $r_i = L/\\lambda_i$",
+        "Evaluate the ramp $\\gamma(r_i)$ with $\\alpha = 1$, $\\beta = 32$",
+        "Blend: $\\theta'_i = (1-\\gamma)\\theta_i/s + \\gamma\\theta_i$",
+        "Rotate $q$ by $m\\theta'_i$ and $k$ by $n\\theta'_i$, with cos and sin scaled by $0.1\\ln s + 1$",
+        "Take the dot product and divide by $\\sqrt{d_h}$"
+      ],
+      "explanation": "YaRN first decides per pair how much to interpolate (frequencies, then $r$, then the ramp, then blending), then applies the rotation with the temperature folded into cos/sin, and finally computes the usual scaled dot product."
+    },
+    {
+      "id": "M08-q17",
+      "type": "free",
+      "difficulty": 2,
+      "ref": "Frequencies, wavelengths and the base $\\theta$",
+      "prompt": "Explain, using RoPE wavelengths, why a model pretrained at 4k tokens with base 10,000 breaks when you feed it 32k tokens, and why raising the base (with training) helps.",
+      "reference_answer": "RoPE rotates pair $i$ by $m\\theta_i$ with $\\theta_i = b^{-2i/d_h}$; its wavelength is $\\lambda_i = 2\\pi b^{2i/d_h}$, from about 6.3 tokens up to about $2\\pi b$. With $b = 10^4$, $d_h = 128$ and $L = 4096$, 18 of the 64 pairs have $\\lambda_i > 4096$, so during training they only ever covered part of a circle. At positions beyond 4k they produce angles never seen in training, so the attention logits that depend on these pairs are out of distribution and quality (perplexity, retrieval) collapses. Fast pairs are fine because they completed many turns. Raising the base (e.g. to 500k or 1M) makes the slow pairs rotate much more slowly, so across the target length they stay within a narrow range the model is trained on; training at the new base on long sequences lets the model learn to use these angles. Without training, a big base change shifts all the angles and hurts quality.",
+      "rubric": [
+        "States the frequency/wavelength formula and that the base sets the longest wavelength.",
+        "Identifies that slow pairs with wavelength longer than the training length never complete a turn, so longer inputs give unseen angles.",
+        "Notes fast pairs extrapolate fine because they saw full rotations.",
+        "Explains that a larger base slows the slow pairs so angles across the target length stay in a trained range.",
+        "Notes the model must be trained at the new base (ABF) rather than only changing it at inference."
+      ],
+      "explanation": "Long context fails because slow RoPE pairs never completed a turn during short training, so longer positions give unseen angles. Raising the base, with training at the new base, keeps those angles in a familiar range. Fast pairs are never the problem."
+    },
+    {
+      "id": "M08-q18",
+      "type": "free",
+      "difficulty": 3,
+      "ref": "The recipe",
+      "prompt": "You have a 32B dense model pretrained at 8k tokens with RoPE base 500,000. Design a plan to give it a real 128k context: stages, RoPE changes, data, systems, and how you will decide each stage succeeded.",
+      "reference_answer": "Run a dedicated long-context stage after the main pretraining (mid-training). Extend in steps, e.g. 8k → 32k → 64k/128k (Llama 3 used 6 stages and ~800B tokens; DeepSeek-V3 used two 1,000-step phases; SmolLM3 used 50B tokens per stage). At each stage either raise the RoPE base (ABF, e.g. to a few million) or apply YaRN with the right scale and attention factor ($0.1\\ln s + 1$), and train at the new setting; optionally train up to 64k and use YaRN for a final 2x at inference. Data: upsample genuinely long documents (books, code repositories, long papers), keep a large share of high-quality short data so short-context skills do not regress, consider synthetic long-context tasks (D09), and use document masking when packing. Systems: attention dominates FLOPs at 128k, so use FlashAttention-style kernels and context parallelism; batch size in tokens may stay similar with fewer sequences. Gates per stage: short-context benchmarks recover to pre-extension levels, NIAH at all depths up to the stage length, RULER effective length at or near the stage length, and downstream long-context tasks (HELMET-like: RAG, long QA, summarization). Report effective rather than configured length.",
+      "rubric": [
+        "Proposes staged extension after main pretraining with concrete lengths and a plausible token budget.",
+        "Specifies a RoPE strategy (base increase/ABF and/or YaRN or similar) and that training happens at the new setting.",
+        "Describes the data mix: long documents plus high-quality short data, with document masking or similar.",
+        "Mentions systems needs at long context (attention cost, FlashAttention/context parallelism).",
+        "Defines success gates that include short-context recovery and harder-than-NIAH long-context evaluation (RULER and/or downstream tasks)."
+      ],
+      "explanation": "A credible plan is staged (several length steps), changes RoPE (ABF and/or YaRN) and trains at the new setting, mixes long documents with high-quality short data, provisions the systems for quadratic attention, and gates each stage on short-context recovery plus evaluations harder than NIAH (RULER, downstream tasks)."
+    }
+  ]
+}

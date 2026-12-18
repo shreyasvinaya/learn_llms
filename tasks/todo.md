@@ -27,8 +27,8 @@ Claude Code CLI (no API key); reader knows Python + ML; small runnable labs.
 ## Publish (user asked 2026-12-18)
 - [x] .gitignore covers .env, keys, credentials, local progress
 - [x] LICENSE (MIT)
-- [ ] secret scan of every tracked file and of git history
-- [ ] gh repo create shreyasvinaya/learn_llms --public, push main
+- [ ] secret scan of every tracked file and of git history (scaffold: clean; repeat before final push)
+- [x] gh repo create shreyasvinaya/learn_llms --public, push main (scaffold pushed; push again when build is done)
 
 ## Review
 (fill in at end)

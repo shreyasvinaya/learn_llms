@@ -1,0 +1,408 @@
+# M10 · The Modern LLM Architecture Recipe
+
+> Every open 30-40B model of 2024-2026 is built from the same small set of parts; if you know which parts are settled, which are still debated, and why each stability trick exists, you can write a config for your own model in an afternoon and spend your compute on data and training instead of on avoidable divergences.
+
+## Learning goals
+
+- You can list the standard 2025 decoder block (pre-norm RMSNorm, SwiGLU, RoPE, GQA, no biases, QK-norm) and give the reason for each choice.
+- You can read the configs of Llama 3, Qwen3, DeepSeek-V3, Gemma 3, gpt-oss, Kimi K2 and OLMo 2/3 side by side and explain where and why they differ.
+- You can choose shape hyperparameters (depth, width, head dimension, MLP ratio, vocabulary size, RoPE base) for a 30-40B model and justify them with published evidence and hardware constraints.
+- You can write down a complete ~32B dense config, count its parameters to within 0.1%, and derive its FLOPs per token, weight memory and KV cache.
+- You can explain the two classic large-model instabilities (attention-logit growth, output-logit divergence) and how QK-norm, z-loss, logit soft-capping, sandwich/output norms and QK-Clip address them.
+- You can make and defend an architecture decision for your own 30-40B model.
+
+## Watch first
+
+- [Stanford CS336 Lang. Modeling from Scratch | Spring 2025 | Lec. 3: Architectures, Hyperparameters](https://www.youtube.com/watch?v=ptFiH_bHnJw) — Stanford Online (Tatsu Hashimoto), ~1 h 27 min. The best single lecture on this topic: a survey of what dozens of real models chose for norms, activations, positions, shapes and stability tricks. A Spring 2026 version ([Lecture 3: Architectures](https://www.youtube.com/watch?v=lVynu4bo1rY)) updates the survey.
+- [The Big LLM Architecture Comparison](https://www.youtube.com/watch?v=rNlULI-zGcw) — Sebastian Raschka, ~1 h 27 min. Walks through DeepSeek V3, OLMo 2, Gemma 3, Qwen3, SmolLM3, Kimi K2 and more, model by model. Watch for the diagrams of where each model puts its norms.
+- [LLaMA explained: KV-Cache, Rotary Positional Embedding, RMS Norm, Grouped Query Attention, SwiGLU](https://www.youtube.com/watch?v=Mn_9W1nCFLo) — Umar Jamil, ~1 h 11 min. If any of the standard parts is still fuzzy, this explains each one from first principles with the math.
+- [OLMo leads on the secrets of training language models (w Dirk Groeneveld, Kyle Lo, & Luca Soldaini)](https://www.youtube.com/watch?v=dS7QI99uJVc) — Interconnects AI, ~1 h 13 min. The OLMo 2 leads on the stability problems behind their architecture changes, after a failed 70B run in early 2024. Watch for why they changed norm placement and added QK-norm and z-loss.
+
+## The standard decoder block
+
+The decoder-only transformer from M07 has converged. Here is the block that Llama 3, Qwen3, OLMo 2, DeepSeek-V3 and others share, with the reason for each choice.
+
+```mermaid
+flowchart TB
+  X["residual stream x"] --> N1["RMSNorm"] --> ATT["GQA attention<br/>RoPE on q,k; QK-norm; no biases"] --> ADD1(("+"))
+  X --> ADD1
+  ADD1 --> N2["RMSNorm"] --> MLP["SwiGLU MLP<br/>gate, up, down; no biases"] --> ADD2(("+"))
+  ADD1 --> ADD2
+  ADD2 --> NEXT["next block ... final RMSNorm, untied LM head"]
+```
+
+### Pre-norm and RMSNorm
+
+**Pre-norm** places the normalization on the input of each sub-layer, $x' = x + F(\operatorname{Norm}(x))$, so the residual path is a clean sum. M07 explains why this trains stably without warmup tricks; the variants (sandwich, output norm) come back below under stability.
+
+**RMSNorm** (Zhang and Sennrich, 2019) replaces LayerNorm:
+
+$$
+\operatorname{RMSNorm}(x) = \frac{x}{\sqrt{\tfrac{1}{d}\sum_{i=1}^{d} x_i^2 + \epsilon}} \odot g,
+$$
+
+where $x \in \mathbb{R}^d$ is one token's vector, $\epsilon$ is a small constant (around $10^{-6}$ to $10^{-5}$) and $g \in \mathbb{R}^d$ a learned gain. Compared with LayerNorm it drops the mean subtraction and the bias. Intuition: what stabilizes training is controlling the *scale* of activations; re-centering adds little. RMSNorm is cheaper (one reduction instead of two) and has no bias parameter, which fits the "no biases" rule. Every model in this lesson uses it.
+
+### SwiGLU feed-forward
+
+The 2017 MLP was $W_2\,\mathrm{ReLU}(W_1 x)$. The gated linear unit family (Shazeer, 2020, "GLU Variants Improve Transformer") multiplies two projections, one passed through a nonlinearity:
+
+$$
+\operatorname{SwiGLU}(x) = W_{\text{down}}\big(\operatorname{SiLU}(W_{\text{gate}}\, x) \odot W_{\text{up}}\, x\big), \qquad \operatorname{SiLU}(z) = z\,\sigma(z),
+$$
+
+with $W_{\text{gate}}, W_{\text{up}} \in \mathbb{R}^{d_{ff} \times d}$ and $W_{\text{down}} \in \mathbb{R}^{d \times d_{ff}}$. Intuition: the gate lets each hidden unit decide, per token, how much of the "up" signal to pass, a multiplicative interaction a plain ReLU MLP lacks. Shazeer's experiments showed lower perplexity at equal compute, and it has been the default since PaLM and LLaMA. Gemma uses the same structure with a GELU gate (GeGLU).
+
+The cost is three matrices instead of two, $3 d\, d_{ff}$ parameters. To match a $4d$ two-matrix MLP ($8d^2$), set $d_{ff} = \tfrac{8}{3} d$. Real models usually go wider than that (see "MLP ratio" below).
+
+```python
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+class SwiGLU(nn.Module):
+    def __init__(self, d: int, d_ff: int):
+        super().__init__()
+        self.gate = nn.Linear(d, d_ff, bias=False)
+        self.up = nn.Linear(d, d_ff, bias=False)
+        self.down = nn.Linear(d_ff, d, bias=False)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.down(F.silu(self.gate(x)) * self.up(x))
+
+class RMSNorm(nn.Module):
+    def __init__(self, d: int, eps: float = 1e-6):
+        super().__init__()
+        self.eps, self.g = eps, nn.Parameter(torch.ones(d))
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        # Compute the statistic in fp32 even when x is bf16: this is a common stability detail.
+        rms = x.float().pow(2).mean(-1, keepdim=True).add(self.eps).rsqrt()
+        return (x.float() * rms).type_as(x) * self.g
+```
+
+### Attention: RoPE, GQA, no biases
+
+- **RoPE** (M08) rotates query/key pairs by position, so attention scores depend on relative position. All seven model families here use it, although some layers drop it (Kimi Linear's MLA layers and Llama 4's interleaved NoPE layers are exceptions discussed in M08/M09).
+- **GQA** (M09) with 8 KV heads is the dense default; DeepSeek-V3 and Kimi K2 use MLA instead.
+- **No biases.** PaLM (2022) removed biases from all dense layers and layer norms and reported that it increased training stability for large models. Llama, Qwen3, OLMo 2 and DeepSeek-V3 have no biases in their linear layers. Qwen2 kept a bias on the Q/K/V projections; the Qwen3 report says it removed this "QKV-bias used in Qwen2". The exception in this lesson is gpt-oss, whose config sets `attention_bias: true`. Biases are cheap, so this is about stability and simplicity, not parameters.
+
+### QK-norm
+
+**QK-norm** applies an RMSNorm (with a learned gain) to each head's query and key vectors *after* the projections and *before* RoPE and the dot product:
+
+$$
+\text{logit}_{ts} = \frac{\operatorname{RoPE}\big(\operatorname{RMSNorm}(q_t)\big)^\top \operatorname{RoPE}\big(\operatorname{RMSNorm}(k_s)\big)}{\sqrt{d_h}} .
+$$
+
+After normalization, $\lVert q \rVert$ and $\lVert k \rVert$ are about $\sqrt{d_h}$ times the gains, so the logit magnitude can only grow through the learned gains, slowly. This removes the main path to attention-logit blow-up (see "Attention-logit growth and QK-norm" below). It was used at scale by ViT-22B (2023) and is now in Qwen3, OLMo 2/3 and Gemma 3. Llama 3 does not use it.
+
+### Tied vs untied embeddings
+
+**Tied** embeddings reuse the input embedding matrix $E \in \mathbb{R}^{V \times d}$ as the output projection; **untied** models learn a separate LM head. M07 covers the mechanics. The rule in practice: tie in small models, where $Vd$ is a big fraction of parameters, and untie in larger ones, where it is a small fraction and the separate head gives the input and output roles more freedom. Qwen3 ties at 0.6B-4B and unties at 8B and above (configs: Qwen3-4B `tie_word_embeddings: true`, Qwen3-8B and 32B `false`); Llama 3.2 1B ties while Llama 3.1 8B/70B do not; DeepSeek-V3, Kimi K2, gpt-oss and OLMo 2 do not. Google is the notable exception: Gemma 2 ties at every size, and the 2026 Gemma 4 31B config still has `tie_word_embeddings: true`, with a 262k vocabulary.
+
+For a 32B model with $V = 151{,}936$ and $d = 5120$, untying costs $0.78$B extra parameters, 2.4% of the model.
+
+## Side-by-side: seven model families
+
+All numbers below are from the models' Hugging Face `config.json` files and technical reports.
+
+### Dense models: Llama 3, Qwen3, Gemma 3, OLMo 2/3
+
+| | Llama 3.1 70B | Qwen3-32B | Gemma 3 27B | OLMo 2 32B | OLMo 3 32B |
+|---|---|---|---|---|---|
+| Released | Jul 2024 | Apr-May 2025 | Mar 2025 | Mar 2025 | Nov 2025 |
+| Layers $L$ | 80 | 64 | 62 | 64 | 64 |
+| Width $d$ | 8192 | 5120 | 5376 | 5120 | 5120 |
+| Query / KV heads | 64 / 8 | 64 / 8 | 32 / 16 | 40 / 8 | 40 / 8 |
+| Head dim $d_h$ | 128 | 128 | 128 | 128 | 128 |
+| MLP $d_{ff}$ (ratio) | 28672 (3.5x) | 25600 (5.0x) | 21504 (4.0x) | 27648 (5.4x) | 27648 (5.4x) |
+| Activation | SwiGLU | SwiGLU | GeGLU | SwiGLU | SwiGLU |
+| Norm placement | pre | pre | pre + post (sandwich) | output norm | output norm |
+| QK-norm | no | yes | yes | yes | yes |
+| Attention | full | full | 5:1 local (1024) : global | full | 3:1 local (4096) : global |
+| Vocab | 128,256 | 151,936 | 262,208 | 100,352 | 100,278 |
+| Tied | no | no | yes | no | no |
+| RoPE base $\theta$ | 500,000 (+ Llama-3 scaling) | 1,000,000 | 10k local / 1M global | 500,000 | 500,000 (+ YaRN) |
+
+(Reported pretraining budgets: OLMo 2 32B about 6T tokens, Qwen3 36T tokens, Llama 3 405B 15.6T tokens.)
+
+### MoE models: DeepSeek-V3, Kimi K2, gpt-oss
+
+| | DeepSeek-V3 | Kimi K2 | gpt-oss-120b |
+|---|---|---|---|
+| Released | Dec 2024 | Jul 2025 | Aug 2025 |
+| Total / active params | 671B / 37B | 1.04T / 32B | 117B / 5.1B |
+| Layers / width | 61 / 7168 | 61 / 7168 | 36 / 2880 |
+| Attention | MLA, 128 heads | MLA, 64 heads | GQA 64 / 8, $d_h = 64$, alternating 128-token window : dense, sinks |
+| MLP | first 3 layers dense; then 256 routed + 1 shared expert, top-8, sigmoid routing | first 1 layer dense; then 384 routed + 1 shared, top-8 | 128 experts, top-4, clamped SwiGLU |
+| Biases | none | none | attention biases |
+| Vocab | 129,280 | 163,840 | 201,088 (o200k_harmony) |
+| RoPE | $\theta$ = 10k + YaRN (x40) | $\theta$ = 50k + YaRN (x32) | $\theta$ = 150k + YaRN (x32) |
+| Stability notes | RMSNorm on MLA latents; aux-loss-free balancing | MuonClip optimizer with QK-Clip | pre-norm RMSNorm, learned softmax sink per head |
+
+The MoE parts (routing, shared experts, balancing) are the subject of M11; here only the non-MoE choices matter.
+
+### What the table tells you
+
+**Settled** (everyone agrees): decoder-only, RMSNorm, gated MLP (SwiGLU or GeGLU), RoPE, no biases in MLPs, GQA or MLA instead of MHA, head dimension around 128, untied embeddings above ~8B (except Google).
+
+**Still varying**: norm placement (pre, sandwich, output), QK-norm (yes for Qwen3, Gemma 3, OLMo; no for Llama 3, DeepSeek-V3), local/global attention ratio, vocabulary size (100k to 262k), RoPE base, MLP ratio (3.5x to 5.4x), and dense vs MoE.
+
+**A useful reading habit**: when two good labs disagree on a choice, it usually means the choice matters little at their scale, or it interacts with something else (optimizer, data, kernel support). Spend ablation budget on the choices that actually differ in your setting.
+
+## Shape choices
+
+### Depth vs width
+
+Kaplan et al. (2020) found that "network width or depth have minimal effects within a wide range": at a fixed non-embedding parameter count, loss is nearly flat across a broad range of aspect ratios $d/L$. Real 30-70B models sit in a narrow band anyway:
+
+| Model | $d$ | $L$ | $d / L$ |
+|---|---|---|---|
+| Qwen3-32B / OLMo 2 32B | 5120 | 64 | 80 |
+| Gemma 3 27B | 5376 | 62 | 87 |
+| Llama 3.1 70B | 8192 | 80 | 102 |
+| Llama 3.1 405B | 16384 | 126 | 130 |
+
+So the choice is mostly decided by **systems** constraints, not loss:
+
+- **Depth** adds sequential work: each layer is one more step of latency per token in decode and one more set of kernel launches. In pipeline parallelism (M13) you want $L$ divisible by the number of stages ($64 = 8 \times 8$ is convenient).
+- **Width** makes each matmul bigger, which raises GPU utilization, and splits cleanly over tensor parallelism. Keep $d$, $d_{ff}$ and $n_h d_h$ multiples of 128 (tensor-core tiles) and divisible by your tensor-parallel degree.
+- **Too thin** (small $d$, very deep) is fine at sub-billion scale (MobileLLM, 2024, found deep-and-thin better for models under 1B) but slow to train at 30B. **Too wide and shallow** loses some quality and wastes memory on huge activations.
+
+Rule: at 30-40B, pick about 60-64 layers and $d \approx 5{,}000$-$6{,}000$.
+
+### Head dimension and number of heads
+
+$d_h = 128$ is the near-universal choice for dense 30-70B models. It is the sweet spot for FlashAttention kernels on current GPUs, and RoPE needs enough dimensions to cover both high- and low-frequency rotations (M08). Exceptions show the range: gpt-oss uses $d_h = 64$; Qwen3-Next and the 2026 Gemma 4 31B use 256 (Gemma 4's global layers use 512).
+
+Note that $n_h \cdot d_h$ need not equal $d$. Qwen3-32B has $n_h d_h = 64 \cdot 128 = 8192 > d = 5120$: its attention is wider than its residual stream. OLMo 2 32B has $40 \cdot 128 = 5120 = d$. Both have exactly the same parameters per layer (see the walkthrough): Qwen moved parameters from the MLP into attention.
+
+More query heads cost FLOPs, especially at long context, since attention FLOPs scale with $n_h d_h$. Kimi K2's report quantifies it: at 128k context, 128 heads instead of 64 means 83% more inference FLOPs, for only about 0.5-1.2% lower validation loss, so K2 used 64.
+
+The number of **KV heads** is set by the KV-cache budget (M09); 8 is standard because it also matches a tensor-parallel degree of 8, so each GPU holds exactly one KV head.
+
+### MLP ratio
+
+The MLP holds most parameters. Ratios $d_{ff}/d$ in practice:
+
+- Llama 3: 3.5 at 8B and 70B. It comes from $\tfrac{8}{3} d \times 1.3$, rounded up to a multiple of 1024 (8B) or 4096 (70B): $\tfrac{8}{3} \cdot 8192 \cdot 1.3 = 28{,}398 \to 28{,}672$.
+- Gemma 3 27B: 4.0 (GeGLU).
+- Qwen3-32B: 5.0. OLMo 2/3 32B: 5.4.
+
+The trend since 2023 is toward wider MLPs, because GQA made attention cheap in parameters (about 13% of a block in OLMo 2 32B) and MLP parameters are the cheapest to run per unit of capacity (big dense matmuls, no sequence-length dependence). In MoE models the "ratio" question becomes expert size and count (M11).
+
+### Vocabulary size
+
+Bigger vocabularies compress text into fewer tokens (cheaper training and inference per byte, longer effective context) and cover more languages, but cost $Vd$ parameters per embedding matrix and more softmax compute. Tao et al. (2024, "Scaling Laws with Vocabulary") found that the compute-optimal vocabulary grows with model size and predicted that Llama2-70B "should have been at least 216K", seven times its 32K. Practice has moved accordingly: Llama 2 used 32K; Llama 3 128K; Qwen3 about 152K; Kimi K2 164K; gpt-oss 201K; Gemma 3 262K.
+
+Two practical details:
+
+- **Pad the embedding matrix** to a multiple of 64 or 128 for efficient matmuls and sharding. Qwen3's tokenizer has 151,669 entries but its embedding has 151,936 rows ($= 128 \times 1187$); gpt-oss's 201,088 $= 128 \times 1571$.
+- **The tokenizer choice is semi-permanent.** Changing it after pretraining is expensive, so decide early (M05) and include code, math and your target languages in its training data.
+
+### RoPE theta
+
+The RoPE base $\theta$ sets the longest wavelength $2\pi\theta$ (in tokens) among the rotary frequencies (M08). A larger base means positions far apart still map to distinguishable rotations. Choices: Llama 3 and OLMo 2/3 use 500,000; Qwen3 uses 1,000,000 (raised from 10,000 during its long-context stage, using the ABF technique); DeepSeek-V3 keeps 10,000 and extends with YaRN; Gemma 3 uses 10,000 on local layers (they only see 1,024 tokens) and 1,000,000 on global layers. A safe default for a new model: train with $\theta = 500{,}000$ at 4k-8k context, then raise $\theta$ or apply YaRN during the long-context mid-training stage (M08, M14).
+
+## Walkthrough: a ~32B dense config
+
+### The config
+
+Here is a concrete config for "your" 32B dense model, built from the safest choices in the tables above. It follows OLMo 2 32B's shape (a fully documented open model) with a 128k vocabulary.
+
+| Field | Value | Why |
+|---|---|---|
+| layers $L$ | 64 | standard at this size; $64 = 8$ pipeline stages $\times\ 8$ |
+| width $d$ | 5120 | $d/L = 80$, multiple of 128 |
+| query heads $n_h$ | 40 | $n_h d_h = d$ |
+| KV heads $n_{kv}$ | 8 | GQA; one KV head per GPU at TP = 8 |
+| head dim $d_h$ | 128 | kernel sweet spot |
+| MLP | SwiGLU, $d_{ff} = 27648$ | 5.4x, multiple of 128 and of 8 |
+| vocab $V$ | 131,072 ($2^{17}$) | in the 128-152k range of Llama 3 / Qwen3 |
+| embeddings | untied | standard above 8B |
+| norm | pre-norm RMSNorm, $\epsilon = 10^{-6}$ | or OLMo 2's output norm |
+| QK-norm | yes | attention-logit stability |
+| biases | none | stability, simplicity |
+| RoPE $\theta$ | 500,000 | raise / YaRN for long context later |
+| z-loss | $10^{-4}$ or smaller | output-logit stability |
+| attention pattern | full; optional 3:1 SWA (4096) | M09 |
+
+### Counting parameters
+
+Use the general formula from M07, now adding QK-norm gains ($2 d_h$ per layer):
+
+$$
+N_{\text{block}} = \underbrace{d\, n_h d_h}_{W_Q} + \underbrace{2 d\, n_{kv} d_h}_{W_K, W_V} + \underbrace{n_h d_h\, d}_{W_O} + \underbrace{3 d\, d_{ff}}_{\text{SwiGLU}} + \underbrace{2d}_{\text{2 RMSNorms}} + \underbrace{2 d_h}_{\text{QK-norm}}
+$$
+
+- $W_Q$: $5120 \times 5120 = 26.21$M
+- $W_K, W_V$: $2 \times 5120 \times 1024 = 10.49$M
+- $W_O$: $5120 \times 5120 = 26.21$M; attention total $62.91$M
+- SwiGLU: $3 \times 5120 \times 27648 = 424.67$M
+- norms: $2 \times 5120 + 2 \times 128 = 10{,}496$ (negligible)
+- **per block: 487.60M**; $\times\, 64 = 31.206$B non-embedding (plus the final norm, 5,120)
+- embeddings: $131072 \times 5120 = 0.671$B, untied $\times 2$ = **1.342B**
+- **total: 32.55B**
+
+```python
+def count_params(L, d, n_h, n_kv, d_h, d_ff, V, tied, qk_norm=True):
+    attn = d * n_h * d_h + 2 * d * n_kv * d_h + n_h * d_h * d
+    block = attn + 3 * d * d_ff + 2 * d + (2 * d_h if qk_norm else 0)
+    return L * block + V * d * (1 if tied else 2) + d
+
+mine = count_params(64, 5120, 40, 8, 128, 27648, 131_072, tied=False)
+olmo2 = count_params(64, 5120, 40, 8, 128, 27648, 100_352, tied=False)
+qwen3 = count_params(64, 5120, 64, 8, 128, 25600, 151_936, tied=False)
+print(f"{mine/1e9:.2f}B  {olmo2/1e9:.2f}B  {qwen3/1e9:.2f}B")  # 32.55B  32.23B  32.76B
+```
+
+### Checking against real models
+
+- **OLMo 2 32B** has the same shape with $V = 100{,}352$: the formula gives 32.23B.
+- **Qwen3-32B** gives 32.76B, matching Qwen's published 32.8B total and 31.2B non-embedding.
+
+A neat fact falls out: OLMo 2 32B and Qwen3-32B have **identical** per-block parameter counts (487.60M). Qwen spends $94.4$M per block on attention (64 query heads) and $393.2$M on its MLP; OLMo spends $62.9$M and $424.7$M. Same budget, different split. Where the parameters go in our config:
+
+| Part | Params | Share |
+|---|---|---|
+| MLPs | 27.18B | 83.5% |
+| Attention | 4.03B | 12.4% |
+| Embedding + LM head | 1.34B | 4.1% |
+
+### FLOPs and memory for this config
+
+- **Training FLOPs per token**: $6N \approx 6 \times 32.55 \times 10^9 = 1.95 \times 10^{11}$ (M07). The attention-score term adds about $2 L s\, n_h d_h$ forward FLOPs per token for causal attention at sequence length $s$ (Kaplan's $2 n_{\text{layer}} n_{\text{ctx}} d_{\text{attn}}$); at $s = 8192$ that is $2 \cdot 64 \cdot 8192 \cdot 5120 = 5.4 \times 10^9$, about 8% of $2N$. At 32k context it is about 33%.
+- **Training budget example**: 15T tokens $\times\ 6N = 2.9 \times 10^{24}$ FLOPs. At an effective 400 TFLOP/s per H100 (about 40% MFU in BF16), that is about 2.0M GPU-hours. Token budgets and the Chinchilla trade-off are M12; parallelism is M13.
+- **Weights**: $32.55\text{B} \times 2$ bytes = 65.1 GB in BF16. Training with AdamW in mixed precision needs about 16 bytes per parameter (BF16 weights and gradients, FP32 master weights and two FP32 moments): 521 GB before activations, so sharding across GPUs is mandatory (M13).
+- **KV cache** (M09): $2 \cdot 64 \cdot 8 \cdot 128 \cdot 2 = 256$ KiB per token, 8 GiB at 32,768 tokens. With 3:1 sliding window (4096) it would be $16$ global layers $\to$ 2 GiB plus 0.75 GiB of local cache (48 layers × 4,096 tokens × 4 KiB).
+
+## Stability-motivated choices
+
+At 30B+ scale a loss spike can cost days of compute (rewind to a checkpoint, skip data, lower the learning rate, hope). Most of the 2023-2025 architecture changes exist to prevent two specific failure modes, both reproduced at small scale by Wortsman et al. (2023, "Small-scale proxies for large-scale Transformer training instabilities") by training small models at high learning rates.
+
+### Attention-logit growth and QK-norm
+
+**Failure.** The attention logit $q^\top k / \sqrt{d_h}$ grows during training because the norms of $W_Q$ and $W_K$ grow. When logits reach the hundreds, softmax becomes nearly one-hot, its gradient vanishes for all but one entry, and training diverges. Dehghani et al. (2023) hit this when scaling ViT-22B.
+
+**Fix: QK-norm.** Normalizing $q$ and $k$ bounds the logit by $\lVert g_q \rVert \lVert g_k \rVert$ (the learned gains) instead of by the unbounded weight norms. Wortsman et al. showed that with QK-norm the final loss becomes much less sensitive to the learning rate. Cost: two small RMSNorms per layer.
+
+**MLA complication and QK-Clip.** With MLA the per-head keys are never materialized at inference (they are absorbed into the query, M09), so standard QK-norm does not fit. Kimi K2 instead used **QK-Clip** inside its MuonClip optimizer: after each optimizer step, for any head whose maximum attention logit exceeded $\tau = 100$, rescale that head's $W_Q$ and $W_K$ so the logit comes back to $\tau$. The forward pass is unchanged. K2 reports the cap was active early, max logits then decayed below it after about 30% of training, and pretraining on 15.5T tokens had zero loss spikes.
+
+### Output-logit divergence and z-loss
+
+**Failure.** The output softmax $p_i = e^{z_i}/Z$ with $Z = \sum_j e^{z_j}$ is invariant to adding a constant to all logits $z$. Nothing pins the absolute level, so the logits can drift to large magnitudes, where bf16 rounding and softmax saturation cause instability.
+
+**Fix: z-loss.** PaLM (2022) added an auxiliary loss
+
+$$
+\mathcal{L}_z = \lambda_z \log^2 Z, \qquad \lambda_z = 10^{-4},
+$$
+
+which pushes $\log Z$ toward 0 (so the logits act like log-probabilities) without changing the predicted distribution. The gradient is $2\lambda_z \log Z \cdot \partial \log Z/\partial z_i = 2 \lambda_z \log Z \cdot p_i$: a gentle pull of all logits down when $\log Z > 0$.
+
+```python
+import torch
+import torch.nn.functional as F
+
+def lm_loss_with_z(logits: torch.Tensor, targets: torch.Tensor, z_coef: float = 1e-4):
+    """Cross-entropy plus PaLM-style z-loss. logits: (N, V), targets: (N,)."""
+    logits = logits.float()
+    log_z = torch.logsumexp(logits, dim=-1)                 # log Z per token
+    ce = (log_z - logits.gather(-1, targets[:, None]).squeeze(-1)).mean()
+    return ce + z_coef * (log_z ** 2).mean()
+
+logits = torch.randn(4, 10) + 30.0          # logits drifted up by 30
+t = torch.tensor([1, 2, 3, 4])
+print(F.cross_entropy(logits, t).item())    # same CE as without the +30 shift
+print(lm_loss_with_z(logits, t).item())     # z-loss adds roughly 1e-4 * 33^2 = 0.1
+```
+
+OLMo 2 uses z-loss (its paper gives $10^{-4}$ in the text and $10^{-5}$ in a table, so treat the exact value as a tunable), and Wortsman et al. found it fixed output-logit divergence at high learning rates.
+
+### Logit soft-capping
+
+Instead of penalizing large logits, **soft-capping** squashes them smoothly into $(-c, c)$:
+
+$$
+z \leftarrow c \tanh(z / c).
+$$
+
+For $|z| \ll c$ this is nearly the identity; for large $|z|$ it saturates at $\pm c$. Gemma 2 (2024) used $c = 50$ on attention logits and $c = 30$ on the final output logits. The drawback for attention is that the cap must be inside the fused attention kernel, so it needs a modified kernel. Gemma 3 (2025) replaced the attention soft-capping with QK-norm, which achieves the same bound with standard kernels. Final-logit soft-capping is cheap (one elementwise op before the loss) and persists: the 2026 Gemma 4 31B config sets `final_logit_softcapping: 30.0`.
+
+### Sandwich norm and OLMo 2's output norm
+
+Pre-norm leaves one weakness: the output of each sub-layer is added to the residual stream un-normalized, so a single block whose output grows can make the stream grow with depth. Two fixes:
+
+- **Sandwich norm** (pre + post): $x' = x + \operatorname{Norm}_{\text{post}}\big(F(\operatorname{Norm}_{\text{pre}}(x))\big)$. Introduced for stability in CogView (2021); used by Gemma 2 and Gemma 3.
+- **Output norm** (OLMo 2's "reordered norm"): drop the input norm and normalize only the output, $x' = x + \operatorname{Norm}(F(x))$. OLMo 2 reports that this, combined with QK-norm, reduced gradient-norm growth and spikes; OLMo 3 kept it.
+
+Both keep the residual path itself clean. The OLMo 2 paper lists the full set of its stability changes, a good checklist: output norm, QK-norm, z-loss, no weight decay on embeddings, and initialization of every parameter from $\mathcal{N}(0, 0.02^2)$ instead of depth-scaled init.
+
+## Picking an architecture for your 30-40B model
+
+**Start from a proven config, then change only what your goals require.** The architecture is the cheapest part of the project to get right, because it is published; the data and training recipe are where your effort should go.
+
+Decision steps:
+
+1. **Dense or MoE?** A dense 32B is simpler to train, fine-tune and serve on a single 8-GPU node; a ~30B-A3B MoE gives more knowledge per active FLOP but needs expert parallelism and load balancing. M11 covers this choice; the rest of this list assumes dense.
+2. **Block:** pre-norm (or output-norm) RMSNorm, SwiGLU, RoPE, GQA with 8 KV heads, no biases, QK-norm, z-loss. There is no evidence that deviating from this pays off at 32B.
+3. **Shape:** 64 layers, $d = 5120$, $d_h = 128$, $d_{ff} \approx 5d$: the Qwen3-32B / OLMo 2 32B shape. Pick $n_h = 40$ (OLMo) or 64 (Qwen) depending on whether you want more attention capacity or more MLP.
+4. **Vocabulary:** 128k-160k entries, trained on your actual data mix (code, math, target languages), padded to a multiple of 128. Untied.
+5. **Long context:** RoPE $\theta = 500{,}000$ for pretraining at 4k-8k, extended later (M08). If long-context serving cost matters, use 3:1 local:global with a 4,096 window (OLMo 3) from the start; it is hard to add later.
+6. **Efficient attention:** stay with GQA unless you have a specific long-context serving target; MLA, sparse attention and linear-attention hybrids are covered in M09 and M20 with their costs.
+7. **Validate before you commit.** Train the exact architecture at ~1B parameters on ~20-100B tokens, with your real data and optimizer, at a slightly too-high learning rate. If the loss is smooth there, QK-norm and z-loss are doing their job. Watch the max attention logit, output $\log Z$ and gradient norm from step 1 of the real run.
+
+What not to do: invent a new block, change three things at once, or pick a shape that does not divide evenly across your parallelism layout. Every hour saved here is an hour of debugging a divergence you could have avoided.
+
+## How frontier labs do it
+
+- **Meta Llama 3 (2024):** the conservative baseline. Pre-norm RMSNorm, SwiGLU (3.5x), RoPE $\theta = 500{,}000$, GQA-8, no biases, no QK-norm, 128K vocabulary, untied. Shapes from 8B (32 layers) to 405B (126 layers, $d = 16384$).
+- **Alibaba Qwen3 (2025):** Llama-like plus QK-norm and without Qwen2's QKV bias; 64 query heads at 32B (attention wider than $d$), MLP 5x, RoPE base raised to 1M during long-context training, 36T tokens. Qwen3.5 (Feb 2026) moved to 3:1 Gated DeltaNet hybrids, including a dense 27B (M09).
+- **DeepSeek-V3 (Dec 2024):** MLA, MoE with first 3 layers dense, multi-token prediction, sigmoid routing with auxiliary-loss-free balancing, FP8 training. No QK-norm; RMSNorm on the compressed latents.
+- **Google Gemma 3 (Mar 2025):** sandwich RMSNorm, QK-norm instead of soft-capping, 5:1 local/global with a 1,024 window, 262k vocabulary, tied embeddings. Gemma 4 31B (2026 config): 60 layers, 5:1 with a 1,024 window, global layers with 4 KV heads of dimension 512 and partial RoPE, final-logit soft-cap 30.
+- **OpenAI gpt-oss (Aug 2025):** MoE, pre-norm RMSNorm, GQA-8 with $d_h = 64$, alternating 128-token banded and dense layers, learned softmax sinks, attention biases, 201k vocabulary, MXFP4 MoE weights after training.
+- **Moonshot Kimi K2 (Jul 2025):** DeepSeek-V3-like MoE scaled to 384 experts, 64 heads instead of 128 to cut long-context inference cost, MuonClip optimizer with QK-Clip, zero loss spikes over 15.5T tokens.
+- **Ai2 OLMo 2 (2025) and OLMo 3 (Nov 2025):** the most transparent stability story: output norm + QK-norm + z-loss + no embedding weight decay; OLMo 3 adds 3:1 sliding-window attention and YaRN to 65K context.
+
+## Common mistakes and misconceptions
+
+- "Architecture is where the quality comes from" → At 30-40B, well-chosen standard architectures differ by small amounts; data, token count and training recipe dominate. Copy a proven block.
+- "SwiGLU with $d_{ff} = 4d$ has the same parameters as the classic MLP" → SwiGLU has three matrices, so $3 \cdot 4d^2 = 12d^2$ versus $8d^2$; the parameter-matched width is $\tfrac{8}{3}d$.
+- "QK-norm and z-loss change what the model can represent" → QK-norm bounds logit magnitudes through learned gains, and z-loss only fixes the free additive constant of the output logits; both target optimization stability, not capacity.
+- "$n_h \cdot d_h$ must equal $d$" → Attention width is a free hyperparameter: Qwen3-32B uses $64 \cdot 128 = 8192$ with $d = 5120$.
+- "Deeper is always better" → Within a wide range, loss barely depends on the depth/width ratio at fixed parameters; depth costs decode latency and must fit your pipeline stages.
+- "A bigger vocabulary is free" → It costs $Vd$ parameters per matrix (1.3B for $V = 131{,}072$, $d = 5120$, untied) and softmax compute, and it is semi-permanent; but too small a vocabulary wastes tokens. Pick 128-160k for a 32B multilingual/code model.
+- "Soft-capping and QK-norm are interchangeable everywhere" → Attention soft-capping needs a custom fused kernel and Gemma 3 replaced it with QK-norm; final-logit soft-capping is cheap and still used (Gemma 4).
+- "Parameter count $\approx 12Ld^2$" → That GPT-2 shortcut gives 20.1B for the 32B shapes here; use the full formula with GQA, SwiGLU and untied embeddings.
+
+## Read more
+
+- [The Llama 3 Herd of Models](https://arxiv.org/abs/2407.21783) — Table 3 and Section 3.2 are a clean reference for a conservative dense recipe at 8B-405B.
+- [Qwen3 Technical Report](https://arxiv.org/abs/2505.09388) — Section 2: QK-norm, removed QKV bias, the dense and MoE configuration tables.
+- [2 OLMo 2 Furious](https://arxiv.org/abs/2501.00656) — the most detailed public account of stability-motivated architecture changes (output norm, QK-norm, z-loss, init).
+- [Olmo 3](https://arxiv.org/abs/2512.13961) — fully open 7B and 32B recipe with sliding-window attention.
+- [Gemma 3 Technical Report](https://arxiv.org/abs/2503.19786) and [Gemma 2](https://arxiv.org/abs/2408.00118) — local/global attention, sandwich norms, soft-capping and its replacement by QK-norm.
+- [DeepSeek-V3 Technical Report](https://arxiv.org/abs/2412.19437) and [Kimi K2](https://arxiv.org/abs/2507.20534) — MLA + MoE at frontier scale; K2's QK-Clip and its head-count analysis.
+- [gpt-oss-120b & gpt-oss-20b Model Card](https://arxiv.org/abs/2508.10925) — short architecture section: banded attention, sinks, MXFP4.
+- [Small-scale proxies for large-scale Transformer training instabilities](https://arxiv.org/abs/2309.14322) — reproduce attention-logit growth and output-logit divergence on a laptop-scale budget; the best paper to read before your first big run.
+- [GLU Variants Improve Transformer](https://arxiv.org/abs/2002.05202) — the two-page paper behind SwiGLU.
+- [Scaling Laws with Vocabulary](https://arxiv.org/abs/2407.13623) — why larger models should use larger vocabularies.
+- [The Big LLM Architecture Comparison](https://magazine.sebastianraschka.com/p/the-big-llm-architecture-comparison) — Raschka's continuously updated article with diagrams of each model in this lesson.
+
+## Key terms
+
+- **RMSNorm** — normalization by root-mean-square with a learned gain; no mean subtraction, no bias.
+- **Pre-norm** — normalizing each sub-layer's input, $x + F(\operatorname{Norm}(x))$.
+- **Sandwich norm** — normalizing both the input and the output of each sub-layer (Gemma 2/3/4).
+- **Output norm (reordered norm)** — normalizing only the sub-layer output before adding it to the residual (OLMo 2/3).
+- **SwiGLU** — gated MLP $W_{\text{down}}(\operatorname{SiLU}(W_{\text{gate}}x) \odot W_{\text{up}}x)$; GeGLU uses GELU instead of SiLU.
+- **MLP ratio** — $d_{ff}/d$; 3.5-5.4 in current 30-70B dense models.
+- **QK-norm** — RMSNorm on per-head queries and keys before the dot product, bounding attention logits.
+- **QK-Clip** — Kimi K2's alternative for MLA: rescale $W_Q, W_K$ of heads whose max logit exceeds a threshold.
+- **z-loss** — auxiliary loss $\lambda_z \log^2 Z$ that keeps the output softmax normalizer near 1.
+- **Logit soft-capping** — $z \leftarrow c\tanh(z/c)$, smoothly bounding logits to $(-c, c)$.
+- **Tied embeddings** — using the input embedding matrix as the output projection.
+- **Aspect ratio** — $d/L$, width over depth; about 80-130 in current large models.
+- **RoPE base ($\theta$)** — sets the slowest rotary frequency; larger values support longer contexts.
+- **Attention width** — $n_h d_h$, which can differ from the residual width $d$.

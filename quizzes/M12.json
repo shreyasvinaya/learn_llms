@@ -1,0 +1,463 @@
+{
+  "lesson": "M12",
+  "questions": [
+    {
+      "id": "M12-q01",
+      "type": "numeric",
+      "difficulty": 1,
+      "prompt": "Using the Chinchilla rule of thumb of about 20 tokens per parameter, how many training tokens are compute-optimal for a 32B-parameter dense model? Give the answer in tokens.",
+      "answer": 6.4e11,
+      "tolerance": 0.02,
+      "unit": "tokens",
+      "common_errors": [
+        {
+          "value": 6.4e10,
+          "why": "You lost a factor of 10 in the arithmetic: $20 \\times 32 \\times 10^9 = 6.4 \\times 10^{11}$ (640B), not 64B."
+        },
+        {
+          "value": 1.2288e23,
+          "why": "That is the training compute $6ND$ for 32B on 640B tokens, in FLOPs. The question asks for tokens $D = 20N$."
+        },
+        {
+          "value": 1.6e9,
+          "why": "You divided by 20 instead of multiplying. Chinchilla-optimal data is about 20 tokens for every parameter."
+        }
+      ],
+      "explanation": "$D = 20 N = 20 \\times 32 \\times 10^{9} = 6.4 \\times 10^{11}$ tokens (640B). Real 32B models are trained on 5-36T tokens, far past this, because a smaller over-trained model is cheaper to serve.",
+      "ref": "Deriving the compute-optimal split"
+    },
+    {
+      "id": "M12-q02",
+      "type": "numeric",
+      "difficulty": 2,
+      "prompt": "You train a 32B dense model on 15T tokens on H100s (989 TFLOP/s dense BF16 peak) at 40% MFU. How many GPU-hours does the run need? Use $C \\approx 6ND$.",
+      "answer": 2.022e6,
+      "tolerance": 0.03,
+      "unit": "GPU-hours",
+      "common_errors": [
+        {
+          "value": 1.011e6,
+          "why": "You used 1,979 TFLOP/s. That spec-sheet number is BF16 with 2:4 sparsity (or dense FP8). Dense BF16 training runs against about 989 TFLOP/s."
+        },
+        {
+          "value": 8.09e5,
+          "why": "You forgot the MFU. Real runs reach about 40% of peak, so divide by $0.4 \\times$ peak, not by peak."
+        },
+        {
+          "value": 6.74e5,
+          "why": "You used $2ND$, the forward pass only. Training needs forward plus backward, about $6ND$."
+        },
+        {
+          "value": 7.28e9,
+          "why": "That is GPU-seconds. Divide by 3,600 to get GPU-hours."
+        }
+      ],
+      "explanation": "$C = 6 \\times 32\\times10^9 \\times 15\\times10^{12} = 2.88\\times10^{24}$ FLOPs. Effective rate per GPU $= 0.4 \\times 989\\times10^{12} = 3.96\\times10^{14}$ FLOP/s. GPU-seconds $= 7.28\\times10^{9}$; GPU-hours $= 2.02\\times10^{6}$. On 1,024 GPUs that is about 82 days; at \\$2/hour about \\$4M, before 20-30% real-world overhead.",
+      "ref": "Worked example: a 32B model on 15T tokens"
+    },
+    {
+      "id": "M12-q03",
+      "type": "numeric",
+      "difficulty": 3,
+      "prompt": "You have a compute budget of $2.88 \\times 10^{24}$ FLOPs and want the Chinchilla compute-optimal model (20 tokens per parameter, $C = 6ND$). What parameter count $N$ should you choose? Give the answer in billions of parameters.",
+      "answer": 154.9,
+      "tolerance": 0.03,
+      "unit": "billion parameters",
+      "common_errors": [
+        {
+          "value": 692.8,
+          "why": "You used $N = \\sqrt{C/6}$, which assumes $D = N$. With $D = 20N$, $C = 6N \\cdot 20N = 120N^2$, so $N = \\sqrt{C/120}$."
+        },
+        {
+          "value": 24000,
+          "why": "You computed $C/120$ and forgot the square root. $C = 120 N^2$, so $N = \\sqrt{C/120}$."
+        },
+        {
+          "value": 379.5,
+          "why": "You used $\\sqrt{C/20}$, dropping the factor 6 from $C = 6ND$."
+        }
+      ],
+      "explanation": "$C = 6ND$ with $D = 20N$ gives $C = 120N^2$, so $N = \\sqrt{2.88\\times10^{24}/120} = \\sqrt{2.4\\times10^{22}} \\approx 1.55\\times10^{11}$, about 155B parameters on $20N \\approx 3.1$T tokens. The same budget spent on a 32B model buys 15T tokens: lower training efficiency, but a model 5x cheaper to serve.",
+      "ref": "Deriving the compute-optimal split"
+    },
+    {
+      "id": "M12-q04",
+      "type": "mcq",
+      "difficulty": 1,
+      "prompt": "Llama 3 8B was trained on about 15T tokens, roughly 1,900 tokens per parameter, almost 100 times the Chinchilla-optimal amount. Why is this a sensible choice?",
+      "options": [
+        {
+          "text": "Chinchilla was shown to be wrong and the true optimum is about 2,000 tokens per parameter",
+          "correct": false,
+          "why": "Chinchilla's compute-optimal ratio has held up (Llama 3's own fit gave about 41 tokens per parameter at its budget). The misconception is that over-training means the training optimum moved; it is a different objective."
+        },
+        {
+          "text": "Chinchilla minimizes training compute for a target loss, but a deployed model also pays about $2N$ FLOPs per generated token; a smaller model trained longer gives better quality per unit of inference cost",
+          "correct": true,
+          "why": "Right. Extra tokens keep lowering the $B/D^\\beta$ term with diminishing returns, and the inference savings of a small model repay the extra training compute when the model is served heavily."
+        },
+        {
+          "text": "Small models cannot learn from fewer tokens because their loss does not decrease until about 10T tokens",
+          "correct": false,
+          "why": "Loss falls smoothly from the start for every size. There is no threshold of 10T tokens."
+        },
+        {
+          "text": "Training longer makes the model's parameter count grow",
+          "correct": false,
+          "why": "Parameter count is fixed by the architecture. More tokens fill the same parameters better; they do not add parameters."
+        }
+      ],
+      "explanation": "Over-training trades extra training compute for lower serving cost. Llama 3 states its smaller models outperform compute-optimal models at the same inference budget. Qwen3-32B (about 1,100 tokens/param) and SmolLM3 (about 3,700) follow the same logic.",
+      "ref": "Over-training for inference"
+    },
+    {
+      "id": "M12-q05",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "Kaplan et al. (2020) found $N_{\\text{opt}} \\propto C^{0.73}$; Chinchilla (2022) found $N_{\\text{opt}} \\propto C^{0.50}$. According to Pearce and Song (2024), what explains most of the difference?",
+      "options": [
+        {
+          "text": "Kaplan used a different tokenizer, so the exponents are not comparable",
+          "correct": false,
+          "why": "Tokenizers change the constants and the loss units, but they were not the main source of the different allocation exponent in this analysis."
+        },
+        {
+          "text": "Kaplan counted only non-embedding parameters and fitted at small scale, where embeddings are a large fraction of the model; redoing Chinchilla's analysis that way gives Kaplan-like exponents",
+          "correct": true,
+          "why": "Right. At small scale the embedding matrix is a big share of total parameters, and leaving it out biases the fitted exponent upward. Porian et al. add output-head compute, warmup and per-scale optimizer tuning as further factors."
+        },
+        {
+          "text": "Kaplan used much more compute than Chinchilla, so his law is more accurate at large scale",
+          "correct": false,
+          "why": "Chinchilla's experiments went to larger models and token counts, and the 70B-vs-280B Gopher result showed Kaplan's allocation was not optimal at that scale."
+        },
+        {
+          "text": "Chinchilla used mixture-of-experts models, which have different scaling",
+          "correct": false,
+          "why": "Both studies used dense transformers. MoE scaling is a separate question (M11)."
+        }
+      ],
+      "explanation": "The allocation exponent depends on how you count parameters and compute and how well each small run is tuned. The practical lesson: fit your own scaling law, count total parameters and total compute, and tune small runs properly.",
+      "ref": "Kaplan (2020) vs Chinchilla (2022)"
+    },
+    {
+      "id": "M12-q06",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "Llama 3 405B started with a 4M-token batch and doubled it to 8M and then 16M tokens during training; DeepSeek-V3 ramped from 3,072 to 15,360 sequences. What is the main reason to ramp the batch instead of using the final size from step 1?",
+      "options": [
+        {
+          "text": "The critical batch size grows as the loss falls, so early in training a huge batch wastes tokens without reducing the number of steps much",
+          "correct": true,
+          "why": "Right. Early on the true gradient is large relative to noise, so small batches already give good steps. As the loss falls the gradient noise scale grows, and larger batches become efficient."
+        },
+        {
+          "text": "Large batches use more GPU memory, so they only fit after the optimizer states shrink",
+          "correct": false,
+          "why": "Optimizer states do not shrink during training, and batch size per GPU is usually fixed while the number of data-parallel replicas or accumulation steps changes. This confuses memory with optimization efficiency."
+        },
+        {
+          "text": "The learning rate warmup only works with small batches",
+          "correct": false,
+          "why": "Warmup works at any batch size. Batch ramps and LR warmup address different problems (gradient noise vs early instability), though both happen early."
+        },
+        {
+          "text": "Data at the start of training is lower quality, so it is shown in smaller batches",
+          "correct": false,
+          "why": "Batch size does not control data quality. Data-mix changes (for example during the decay phase) are a separate tool."
+        }
+      ],
+      "explanation": "Kaplan fitted $B_{\\text{crit}}(L) = B_*/L^{1/\\alpha_B}$, so lower loss means a larger critical batch. Zhang et al. (2024) add that it scales with data size more than with model size. Ramping keeps you near the critical batch throughout.",
+      "ref": "Batch size and the critical batch size"
+    },
+    {
+      "id": "M12-q07",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "Why have many 2024-2026 runs moved from cosine decay to a warmup-stable-decay (WSD) schedule?",
+      "options": [
+        {
+          "text": "WSD reaches a much lower final loss than a well-tuned cosine schedule",
+          "correct": false,
+          "why": "Hägele et al. found constant LR plus a short cooldown matches cosine; it does not clearly beat it. The misconception is that WSD is chosen for a big loss gain."
+        },
+        {
+          "text": "WSD does not need a warmup",
+          "correct": false,
+          "why": "The W in WSD is warmup. Both schedules warm up."
+        },
+        {
+          "text": "The total training length need not be fixed in advance: you can branch a short cooldown from any stable checkpoint, extend the run, and get several finished models (or scaling-law points) from one run",
+          "correct": true,
+          "why": "Right. A cosine schedule is tied to one planned length; WSD's constant phase lets you decide later, and the decay phase is a natural place for mid-training on the best data."
+        },
+        {
+          "text": "WSD uses a higher peak learning rate, which trains faster",
+          "correct": false,
+          "why": "The peak LR is tuned separately for either schedule. The difference is the shape after warmup, not the peak."
+        }
+      ],
+      "explanation": "WSD = warmup, long constant LR, short fast decay. MiniCPM popularized it; DeepSeek-V3's schedule (constant to 10T tokens, then decay) is WSD-like. Its main value is flexibility: branchable cooldowns, extendable runs, cheaper scaling studies.",
+      "ref": "Schedules: cosine vs WSD"
+    },
+    {
+      "id": "M12-q08",
+      "type": "mcq",
+      "difficulty": 1,
+      "prompt": "Why does fp16 mixed-precision training need loss scaling, while bf16 training does not?",
+      "options": [
+        {
+          "text": "bf16 has more mantissa bits than fp16, so small gradients are represented exactly",
+          "correct": false,
+          "why": "It is the reverse: bf16 has 7 mantissa bits, fp16 has 10. bf16 is less precise. The difference that matters is the exponent range."
+        },
+        {
+          "text": "bf16 has the same 8-bit exponent as fp32, so tiny gradient values do not underflow to zero; fp16's 5-bit exponent cannot represent many small gradients without scaling them up first",
+          "correct": true,
+          "why": "Right. fp16's smallest normal value is about $6\\times10^{-5}$. Loss scaling multiplies the loss so gradients land in range, then divides before the update. bf16's range equals fp32's, so this is unnecessary."
+        },
+        {
+          "text": "bf16 training keeps everything in fp32 internally, so it is not really low precision",
+          "correct": false,
+          "why": "bf16 matmul inputs, activations and gradients really are 16-bit. Only master weights and some reductions stay in fp32, in both bf16 and fp16 recipes."
+        },
+        {
+          "text": "Loss scaling is needed to prevent overflow, and bf16 cannot overflow",
+          "correct": false,
+          "why": "Loss scaling addresses underflow (values too small). Dynamic scaling does lower the scale when it sees overflow, but that is a side effect. bf16 can also overflow, just at the same huge values as fp32."
+        }
+      ],
+      "explanation": "Range (exponent bits) decides underflow; precision (mantissa bits) decides rounding error. bf16 trades precision for range, which is why it removed the need for loss scaling and why fp32 master weights are still kept.",
+      "ref": "bf16 vs fp16 and loss scaling"
+    },
+    {
+      "id": "M12-q09",
+      "type": "mcq",
+      "difficulty": 3,
+      "prompt": "You tuned Adam on a 256-wide proxy and found the best learning rate $\\eta$. Under muP you now train a 4,096-wide model. What learning rate do the hidden weight matrices (attention and MLP) get?",
+      "options": [
+        {
+          "text": "$\\eta$, unchanged: muP makes all hyperparameters identical across widths",
+          "correct": false,
+          "why": "The *tuned* base value $\\eta$ transfers, but muP applies it through width-dependent per-layer scaling. For Adam, hidden weights get $\\eta/\\text{fan\\_in}$, i.e. $\\eta$ divided by the width multiplier relative to the base."
+        },
+        {
+          "text": "$\\eta \\times 16$, because a wider model needs bigger updates",
+          "correct": false,
+          "why": "Wider matrices sum more coordinates, so the same per-entry Adam update changes the output more. The LR must go down with width, not up."
+        },
+        {
+          "text": "$\\eta / 16$, because Adam's hidden-weight LR scales as $1/\\text{fan\\_in}$ and the width multiplier is $4096/256 = 16$",
+          "correct": true,
+          "why": "Right. Each layer's output change from an Adam step grows with fan_in, so muP divides the hidden LR by the width multiplier to keep updates $\\Theta(1)$. Embedding and bias LRs stay at $\\eta$."
+        },
+        {
+          "text": "$\\eta / 4$, the square root of the width multiplier, as in standard $1/\\sqrt{d}$ initialization",
+          "correct": false,
+          "why": "This mixes up the init rule (variance $1/\\text{fan\\_in}$, std $1/\\sqrt{\\text{fan\\_in}}$) with the Adam LR rule ($1/\\text{fan\\_in}$)."
+        }
+      ],
+      "explanation": "muP for Adam: input weights and biases LR $\\eta$; hidden weights LR $\\eta/\\text{fan\\_in}$; output weights init variance $1/\\text{fan\\_in}^2$ and LR $\\eta/\\text{fan\\_in}$; attention uses $1/d_{\\text{head}}$. Relative to a tuned base width, hidden LR $= \\eta / m$ with $m = 4096/256 = 16$.",
+      "ref": "muP and hyperparameter transfer"
+    },
+    {
+      "id": "M12-q10",
+      "type": "multi",
+      "difficulty": 3,
+      "prompt": "Which statements describe DeepSeek-V3's FP8 training recipe correctly? Select all that apply.",
+      "options": [
+        {
+          "text": "The forward, activation-gradient and weight-gradient GEMMs of linear layers run in FP8",
+          "correct": true,
+          "why": "Correct: Fprop, Dgrad and Wgrad all use FP8 inputs."
+        },
+        {
+          "text": "Activations are scaled per $1\\times128$ tile and weights per $128\\times128$ block, so one outlier only affects its own tile",
+          "correct": true,
+          "why": "Correct. Fine-grained scaling is the key idea: per-tensor scaling lets one outlier crush all other values to zero in E4M3."
+        },
+        {
+          "text": "Partial sums are promoted to fp32 every 128 elements because the Tensor Cores keep only about 14 bits during FP8 accumulation",
+          "correct": true,
+          "why": "Correct. Accumulating long dot products in about 14 bits loses accuracy; periodic fp32 promotion fixes it."
+        },
+        {
+          "text": "Everything, including embeddings, the output head, normalization and attention, runs in FP8 to save memory",
+          "correct": false,
+          "why": "These sensitive components stay in BF16/fp32, as do master weights and gradients. FP8 is used where it is safe: the big linear-layer GEMMs."
+        },
+        {
+          "text": "Loss scaling is used because FP8 has a smaller range than BF16",
+          "correct": false,
+          "why": "DeepSeek-V3 handles range with fine-grained per-tile scaling factors, not a global loss scale. Global loss scaling would not solve per-tensor outlier problems."
+        },
+        {
+          "text": "Validated against BF16, the FP8 loss stayed within about 0.25% relative error",
+          "correct": true,
+          "why": "Correct, measured on smaller models trained for about 1T tokens."
+        }
+      ],
+      "explanation": "FP8 doubles Tensor Core throughput but has tiny range and precision. DeepSeek-V3's answer: FP8 only for the big GEMMs, fine-grained scales, fp32 promotion during accumulation, high precision for sensitive parts. Its validation showed under 0.25% relative loss error vs BF16.",
+      "ref": "FP8 training (DeepSeek-V3)"
+    },
+    {
+      "id": "M12-q11",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "PaLM and OLMo 2 add a z-loss $10^{-4}(\\log Z)^2$, where $Z = \\sum_j e^{z_j}$ over the output logits. What does it do?",
+      "options": [
+        {
+          "text": "It sharpens predictions by making the model more confident",
+          "correct": false,
+          "why": "The z-loss does not target confidence. Because softmax is shift-invariant, it can push $\\log Z$ toward 0 by shifting all logits together, leaving the probabilities nearly unchanged."
+        },
+        {
+          "text": "It keeps the softmax normalizer $\\log Z$ near 0, stopping the logits from drifting to large values that hurt numerical precision and stability",
+          "correct": true,
+          "why": "Right. Nothing in cross-entropy fixes the overall logit offset; drift wastes bf16 precision and is linked to output-logit divergence. A tiny quadratic penalty pins it."
+        },
+        {
+          "text": "It is a regularizer that replaces weight decay",
+          "correct": false,
+          "why": "Weight decay acts on weights; z-loss acts on one scalar per token (the log-normalizer). Runs use both."
+        },
+        {
+          "text": "It balances the load across vocabulary tokens like an MoE balance loss",
+          "correct": false,
+          "why": "The router z-loss in MoE (M11) uses the same formula on router logits, but neither version balances load. This confuses the two MoE losses."
+        }
+      ],
+      "explanation": "Softmax is invariant to adding a constant to all logits, so $\\log Z$ is a free direction the optimizer can drift along. The z-loss penalizes that drift at almost no cost to the LM objective. QK-norm addresses the analogous problem inside attention.",
+      "ref": "Fixes: z-loss, QK-norm, initialization"
+    },
+    {
+      "id": "M12-q12",
+      "type": "numeric",
+      "difficulty": 1,
+      "prompt": "A 32.8B-parameter model is trained with bf16 weights, fp32 master weights and fp32 Adam moments $m$ and $v$. How big is one full checkpoint (weights plus optimizer state, no gradients)? Give the answer in GB (1 GB = $10^9$ bytes).",
+      "answer": 459.2,
+      "tolerance": 0.02,
+      "unit": "GB",
+      "common_errors": [
+        {
+          "value": 524.8,
+          "why": "You used 16 bytes per parameter, which includes the 2-byte bf16 gradients. Gradients are recomputed each step and are not saved in a checkpoint."
+        },
+        {
+          "value": 65.6,
+          "why": "That is only the bf16 weights (2 bytes per parameter). To resume training you also need fp32 master weights and both Adam moments."
+        },
+        {
+          "value": 393.6,
+          "why": "You counted 12 bytes (master weights + $m$ + $v$) and left out the bf16 weights. Some frameworks do derive them from the master copy, but this setup stores both."
+        }
+      ],
+      "explanation": "Bytes per parameter: bf16 weights 2 + fp32 master 4 + Adam $m$ 4 + Adam $v$ 4 = 14. $14 \\times 32.8\\times10^9 = 459$ GB. Add data-loader position and RNG states so a resumed run sees exactly the next batch.",
+      "ref": "Checkpointing and restarts"
+    },
+    {
+      "id": "M12-q13",
+      "type": "order",
+      "difficulty": 1,
+      "prompt": "Put the steps of a de-risked plan for a 32B pretraining run in order.",
+      "items": [
+        "Freeze the tokenizer and data pipeline",
+        "Run an IsoFLOP sweep of small models and fit a scaling law",
+        "Tune learning rate and other hyperparameters on small proxies (muP or fitted laws)",
+        "Ablate architecture and data choices at about 1B scale",
+        "Stress-test stability by raising the learning rate on small models",
+        "Dry-run the full cluster for MFU, checkpointing and restarts",
+        "Launch the big run with monitoring and alerts"
+      ],
+      "explanation": "Everything depends on the tokenizer and data, so they come first. The scaling law decides size and token count. Hyperparameters are tuned before comparing architectures, so ablations are not confounded by bad LRs. Stability fixes are tested cheaply at small scale. The full-scale dry run catches systems problems before the expensive clock starts.",
+      "ref": "Small-scale ablations before the big run"
+    },
+    {
+      "id": "M12-q14",
+      "type": "numeric",
+      "difficulty": 3,
+      "prompt": "AdamW applies $w \\leftarrow (1 - \\eta\\lambda)w - \\eta\\hat u$. With DeepSeek-V3's peak learning rate $\\eta = 2.2\\times10^{-4}$ and weight decay $\\lambda = 0.1$, what is the time constant (in optimizer steps) of the exponential moving average that the weights form over past updates?",
+      "answer": 45454.5,
+      "tolerance": 0.02,
+      "unit": "steps",
+      "common_errors": [
+        {
+          "value": 10,
+          "why": "You used $1/\\lambda$. In AdamW the decay per step is $\\eta\\lambda$, not $\\lambda$, so the time constant is $1/(\\eta\\lambda)$."
+        },
+        {
+          "value": 4545.5,
+          "why": "You used $1/\\eta$ and dropped $\\lambda$. The shrink factor per step is $(1-\\eta\\lambda)$."
+        },
+        {
+          "value": 2.2e-5,
+          "why": "That is the per-step decay $\\eta\\lambda$ itself. The time constant is its reciprocal."
+        }
+      ],
+      "explanation": "Each step multiplies the weights by $(1 - \\eta\\lambda)$, so an update made $n$ steps ago is weighted by about $e^{-n\\eta\\lambda}$. The time constant is $1/(\\eta\\lambda) = 1/(2.2\\times10^{-5}) \\approx 45{,}000$ steps. Changing the LR changes this memory too, which is why $\\eta\\lambda$ is the quantity to reason about.",
+      "ref": "Weight decay"
+    },
+    {
+      "id": "M12-q15",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "DeepSeek-V3 trains with one multi-token prediction (MTP) module ($D = 1$, weight $\\lambda = 0.3$ then $0.1$). What happens to that module at inference?",
+      "options": [
+        {
+          "text": "It must always run, because the main model was trained to depend on it",
+          "correct": false,
+          "why": "The main model's next-token head is complete on its own; the MTP module only adds a training loss on top of the main model's hidden states. It can be dropped."
+        },
+        {
+          "text": "It can be dropped at no cost, or kept as a speculative-decoding draft: DeepSeek reports the second token is accepted 85-90% of the time, giving about 1.8x tokens per second",
+          "correct": true,
+          "why": "Right. MTP's main purpose was a denser training signal; its reuse for speculative decoding is a bonus (M19)."
+        },
+        {
+          "text": "It replaces the main output head because it is more accurate",
+          "correct": false,
+          "why": "The MTP module predicts a token further ahead, which is harder; it shares the main model's output head and is less accurate than the next-token prediction."
+        },
+        {
+          "text": "It makes the model generate two tokens per step without verification",
+          "correct": false,
+          "why": "Emitting unverified extra tokens would change the output distribution. Speculative decoding verifies the drafted token with the main model."
+        }
+      ],
+      "explanation": "MTP adds $\\frac{\\lambda}{D}\\sum_k \\mathcal{L}^k_{\\text{MTP}}$ to the loss. DeepSeek-V3's ablations (15.7B and 228.7B-total MoEs) showed gains on most benchmarks with identical inference cost when the module is discarded.",
+      "ref": "Multi-token prediction"
+    },
+    {
+      "id": "M12-q16",
+      "type": "free",
+      "difficulty": 2,
+      "prompt": "Starting from $L(N, D) = E + A/N^{\\alpha} + B/D^{\\beta}$ and $C = 6ND$, sketch the derivation of the compute-optimal $N_{\\text{opt}}(C)$, say what its exponent means, and explain why you would still train a 32B model on 10-15T tokens instead of the compute-optimal amount.",
+      "reference_answer": "Substitute $D = C/(6N)$ into the loss: $L(N) = E + A N^{-\\alpha} + B (C/6)^{-\\beta} N^{\\beta}$. Set $dL/dN = 0$: $\\alpha A N^{-\\alpha-1} = \\beta B (C/6)^{-\\beta} N^{\\beta-1}$, so $N^{\\alpha+\\beta} = (\\alpha A/\\beta B)(C/6)^{\\beta}$ and $N_{\\text{opt}} = G (C/6)^{\\beta/(\\alpha+\\beta)}$, with $D_{\\text{opt}} \\propto C^{\\alpha/(\\alpha+\\beta)}$. The exponent $\\beta/(\\alpha+\\beta)$ says how to split extra compute: if data returns diminish faster ($\\beta < \\alpha$), more goes to the model. Chinchilla's IsoFLOP results give about 0.5 for both, i.e. scale $N$ and $D$ together, about 20 tokens per parameter, so a 32B is compute-optimal at about 640B tokens. That only minimizes training compute for a given loss. A deployed model pays about $2N$ FLOPs per generated token for its whole life, so a smaller model trained much longer (over-trained) is cheaper overall; extra tokens still lower the $B/D^{\\beta}$ term with diminishing returns. Llama 3, Qwen3 and OLMo all train 32B-class or smaller models on 5-36T tokens for this reason, and the binding limit becomes the supply of high-quality unique data.",
+      "rubric": [
+        "Substitutes the constraint and sets the derivative with respect to N to zero (or an equivalent Lagrange argument)",
+        "Arrives at N_opt proportional to C^(beta/(alpha+beta)) and D_opt proportional to C^(alpha/(alpha+beta))",
+        "Interprets the exponent as how extra compute should be split between model size and data, with Chinchilla's result near 0.5 / 20 tokens per parameter",
+        "Explains that compute-optimal minimizes training cost only, and that inference cost (about 2N FLOPs per token) favors smaller over-trained models",
+        "Mentions diminishing but positive returns from more tokens and/or data availability as the practical limit"
+      ],
+      "explanation": "The derivation is short calculus; the important judgment is that 'optimal' depends on what you minimize. For a model that will be served, total lifetime compute matters, not training compute alone.",
+      "ref": "Deriving the compute-optimal split"
+    },
+    {
+      "id": "M12-q17",
+      "type": "free",
+      "difficulty": 3,
+      "prompt": "Three weeks into your 32B run (bf16, AdamW, peak LR $3\\times10^{-4}$, no QK-norm, no z-loss), the gradient norm starts spiking every few thousand steps, and one spike sends the loss from 2.1 to 3.4 and it does not come back. Describe what you would do now, what you would check to find the cause, and what you would have done before the run to prevent it.",
+      "reference_answer": "Now: stop the run, restart from a checkpoint about 100 steps before the spike began, and skip the next few hundred batches (PaLM's restart-and-skip). If spikes keep returning, lower the LR modestly from that point (e.g. 10-30%) and consider resuming with QK-clip-style weight rescaling or by adding a z-loss, accepting a small recipe change mid-run. Diagnosis: look at per-layer gradient norms to find which layers blow up first; check max attention logits per layer (attention logit growth) and the output log-normalizer log Z (output logit divergence); check Adam state (epsilon too large, beta2 too high for sudden gradient changes); check whether the spiking batches contain degenerate data such as long repeated n-grams, but also replay those batches from an earlier checkpoint, because PaLM found spikes are usually not caused by the data alone. Prevention: use QK-norm (or QK-clip for MLA), a z-loss around 1e-4, normal init with std 0.02 and scaled residual projections, no weight decay on embeddings, Adam epsilon 1e-8, gradient clipping at 1.0, adequate warmup; filter repeated n-gram documents; stress-test at small scale by raising the LR 2-4x (Wortsman et al.) and keep only recipes that stay stable; and monitor gradient-norm spike score, max attention logits and log Z with automatic alerts, with frequent asynchronous checkpoints so a rollback costs little.",
+      "rubric": [
+        "Immediate action: roll back to a checkpoint before the spike and skip the surrounding batches (and/or reduce LR if spikes repeat)",
+        "Diagnosis covers model-state causes: attention logit growth, output logit / log Z drift, per-layer gradient norms",
+        "Diagnosis also considers optimizer settings (epsilon, beta2, LR) and data, noting that replaying batches tests whether data alone is to blame",
+        "Prevention names concrete recipe fixes: QK-norm or QK-clip, z-loss, initialization, gradient clipping, warmup, no embedding weight decay",
+        "Prevention includes small-scale stability stress tests and monitoring/alerts plus frequent checkpoints"
+      ],
+      "explanation": "Loss spikes are usually a property of model state plus optimizer dynamics. The response has three layers: recover (rollback and skip), diagnose (which layer, which logits, which data), prevent (stable recipe tested at small scale, monitored in production).",
+      "ref": "Loss spikes and their causes"
+    }
+  ]
+}

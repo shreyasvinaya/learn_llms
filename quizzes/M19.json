@@ -1,0 +1,489 @@
+{
+  "lesson": "M19",
+  "questions": [
+    {
+      "id": "M19-q01",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "Verifying k tokens costs about one forward pass",
+      "prompt": "Why does a 32B target model take about the same time to score 5 drafted tokens as to generate 1 token at batch size 1?",
+      "options": [
+        {
+          "text": "The 5 tokens are processed by 5 GPUs in parallel.",
+          "correct": false,
+          "why": "Speculation works on one GPU. The parallelism is inside one forward pass over 5 positions (like a tiny prefill), not across devices."
+        },
+        {
+          "text": "Both passes read all weights once; that read dominates, not the FLOPs.",
+          "correct": true,
+          "why": "Correct. At batch 1 decode has arithmetic intensity of about 1 FLOP/byte, far below the ~295 ridge of an H100. Going to 5 tokens raises it to ~5, still memory-bound, so time is unchanged."
+        },
+        {
+          "text": "The target only computes attention for the 5 new tokens and skips the MLP for them.",
+          "correct": false,
+          "why": "Every token goes through every layer, MLP included. The cost is hidden by the memory-bound regime, not skipped."
+        },
+        {
+          "text": "The drafted tokens are already cached, so the target does not need to process them.",
+          "correct": false,
+          "why": "The target has never seen the drafts; it must run them through the network to get its own distributions. Only the prefix is cached."
+        }
+      ],
+      "explanation": "Step time $\\approx \\max(\\text{bytes}/W,\\ 2Nk/F)$. For small $k$ the bytes term (weights + KV cache, independent of $k$) wins, so verifying $k = \\gamma + 1$ tokens costs about one decode step. Causal masking makes position $i$'s output the target's distribution given the prefix and the first $i-1$ drafts, so one pass gives all $\\gamma+1$ distributions."
+    },
+    {
+      "id": "M19-q02",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "Greedy verification",
+      "prompt": "Greedy decoding, $\\gamma = 4$. The drafter proposes A B C D. The target's argmax at the four positions is A B X Y, and after D it would be Z. What does this round emit?",
+      "options": [
+        {
+          "text": "A B X",
+          "correct": true,
+          "why": "Correct. A and B match and are accepted; C does not match the target's argmax X, so X is emitted instead and the round stops. Y and Z were computed under a wrong prefix and are discarded."
+        },
+        {
+          "text": "A B",
+          "correct": false,
+          "why": "This forgets the correction token. Every round emits at least one token from the target: at the first mismatch, the target's own choice."
+        },
+        {
+          "text": "A B X Y Z",
+          "correct": false,
+          "why": "Y and Z are the target's predictions given C and D in the prefix. Once C is rejected, those predictions are conditioned on the wrong text and must be thrown away."
+        },
+        {
+          "text": "A B C D Z",
+          "correct": false,
+          "why": "This accepts drafts that disagree with the target. Greedy verification only keeps drafts equal to the target's argmax, so the output is identical to the target's own greedy output."
+        }
+      ],
+      "explanation": "Accept drafts while they equal the target's argmax; at the first mismatch emit the target's argmax and stop; if all match, also emit the bonus argmax after the last draft. Here 3 tokens come from one target pass, and the output equals plain greedy decoding with the target."
+    },
+    {
+      "id": "M19-q03",
+      "type": "numeric",
+      "difficulty": 1,
+      "ref": "Acceptance rate and total variation distance",
+      "prompt": "At one position the target gives $p = (0.6, 0.3, 0.1)$ and the drafter $q = (0.3, 0.3, 0.4)$ over three tokens. What is the acceptance probability $\\alpha$ of a sampled draft?",
+      "answer": 0.7,
+      "tolerance": 0.01,
+      "common_errors": [
+        {
+          "value": 0.3,
+          "why": "That is the total variation distance $\\tfrac12 \\sum |p - q|$. The acceptance rate is $1 - \\mathrm{TV}$."
+        },
+        {
+          "value": 0.31,
+          "why": "That is $\\sum_x p(x) q(x)$, the chance two independent samples agree. Speculative sampling accepts with probability $\\min(1, p/q)$, which gives $\\sum \\min(p, q)$."
+        },
+        {
+          "value": 1.3,
+          "why": "You summed $\\max(p, q)$. Acceptance uses the overlap $\\min(p, q)$."
+        }
+      ],
+      "explanation": "$\\alpha = \\sum_x q(x)\\min(1, p(x)/q(x)) = \\sum_x \\min(p(x), q(x)) = 0.3 + 0.3 + 0.1 = 0.7$. Equivalently $\\mathrm{TV} = \\tfrac12(0.3 + 0 + 0.3) = 0.3$ and $\\alpha = 1 - 0.3$."
+    },
+    {
+      "id": "M19-q04",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "Speculative sampling",
+      "prompt": "With the same $p = (0.6, 0.3, 0.1)$ and $q = (0.3, 0.3, 0.4)$, the drafter proposes token 3 and the target **rejects** it. From which distribution must the replacement token be sampled?",
+      "options": [
+        {
+          "text": "The drafter distribution $q$, i.e. draft again.",
+          "correct": false,
+          "why": "Redrawing from q repeats the drafter's bias. The correction must come from where the target has more mass than the drafter."
+        },
+        {
+          "text": "The target's argmax, token 1, which is always the safe choice.",
+          "correct": false,
+          "why": "Here the residual happens to be one-hot, so the answer coincides, but the rule is to sample from the residual. In general it has several tokens, and taking the argmax would distort the distribution."
+        },
+        {
+          "text": "The residual $\\operatorname{norm}(\\max(0, p - q)) = (1, 0, 0)$.",
+          "correct": true,
+          "why": "Correct. Token 1 is the only one the drafter under-proposes ($q < p$), so all mass freed by rejections goes to it. This is what makes the total come out to exactly $p$."
+        },
+        {
+          "text": "The target distribution $p = (0.6, 0.3, 0.1)$, as in normal decoding.",
+          "correct": false,
+          "why": "Intuitive but biased. Tokens 2 and 3 already reach the output through accepted drafts; sampling them again from $p$ would over-produce them. Only the residual fills the gap between $\\min(p, q)$ and $p$."
+        }
+      ],
+      "explanation": "$\\max(0, p - q) = (0.3, 0, 0)$, normalized $(1, 0, 0)$. Check: $P(1) = \\min(0.6, 0.3) + (1-\\alpha) \\cdot 1 = 0.3 + 0.3 = 0.6$; $P(2) = 0.3$; $P(3) = 0.1$. Exactly $p$."
+    },
+    {
+      "id": "M19-q05",
+      "type": "numeric",
+      "difficulty": 2,
+      "ref": "Tokens per target call",
+      "prompt": "Assume independent acceptances with $\\alpha = 0.75$ and draft length $\\gamma = 3$. What is the expected number of tokens emitted per target forward pass?",
+      "answer": 2.734,
+      "tolerance": 0.01,
+      "unit": "tokens",
+      "common_errors": [
+        {
+          "value": 1.734,
+          "why": "You counted only the accepted drafts. Every round also emits one token from the target (a correction or the bonus token), so add 1."
+        },
+        {
+          "value": 4.0,
+          "why": "That is the limit $1/(1-\\alpha)$ as $\\gamma \\to \\infty$. With only 3 drafts you get $(1 - \\alpha^{4})/(1 - \\alpha)$."
+        },
+        {
+          "value": 3.25,
+          "why": "You used $1 + \\gamma\\alpha$, as if each draft were accepted independently of earlier ones. Draft $i$ only counts if drafts $1..i$ are all accepted: $P = \\alpha^i$."
+        },
+        {
+          "value": 2.25,
+          "why": "You used $\\gamma\\alpha$: this ignores both the chain of acceptances and the extra target token."
+        }
+      ],
+      "explanation": "$\\mathbb{E} = 1 + \\alpha + \\alpha^2 + \\alpha^3 = (1 - 0.75^4)/(1 - 0.75) = 0.6836/0.25 = 2.734$ tokens."
+    },
+    {
+      "id": "M19-q06",
+      "type": "numeric",
+      "difficulty": 2,
+      "ref": "Speedup with draft cost",
+      "prompt": "Same setup ($\\alpha = 0.75$, $\\gamma = 3$), and each drafter forward pass costs $c = 0.1$ of a target pass. What is the expected wall-clock speedup over plain decoding (ignore the extra cost of verifying 4 tokens instead of 1)?",
+      "answer": 2.103,
+      "tolerance": 0.01,
+      "unit": "x",
+      "common_errors": [
+        {
+          "value": 2.734,
+          "why": "That is tokens per target call. The drafter runs $\\gamma = 3$ times per round, adding $3 \\times 0.1 = 0.3$ target-passes of cost."
+        },
+        {
+          "value": 2.655,
+          "why": "You added $c$ once instead of $\\gamma c$. The drafter is autoregressive: one pass per drafted token."
+        },
+        {
+          "value": 1.334,
+          "why": "You forgot the +1 target token per round in the numerator."
+        }
+      ],
+      "explanation": "$S = \\dfrac{1 - \\alpha^{\\gamma+1}}{(1-\\alpha)(\\gamma c + 1)} = 2.734 / 1.3 = 2.10\\times$."
+    },
+    {
+      "id": "M19-q07",
+      "type": "numeric",
+      "difficulty": 3,
+      "ref": "Worked example: choosing gamma",
+      "prompt": "With $\\alpha = 0.7$ and $c = 0.1$, which integer draft length $\\gamma$ maximizes $S(\\alpha, \\gamma, c) = \\dfrac{1 - \\alpha^{\\gamma+1}}{(1-\\alpha)(\\gamma c + 1)}$?",
+      "answer": 4,
+      "tolerance": 0.0,
+      "common_errors": [
+        {
+          "value": 8,
+          "why": "Longer is not always better: expected tokens saturate at $1/(1-\\alpha) \\approx 3.33$ while the draft cost $\\gamma c$ keeps growing. $S(8) = 1.78$ vs $S(4) = 1.98$."
+        },
+        {
+          "value": 1,
+          "why": "At $\\gamma = 1$, $S = 1.7/1.1 = 1.55$; adding drafts still pays until about $\\gamma = 4$."
+        },
+        {
+          "value": 3,
+          "why": "Close: $S(3) = 1.949$ but $S(4) = 1.981$ is slightly higher; $S(5) = 1.961$ is lower again."
+        }
+      ],
+      "explanation": "$S(1..6) = 1.55, 1.83, 1.95, 1.98, 1.96, 1.91$. The optimum is $\\gamma = 4$, and the curve is flat around it, which is why engines pick small $\\gamma$ and also account for verification cost that this formula ignores."
+    },
+    {
+      "id": "M19-q08",
+      "type": "order",
+      "difficulty": 2,
+      "ref": "The loop step by step",
+      "prompt": "Put one round of speculative sampling with a separate draft model in order.",
+      "items": [
+        "The drafter autoregressively samples $\\gamma$ draft tokens and records its distributions $q_1..q_\\gamma$.",
+        "The target runs one forward pass on prefix + drafts and returns $p_1..p_{\\gamma+1}$.",
+        "Drafts are checked left to right, each accepted with probability $\\min(1, p_i/q_i)$.",
+        "At the first rejection a token is sampled from the residual; if none is rejected, a bonus token is sampled from $p_{\\gamma+1}$.",
+        "Both KV caches are rolled back past the rejected drafts and the next round starts from the new prefix."
+      ],
+      "explanation": "Draft first (cheap, sequential), then a single target pass gives all target distributions at once, then the left-to-right acceptance test, then exactly one target-sourced token (residual or bonus), then cache cleanup so rejected positions do not pollute the next round."
+    },
+    {
+      "id": "M19-q09",
+      "type": "multi",
+      "difficulty": 2,
+      "ref": "Proof that the output distribution is unchanged",
+      "prompt": "Which of these are **required** for speculative sampling to produce exactly the target's output distribution?",
+      "options": [
+        {
+          "text": "After a rejection, the replacement is sampled from the normalized residual max(0, p - q).",
+          "correct": true,
+          "why": "Required. This is the term that turns min(p, q) back into p in the proof."
+        },
+        {
+          "text": "p and q are the distributions actually used for sampling, after the same temperature and filtering.",
+          "correct": true,
+          "why": "Required. The proof uses the true sampling distributions; if q is computed at one temperature and the draft was sampled at another, the acceptance probabilities are wrong."
+        },
+        {
+          "text": "When all drafts are accepted, the bonus token is sampled from the target's distribution after the last draft.",
+          "correct": true,
+          "why": "Required. The bonus token is an ordinary target sample, so it has the right distribution by construction; sampling it from the drafter would break exactness."
+        },
+        {
+          "text": "The drafter has an acceptance rate above 0.5.",
+          "correct": false,
+          "why": "Acceptance rate only affects speed. Even a terrible drafter gives exact target samples; it just gets rejected almost every time."
+        },
+        {
+          "text": "Acceptance events at different positions are independent.",
+          "correct": false,
+          "why": "Independence is an assumption of the speedup formula, not of correctness. The exactness proof holds position by position for any drafter."
+        },
+        {
+          "text": "The drafter is a smaller version of the target trained on the same data.",
+          "correct": false,
+          "why": "Any drafter with the same vocabulary works, including n-gram lookup. Training similarity raises acceptance, not correctness."
+        }
+      ],
+      "explanation": "$P(X = x) = q(x)\\min(1, p(x)/q(x)) + (1 - \\alpha) r(x) = \\min(p, q) + (p - \\min(p, q)) = p(x)$. Correctness needs the right acceptance probability, the residual on rejection and a target-sampled bonus token; the drafter's quality only changes how many tokens each pass yields."
+    },
+    {
+      "id": "M19-q10",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "Medusa heads and tree attention",
+      "prompt": "Medusa verifies 6 candidate continuations (top-2 from head 1 times top-3 from head 2) in a single forward pass. What makes that possible without running 6 sequences?",
+      "options": [
+        {
+          "text": "One packed sequence with a tree attention mask: each token sees only its own branch.",
+          "correct": true,
+          "why": "Correct. Shared prefixes are stored once, each branch sees only its own path, and position ids follow tree depth. One pass scores every path."
+        },
+        {
+          "text": "Running a batch of 6 separate sequences that all share one copy of the prefix KV cache.",
+          "correct": false,
+          "why": "That would work but multiplies the tokens and duplicates the prefix rows; Medusa's paper stresses tree attention avoids expanding the batch."
+        },
+        {
+          "text": "Averaging the 6 candidates' embeddings into one token and scoring that token.",
+          "correct": false,
+          "why": "Averaging embeddings would not give a valid distribution for any real continuation. Each candidate must be scored as itself."
+        },
+        {
+          "text": "Verifying with the Medusa heads, so the backbone runs only once for all 6.",
+          "correct": false,
+          "why": "The heads propose; the backbone (with its LM head) verifies. Using the cheap heads to verify would make the output depend on the heads, losing exactness."
+        }
+      ],
+      "explanation": "Tree attention is the standard way to verify many drafts at once (Medusa, SpecInfer, EAGLE-2/3 draft trees). Its cost is extra tokens in one pass, cheap while decode is memory-bound, and it raises the expected accepted length because the best branch is chosen after verification."
+    },
+    {
+      "id": "M19-q11",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "EAGLE-1, EAGLE-2 and EAGLE-3",
+      "prompt": "What is the key change EAGLE-3 makes compared with EAGLE-1?",
+      "options": [
+        {
+          "text": "It replaces the single drafter layer with a full small language model of its own.",
+          "correct": false,
+          "why": "EAGLE-3 stays a lightweight drafter attached to the target's features. A full small LM is the classic separate-draft-model approach, which has higher cost c and sees no target features."
+        },
+        {
+          "text": "It introduces dynamic draft trees whose shape follows calibrated drafter confidence.",
+          "correct": false,
+          "why": "That was EAGLE-2's contribution. EAGLE-3 keeps dynamic trees and changes the drafter's inputs and training."
+        },
+        {
+          "text": "It accepts plausible tokens without rejection sampling to raise acceptance.",
+          "correct": false,
+          "why": "That describes Medusa's lossy typical acceptance. The EAGLE family keeps the lossless verification rule."
+        },
+        {
+          "text": "Token prediction from fused multi-layer features, trained on its own drafts.",
+          "correct": true,
+          "why": "Correct. These changes let EAGLE-3's speedup keep growing with more drafter training data, which the authors say EAGLE did not do."
+        }
+      ],
+      "explanation": "EAGLE-1: one-layer drafter that autoregresses on top-layer features, with the token sequence advanced by one step to remove sampling uncertainty. EAGLE-2: context-aware dynamic draft trees. EAGLE-3: direct token prediction, multi-layer feature fusion and training-time test; reported up to 6.5x and about 1.4x over EAGLE-2."
+    },
+    {
+      "id": "M19-q12",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "Multi-token prediction heads (DeepSeek-V3)",
+      "prompt": "DeepSeek-V3 uses one MTP module and reports 85-90% acceptance for the second token. A colleague expects about a 10x decode speedup from that acceptance rate. What is the realistic ceiling?",
+      "options": [
+        {
+          "text": "About 2.7x, in line with the reported EAGLE speedups on 70B models.",
+          "correct": false,
+          "why": "EAGLE uses multi-step drafts and trees. With a single drafted token the ceiling is 1 + alpha < 2."
+        },
+        {
+          "text": "No speedup at all, because the MTP modules are discarded at inference.",
+          "correct": false,
+          "why": "DeepSeek says they can be discarded, but also that they can be repurposed as drafters, which is where the 1.8x comes from."
+        },
+        {
+          "text": "About 1.9x: with $\\gamma = 1$, each pass yields at most $1 + \\alpha$ tokens.",
+          "correct": true,
+          "why": "Correct. One MTP depth drafts one token. Expected tokens per target pass are 1 + alpha, and overheads bring the measured gain to 1.8x."
+        },
+        {
+          "text": "About 10x, because the expected tokens per pass are $1/(1-\\alpha) = 10$ at $\\alpha = 0.9$.",
+          "correct": false,
+          "why": "$1/(1-\\alpha)$ is the limit for an infinitely long draft. DeepSeek-V3's MTP has depth 1, so $\\gamma = 1$."
+        }
+      ],
+      "explanation": "Expected tokens per round $= (1 - \\alpha^{\\gamma+1})/(1-\\alpha)$; for $\\gamma = 1$ this is $1 + \\alpha$. With $\\alpha = 0.85$-$0.9$, that is 1.85-1.9 tokens per pass, and the MTP module's small cost plus overheads give the reported 1.8x TPS."
+    },
+    {
+      "id": "M19-q13",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "Prompt lookup and n-gram drafting",
+      "prompt": "For which workload is prompt-lookup (n-gram) drafting most likely to give a large speedup?",
+      "options": [
+        {
+          "text": "Translating a paragraph into a language that uses a different script.",
+          "correct": false,
+          "why": "The output tokens differ from the input tokens, so copying the context finds no useful continuations."
+        },
+        {
+          "text": "Editing a long source file, where the output mostly repeats the input.",
+          "correct": true,
+          "why": "Correct. The output copies long spans of the context, so n-gram matches predict many tokens in a row at almost zero drafting cost."
+        },
+        {
+          "text": "Writing an original poem at temperature 1.0 with a creative system prompt.",
+          "correct": false,
+          "why": "Creative text rarely repeats earlier spans of the context, so lookups seldom match and acceptance at high temperature is low."
+        },
+        {
+          "text": "Answering 'yes' or 'no' to a classification prompt about a long document.",
+          "correct": false,
+          "why": "With one or two output tokens there is nothing to speed up; speculation helps long generations, not prefill-dominated requests."
+        }
+      ],
+      "explanation": "Prompt lookup proposes the tokens that followed the latest earlier occurrence of the current n-gram. It is free and model-agnostic, and shines on input-grounded tasks (code editing, summarization, RAG, agents re-emitting tool outputs); the author reports ~2.4x on summarization and context QA. SuffixDecoding extends the idea across requests for agentic workloads."
+    },
+    {
+      "id": "M19-q14",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "Self-speculation by layer skipping",
+      "prompt": "What does LayerSkip change at **training** time so that a model can draft for itself?",
+      "options": [
+        {
+          "text": "Layer dropout plus an early-exit loss through the shared LM head.",
+          "correct": true,
+          "why": "Correct. Then at inference the model drafts by exiting early and verifies with the remaining layers, reusing the early layers' computation."
+        },
+        {
+          "text": "It trains a separate small draft model by distillation from the target.",
+          "correct": false,
+          "why": "That is the classic two-model setup. LayerSkip's point is that no second model or second KV cache is needed."
+        },
+        {
+          "text": "It adds Medusa-style heads that predict several future tokens at once.",
+          "correct": false,
+          "why": "Medusa adds heads at the top of the model to predict further positions. LayerSkip uses the existing LM head on intermediate layers to predict the next token."
+        },
+        {
+          "text": "Nothing at training time: it skips layers chosen by a search at inference.",
+          "correct": false,
+          "why": "That describes Draft & Verify, which needs no training. LayerSkip trains the model so that early exits are accurate."
+        }
+      ],
+      "explanation": "Self-speculation methods use a cheaper version of the target as the drafter. Draft & Verify skips layers chosen by search with no training (up to 1.99x). LayerSkip trains for early exit (1.82-2.16x reported). Both save the memory of a separate drafter, usually at lower acceptance than EAGLE or MTP heads."
+    },
+    {
+      "id": "M19-q15",
+      "type": "mcq",
+      "difficulty": 3,
+      "ref": "When speculation does not help",
+      "prompt": "Your Qwen3-32B server handles 256 concurrent short-context chats per 2-GPU replica. Enabling EAGLE-3 with 4 drafted tokens makes total throughput **worse**. Most likely reason?",
+      "options": [
+        {
+          "text": "EAGLE-3 is lossy, so the server must regenerate every answer that contained rejected tokens.",
+          "correct": false,
+          "why": "EAGLE-3 uses the lossless verification rule; nothing is regenerated. The issue is compute, not correctness."
+        },
+        {
+          "text": "The KV caches of 256 sequences make each step memory-bound, which speculation cannot help with.",
+          "correct": false,
+          "why": "This reverses the logic: memory-bound steps are exactly where speculation helps. Here contexts are short, so the step is dominated by compute, not KV reads."
+        },
+        {
+          "text": "The drafter's acceptance rate drops at large batch sizes because users interfere.",
+          "correct": false,
+          "why": "Acceptance depends on the text and temperature, not on how many other users share the GPU. Batch size changes the cost of verification, not alpha."
+        },
+        {
+          "text": "Each step is already compute-bound; 5 tokens per sequence costs ~5x, and rejects waste it.",
+          "correct": true,
+          "why": "Correct. 256 x 5 = 1,280 tokens per step is far past the ridge point (about 295 tokens per step on H100s), so the 'free compute' that speculation relies on no longer exists."
+        }
+      ],
+      "explanation": "Speculation trades spare compute for fewer sequential steps. With $B\\cdot(\\gamma+1)$ tokens per step far above the ridge, step time scales with $\\gamma + 1$ while expected tokens per step only reach ~3.4 at $\\alpha = 0.8$. Engines reduce or disable speculation under high load. At long context the KV reads keep the step memory-bound longer (MagicDec), so the cut-off batch is higher there."
+    },
+    {
+      "id": "M19-q16",
+      "type": "numeric",
+      "difficulty": 3,
+      "ref": "When speculation does not help",
+      "prompt": "Qwen3-32B (32.8B parameters, BF16) on two H100s: 6.7 TB/s total bandwidth and 1,978 TFLOP/s total dense BF16. Model the step time as $\\max(65.6\\ \\text{GB}/W,\\ 2 N \\cdot \\text{tokens} / F)$, ignoring KV reads and draft cost. With $\\alpha = 0.8$ and $\\gamma = 4$ (3.36 expected tokens per round), what is the speedup of speculation over plain decoding at batch $B = 128$?",
+      "answer": 1.55,
+      "tolerance": 0.03,
+      "unit": "x",
+      "common_errors": [
+        {
+          "value": 3.36,
+          "why": "You assumed the verification step still costs the same as a plain step. At 128 x 5 = 640 tokens the step is compute-bound and takes about 21.2 ms instead of 9.8 ms."
+        },
+        {
+          "value": 0.672,
+          "why": "You assumed a 5-token verification costs 5 plain steps (49 ms). Below the ridge extra tokens are nearly free; here the step is 21.2 ms, about 2.2x a plain step."
+        },
+        {
+          "value": 0.78,
+          "why": "That is the B = 256 case (42.4 ms per verification step)."
+        }
+      ],
+      "explanation": "Plain step: $\\max(65.6\\text{e}9/6.7\\text{e}12,\\ 2 \\cdot 32.8\\text{e}9 \\cdot 128/1.978\\text{e}15) = \\max(9.79, 4.24) = 9.79$ ms. Speculative step with $128 \\times 5 = 640$ tokens: $\\max(9.79,\\ 2 \\cdot 32.8\\text{e}9 \\cdot 640 / 1.978\\text{e}15) = 21.2$ ms. Speedup $= 3.36 \\times 9.79 / 21.2 = 1.55\\times$, down from 3.36x at small batch."
+    },
+    {
+      "id": "M19-q17",
+      "type": "free",
+      "difficulty": 2,
+      "ref": "Proof that the output distribution is unchanged",
+      "prompt": "Prove that one step of speculative sampling (accept the draft with probability $\\min(1, p/q)$, otherwise sample from the normalized residual) emits token $x$ with probability exactly $p(x)$. Then explain in one or two sentences why the proof does not depend on how good the drafter is.",
+      "reference_answer": "The emitted token is either an accepted draft or a residual sample. P(draft is x and accepted) = q(x) min(1, p(x)/q(x)) = min(p(x), q(x)). The overall acceptance probability is alpha = sum_x min(p(x), q(x)), so a rejection happens with probability 1 - alpha. The residual is r(x) = max(0, p(x) - q(x)) / Z with Z = sum_y max(0, p(y) - q(y)). Since max(0, p - q) = p - min(p, q), Z = 1 - alpha. Then P(X = x) = min(p, q) + (1 - alpha) * (p - min(p, q)) / (1 - alpha) = p(x). (If alpha = 1, p = q and there are no rejections.) By induction over positions, using that each later position conditions on the tokens actually emitted and the bonus token is sampled from p directly, the whole sequence has the target's distribution. The drafter q appears only in how the probability is split between the 'accepted' and 'residual' paths; the sum is p for any q with the same support conventions, so a bad drafter only lowers alpha and therefore speed, never correctness.",
+      "rubric": [
+        "Computes P(draft x accepted) = q(x) min(1, p/q) = min(p(x), q(x)).",
+        "Shows the rejection probability is 1 - alpha with alpha = sum min(p, q), and that the residual's normalizer equals 1 - alpha.",
+        "Combines the terms to get p(x) (min + p - min).",
+        "Mentions extension to the sequence (induction over positions and/or the bonus token sampled from p).",
+        "States that drafter quality affects only alpha (speed), not the output distribution."
+      ],
+      "explanation": "The identity min(p, q) + max(0, p - q) = p is the whole proof: acceptance delivers the overlap, the residual delivers the rest. The normalizer of the residual equals the rejection probability, so the two cancel."
+    },
+    {
+      "id": "M19-q18",
+      "type": "free",
+      "difficulty": 3,
+      "ref": "Speculation in production",
+      "prompt": "You are designing your own 32B dense reasoning model and its serving stack. Load varies from a few users at night to hundreds per replica at peak. Describe how you would provide a drafter (both at training time and at serving time), how you would choose the speculation settings, and how you would handle peak load.",
+      "reference_answer": "At pretraining, add one or two DeepSeek-V3-style MTP modules (shared embedding and output head, one transformer block and projection each, loss weight around 0.1-0.3); they improve the training signal and give a well-matched drafter for free, as Qwen3-Next and GLM-4.5 do. Keep them through SFT and RL so they track the final model's distribution and chat/reasoning style; alternatively train an EAGLE-3 drafter on the final model's own outputs, re-training it after each post-training update. At serving time enable speculation in vLLM or SGLang (MTP method or EAGLE-3 with a draft tree); add n-gram or suffix drafting for agentic/code workloads with heavy copying. Choose gamma (or tree depth, top-k and number of verified tokens) by measuring mean acceptance length and end-to-end tokens/s on real traffic at the real temperature, using S = (1 - alpha^(gamma+1)) / ((1 - alpha)(gamma c + 1)) as a guide; expect the optimum to be small (1-4). At peak, the verification step becomes compute-bound when batch x (gamma + 1) exceeds the ridge point, so reduce gamma or disable speculation dynamically based on batch size, while keeping it for long-context requests where KV reads keep steps memory-bound. Monitor acceptance per task and budget the drafter's memory and extra KV slots against batch capacity.",
+      "rubric": [
+        "Proposes a drafter built into the model (MTP modules at pretraining) or a trained EAGLE-style drafter, and keeps it matched to the final post-trained model.",
+        "Mentions model-free n-gram/suffix drafting for repetitive (agentic/code) workloads or explains when it fits.",
+        "Chooses gamma/tree settings by measuring acceptance length and throughput on real traffic and real sampling settings, using the speedup formula as a guide.",
+        "Explains that at peak load the verification step becomes compute-bound and speculation must be reduced or disabled dynamically.",
+        "Notes a nuance: long contexts keep steps memory-bound, or drafter/extra KV memory reduces batch capacity."
+      ],
+      "explanation": "A good answer joins the three levers of the lesson: a cheap, well-matched drafter (MTP or EAGLE-3), tuning by measured acceptance with the speedup formula, and load-aware speculation because large batches remove the spare compute that speculation needs."
+    }
+  ]
+}

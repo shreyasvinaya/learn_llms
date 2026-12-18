@@ -1,0 +1,13 @@
+{
+  "title": "Fixture Guide",
+  "goal": "Test data for the app.",
+  "streams": [
+    {"id": "core", "title": "Start & Finish", "summary": "Fixture stream."}
+  ],
+  "lessons": [
+    {"id": "T01", "stream": "core", "order": 1, "title": "Attention Basics", "file": "content/core/T01-attention.md", "quiz": "quizzes/T01.json", "labs": ["L99"], "prereqs": [], "scope": ["Scaled dot-product attention"]}
+  ],
+  "labs": [
+    {"id": "L99", "title": "Demo Lab", "path": "labs/l99_demo", "lessons": ["T01"], "scope": "Demo."}
+  ]
+}

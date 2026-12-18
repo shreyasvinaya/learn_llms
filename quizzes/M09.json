@@ -1,0 +1,480 @@
+{
+  "lesson": "M09",
+  "questions": [
+    {
+      "id": "M09-q01",
+      "type": "mcq",
+      "difficulty": 1,
+      "prompt": "A model switches from multi-head attention with 64 query heads and 64 KV heads to GQA with 64 query heads and 8 KV heads (same $d_h$). What changes during **decode**?",
+      "options": [
+        {
+          "text": "KV-cache bytes per token drop 8x; attention FLOPs stay about the same.",
+          "correct": true,
+          "why": "Correct. Each query head still computes its own $qK^\\top$ and $PV$, so FLOPs are unchanged, but only 8 K/V heads are stored and read. Decode is memory-bandwidth-bound, so fewer bytes is what speeds it up."
+        },
+        {
+          "text": "Attention FLOPs per token drop 8x, because only 8 heads now compute attention scores and weighted sums.",
+          "correct": false,
+          "why": "This confuses KV heads with query heads. All 64 query heads still compute scores and weighted sums; GQA only shares the stored keys and values among groups of 8 query heads."
+        },
+        {
+          "text": "Nothing changes at decode; GQA only speeds up training by reducing projection parameters.",
+          "correct": false,
+          "why": "The parameter saving in $W_K, W_V$ is the smaller effect. The main point of GQA is the 8x smaller KV cache, which matters most in decode, where reading the cache dominates time per token."
+        },
+        {
+          "text": "The KV cache shrinks by 64x, the same as multi-query attention.",
+          "correct": false,
+          "why": "That would be MQA ($n_{kv} = 1$). With 8 KV heads the reduction is $64/8 = 8\\times$."
+        }
+      ],
+      "explanation": "KV bytes $= 2 L n_{kv} d_h b s$. Going from $n_{kv} = 64$ to 8 divides this by 8. Query heads, and therefore attention FLOPs, are unchanged. Because decode is bound by memory bandwidth (weights + KV cache read per token), the smaller cache directly raises tokens/s and the number of concurrent sequences that fit.",
+      "ref": "Multi-query and grouped-query attention"
+    },
+    {
+      "id": "M09-q02",
+      "type": "numeric",
+      "difficulty": 1,
+      "prompt": "Qwen3-32B has $L = 64$ layers, 8 KV heads and head dimension $d_h = 128$. What is the KV-cache size in **GiB** for a batch of 4 sequences, each 32,768 tokens long, stored in bf16?",
+      "answer": 32.0,
+      "tolerance": 0.02,
+      "unit": "GiB",
+      "common_errors": [
+        {
+          "value": 16.0,
+          "why": "You forgot the factor 2: every token stores both a key and a value vector per KV head."
+        },
+        {
+          "value": 34.36,
+          "why": "That is the same number of bytes in GB ($10^9$). The question asks for GiB ($2^{30}$ bytes): $34.36 \\times 10^9 / 2^{30} = 32$."
+        },
+        {
+          "value": 8.0,
+          "why": "That is one sequence. Multiply by the batch size of 4."
+        },
+        {
+          "value": 256.0,
+          "why": "You used 64 KV heads (the number of query heads). Qwen3-32B uses GQA with only 8 KV heads."
+        },
+        {
+          "value": 64.0,
+          "why": "You used 4 bytes per element (fp32). bf16 is 2 bytes."
+        }
+      ],
+      "explanation": "Per token: $2 \\cdot 64 \\cdot 8 \\cdot 128 \\cdot 2 = 262{,}144$ bytes $= 256$ KiB. Times $32{,}768$ tokens $= 8$ GiB per sequence; times 4 sequences $= 32$ GiB. This is half the bf16 weights of the model (about 65 GB), which is why the KV cache, not the weights, limits batch size at long context.",
+      "ref": "Worked example: KV cache for a 32B model at 32k context"
+    },
+    {
+      "id": "M09-q03",
+      "type": "numeric",
+      "difficulty": 2,
+      "prompt": "DeepSeek-V3 uses MLA with latent dimension $d_c = 512$ and decoupled RoPE key dimension $d_h^R = 64$, over $L = 61$ layers. How many **KiB** of cache does one token need in bf16?",
+      "answer": 68.625,
+      "tolerance": 0.02,
+      "unit": "KiB",
+      "common_errors": [
+        {
+          "value": 61.0,
+          "why": "You cached only the 512-dim latent. MLA also caches the shared RoPE key ($d_h^R = 64$), so it is $512 + 64 = 576$ elements per layer."
+        },
+        {
+          "value": 137.25,
+          "why": "You multiplied by 2 for K and V. MLA caches one latent from which both keys and values are reconstructed; there is no separate V cache."
+        },
+        {
+          "value": 8784.0,
+          "why": "You multiplied by the 128 heads. The latent and the RoPE key are shared by all heads; that sharing is the whole point of MLA."
+        },
+        {
+          "value": 34.31,
+          "why": "You used 1 byte per element (FP8). The question says bf16, 2 bytes."
+        }
+      ],
+      "explanation": "Per layer: $d_c + d_h^R = 576$ elements. Bytes per token: $576 \\cdot 61 \\cdot 2 = 70{,}272$ B $= 68.625$ KiB. Compare Qwen3-32B's GQA cache of 256 KiB per token: a 671B MLA model caches about 3.7x less per token than a 32B GQA model. At 32k tokens this is about 2.14 GiB.",
+      "ref": "Multi-head latent attention (MLA)"
+    },
+    {
+      "id": "M09-q04",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "Why does MLA use a separate, decoupled RoPE key $k_t^R$ instead of applying RoPE to the keys reconstructed from the latent $c_t$?",
+      "options": [
+        {
+          "text": "It is needed so that MLA can extrapolate to unlimited context without YaRN.",
+          "correct": false,
+          "why": "Decoupled RoPE does not give length extrapolation; DeepSeek-V3 still uses YaRN for 128k context. Its purpose is to keep the cached latent position-free so absorption works."
+        },
+        {
+          "text": "A position-dependent rotation on the reconstructed key would block absorbing $W^{UK}$ into the query.",
+          "correct": true,
+          "why": "Correct. Absorption relies on $q^\\top W^{UK} c_s = (W^{UK\\top} q)^\\top c_s$ with a fixed matrix. A rotation $R_s$ that depends on the key's position breaks this, so position is carried by a small separate part instead."
+        },
+        {
+          "text": "RoPE needs the rotated vector to have the same dimension as the head ($d_h = 128$), and the latent has 512 dimensions.",
+          "correct": false,
+          "why": "RoPE works on any even dimension by rotating pairs. The problem is not dimension but that a position-dependent matrix breaks weight absorption."
+        },
+        {
+          "text": "The latent $c_t$ is shared by all 61 layers, so a per-layer rotation applied to it would be inconsistent across layers.",
+          "correct": false,
+          "why": "The latent is computed and cached per layer, not shared across layers. The issue is the interaction of RoPE with the up-projection, not layer sharing."
+        }
+      ],
+      "explanation": "MLA's inference trick is to fold $W_i^{UK}$ into the query and $W_i^{UV}$ into the output projection, so attention runs directly on cached latents (the 'MQA mode'). RoPE multiplies keys by $R_s$, which differs per position; placing it on the reconstructed key gives $q^\\top R_t^\\top R_s W^{UK} c_s$, which cannot be precomputed. MLA therefore adds a 64-dim per-head RoPE query and one 64-dim shared RoPE key, concatenated to the content parts.",
+      "ref": "Multi-head latent attention (MLA)"
+    },
+    {
+      "id": "M09-q05",
+      "type": "numeric",
+      "difficulty": 3,
+      "prompt": "Gemma 3 27B has 62 layers in a 5:1 local:global pattern (10 global, 52 local), a local window of 1,024 tokens, 16 KV heads and $d_h = 128$. What is its KV cache in **GiB** for one sequence of 131,072 tokens in bf16?",
+      "answer": 10.40625,
+      "tolerance": 0.02,
+      "unit": "GiB",
+      "common_errors": [
+        {
+          "value": 62.0,
+          "why": "You treated all 62 layers as global. Local layers keep only the last 1,024 tokens (a rolling buffer)."
+        },
+        {
+          "value": 10.0,
+          "why": "You counted only the global layers. The 52 local layers still store 1,024 tokens each: $52 \\cdot 8192 \\cdot 1024$ bytes $\\approx 0.41$ GiB."
+        },
+        {
+          "value": 11.17,
+          "why": "That is the right number of bytes in GB ($10^9$). The question asks for GiB."
+        },
+        {
+          "value": 5.2,
+          "why": "You forgot the factor 2 for keys and values."
+        }
+      ],
+      "explanation": "Per token per layer: $2 \\cdot 16 \\cdot 128 \\cdot 2 = 8{,}192$ bytes. Global: $10 \\cdot 8192 \\cdot 131072 = 10$ GiB. Local: $52 \\cdot 8192 \\cdot 1024 \\approx 0.41$ GiB. Total $\\approx 10.41$ GiB versus 62 GiB if every layer were global, a 6x saving. The few global layers dominate, which is why the ratio of local to global layers is the main knob.",
+      "ref": "Worked example: Gemma 3 27B and gpt-oss KV cache"
+    },
+    {
+      "id": "M09-q06",
+      "type": "mcq",
+      "difficulty": 1,
+      "prompt": "A colleague says: \"We should not use FlashAttention for pretraining because it approximates softmax attention and might hurt quality.\" What is the best reply?",
+      "options": [
+        {
+          "text": "True, but the approximation error is below bf16 precision, so in practice it does not affect pretraining quality.",
+          "correct": false,
+          "why": "This accepts the false premise. There is no approximation to bound; the algorithm is exact in exact arithmetic. Small differences come only from summation order, as in any kernel."
+        },
+        {
+          "text": "It is exact in the forward pass only; the backward pass uses an approximate gradient to save memory.",
+          "correct": false,
+          "why": "The backward pass recomputes $S$ and $P$ exactly from $Q$, $K$ and the stored log-sum-exp; the gradient is exact too. Recomputation trades FLOPs for memory, not accuracy."
+        },
+        {
+          "text": "It is exact only for sequences that fit in on-chip SRAM; longer sequences use a low-rank approximation.",
+          "correct": false,
+          "why": "Tiling is exactly what lets FlashAttention handle any length exactly: it streams K/V blocks through SRAM and combines them with the online-softmax update. No low-rank step is involved."
+        },
+        {
+          "text": "It is exact: the online-softmax rescaling is an algebraic identity, so only rounding differs.",
+          "correct": true,
+          "why": "Correct. It changes how attention is computed (tiling, no $N \\times N$ matrix in HBM, recomputation in backward), not what is computed."
+        }
+      ],
+      "explanation": "The running max $m$, normalizer $\\ell$ and unnormalized output $\\tilde{o}$ are rescaled by $e^{m - m'}$ whenever the max changes. After the last block $\\tilde{o}/\\ell$ equals $\\sum_k \\operatorname{softmax}(s)_k v_k$ exactly. This is why FlashAttention replaced the 2020-2021 approximate 'efficient attention' methods without any quality debate.",
+      "ref": "Why FlashAttention is exact"
+    },
+    {
+      "id": "M09-q07",
+      "type": "numeric",
+      "difficulty": 2,
+      "prompt": "In an online-softmax pass for one query row, the running state after some blocks is $m = 2$ and $\\ell = 3$. The next block has scores $[4, 2]$. What is the updated normalizer $\\ell'$ (relative to the new max)? Give 3 decimals.",
+      "answer": 1.541,
+      "tolerance": 0.01,
+      "common_errors": [
+        {
+          "value": 4.135,
+          "why": "You did not rescale the old normalizer. When the max rises from 2 to 4, the old $\\ell$ must be multiplied by $e^{m - m'} = e^{-2}$."
+        },
+        {
+          "value": 64.99,
+          "why": "You summed raw exponentials ($3 + e^4 + e^2$) without subtracting the max. The running normalizer is defined relative to the running max."
+        },
+        {
+          "value": 11.39,
+          "why": "You kept the old max $m = 2$ as reference. The update must first set $m' = \\max(2, 4) = 4$ and express everything relative to it."
+        },
+        {
+          "value": 1.406,
+          "why": "You forgot the second score's term $e^{2 - 4} = e^{-2} \\approx 0.135$."
+        }
+      ],
+      "explanation": "$m' = \\max(2, \\max(4, 2)) = 4$. $\\ell' = e^{2 - 4} \\cdot 3 + e^{4-4} + e^{2-4} = 3e^{-2} + 1 + e^{-2} = 1 + 4e^{-2} \\approx 1.541$. The same factor $e^{-2}$ also rescales the running output $\\tilde{o}$.",
+      "ref": "Online softmax and tiling"
+    },
+    {
+      "id": "M09-q08",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "What does FlashAttention save from the forward pass so that the backward pass can be computed, and why?",
+      "options": [
+        {
+          "text": "A low-rank factorization of $P$ that is accurate enough to compute the gradients with respect to $Q$, $K$ and $V$.",
+          "correct": false,
+          "why": "No approximation is stored; FlashAttention gradients are exact."
+        },
+        {
+          "text": "$O$ and the per-row log-sum-exp; $S$ and $P$ are recomputed tile by tile.",
+          "correct": true,
+          "why": "Correct. Storing $N$ log-sum-exp values per head lets the backward pass rebuild $P = \\exp(S - \\text{LSE})$ exactly from $Q$ and $K$ tile by tile."
+        },
+        {
+          "text": "The full probability matrix $P$ in HBM, because recomputing it in the backward pass would make training slower.",
+          "correct": false,
+          "why": "Storing $P$ is exactly what FlashAttention avoids: it is $O(N^2)$ memory (2 GiB per head at 32k in bf16). Recomputation adds FLOPs but saves far more HBM traffic, so the backward pass is still faster."
+        },
+        {
+          "text": "Nothing at all: the backward pass reruns the whole layer's forward computation from the layer input.",
+          "correct": false,
+          "why": "That is generic activation checkpointing. FlashAttention keeps $O$ and LSE so it only recomputes the score tiles, not the whole layer."
+        }
+      ],
+      "explanation": "The log-sum-exp $m + \\log \\ell$ per query row is all that is needed to reconstruct the normalized probabilities. This keeps attention memory $O(N)$ in sequence length, which is what made long-context training practical.",
+      "ref": "Online softmax and tiling"
+    },
+    {
+      "id": "M09-q09",
+      "type": "order",
+      "difficulty": 2,
+      "prompt": "Put in order the steps a FlashAttention forward kernel performs for one query block, starting when it loads key/value block $j$ and ending after the last block.",
+      "items": [
+        "Load $K_j$ and $V_j$ from HBM into SRAM",
+        "Compute the score tile $S_j = Q_i K_j^\\top / \\sqrt{d_h}$",
+        "Compute the new running max $m' = \\max(m, \\operatorname{rowmax}(S_j))$",
+        "Rescale the old $\\ell$ and $\\tilde{o}$ by $e^{m - m'}$ and add $\\operatorname{rowsum}(e^{S_j - m'})$ and $e^{S_j - m'} V_j$",
+        "After the last block, divide $\\tilde{o}$ by $\\ell$ and write $O_i$ and the log-sum-exp to HBM"
+      ],
+      "explanation": "Tiles are loaded to SRAM first; scores need $Q_i$ and $K_j$; the new max must be known before exponentiating (so all exponents are $\\le 0$) and before rescaling the old statistics; the normalization by $\\ell$ is deferred to the very end (a FlashAttention-2 refinement that saves non-matmul FLOPs). Only $O$ and LSE ever reach HBM.",
+      "ref": "Online softmax and tiling"
+    },
+    {
+      "id": "M09-q10",
+      "type": "multi",
+      "difficulty": 2,
+      "prompt": "You must fit more concurrent 128k-token sequences on one GPU, i.e. reduce the **stored** KV cache per sequence. Which techniques help? Select all that apply.",
+      "options": [
+        {
+          "text": "DeepSeek Sparse Attention (top-2048 token selection)",
+          "correct": false,
+          "why": "No. DSA reduces compute and bytes read per query, but any past token can be selected later, so the full latent cache (plus indexer keys) must stay stored."
+        },
+        {
+          "text": "Native Sparse Attention",
+          "correct": false,
+          "why": "No, for the same reason as DSA: selection needs all blocks available. NSA cuts memory traffic per step, not capacity."
+        },
+        {
+          "text": "FlashAttention",
+          "correct": false,
+          "why": "No. FlashAttention avoids storing the $N \\times N$ score matrix, but the KV cache in decode is unchanged; it is an exact kernel for the same attention."
+        },
+        {
+          "text": "GQA with fewer KV heads",
+          "correct": true,
+          "why": "Yes. Fewer KV heads means fewer stored vectors per token, a direct cut in the stored cache."
+        },
+        {
+          "text": "MLA (cache a 512-dim latent plus a 64-dim RoPE key)",
+          "correct": true,
+          "why": "Yes. MLA stores 576 elements per token per layer instead of $2 n_{kv} d_h$."
+        },
+        {
+          "text": "Sliding-window attention in most layers, with a few global layers",
+          "correct": true,
+          "why": "Yes. Local layers keep only the last $W$ tokens, so only global layers grow with context."
+        }
+      ],
+      "explanation": "Capacity (stored bytes) is reduced by shrinking what each token stores (GQA, MLA) or how many tokens most layers store (SWA). Sparse attention and FlashAttention reduce work and memory traffic, not the stored cache. Mixing these up leads to wrong serving-capacity estimates.",
+      "ref": "DeepSeek Sparse Attention (DSA)"
+    },
+    {
+      "id": "M09-q11",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "In the delta-rule update $S_t = S_{t-1}(I - \\beta_t k_t k_t^\\top) + \\beta_t v_t k_t^\\top$ (with $\\lVert k_t \\rVert = 1$), what does the term $-\\beta_t S_{t-1} k_t k_t^\\top$ do?",
+      "options": [
+        {
+          "text": "It normalizes the output, like the denominator $z_t^\\top \\phi(q_t)$ in Katharopoulos-style linear attention.",
+          "correct": false,
+          "why": "Modern delta-rule layers drop that normalizer. The term edits the state, it does not rescale the output."
+        },
+        {
+          "text": "It implements the causal mask, so that the state at step $t$ cannot contain information from future tokens.",
+          "correct": false,
+          "why": "Causality comes from the recurrence itself: $S_t$ only contains tokens up to $t$. No mask is needed."
+        },
+        {
+          "text": "It erases a fraction $\\beta_t$ of the value currently stored at key $k_t$.",
+          "correct": true,
+          "why": "Correct. $S_{t-1} k_t$ is the current read-out for $k_t$; subtracting $\\beta_t$ times it along $k_t$ and adding $\\beta_t v_t$ is one SGD step on $\\tfrac12\\lVert S k_t - v_t \\rVert^2$."
+        },
+        {
+          "text": "It decays the whole state uniformly toward zero at every step, playing the same role as the forget gate $\\alpha_t$.",
+          "correct": false,
+          "why": "That is the role of $\\alpha_t$ in Gated DeltaNet. The delta term only acts along the direction $k_t$; other stored associations are untouched (if keys are orthogonal)."
+        }
+      ],
+      "explanation": "Plain linear attention only adds $v_t k_t^\\top$, so old associations at similar keys interfere forever. The delta rule reads $S_{t-1}k_t$, compares it with $v_t$, and corrects it with step size $\\beta_t$. Gated DeltaNet multiplies the state by $\\alpha_t$ as well, so it can both forget broadly and overwrite precisely.",
+      "ref": "DeltaNet and Gated DeltaNet"
+    },
+    {
+      "id": "M09-q12",
+      "type": "mcq",
+      "difficulty": 3,
+      "prompt": "Mamba-2 restricts the state transition to $A_t = a_t I$ (a scalar per head). Which statement describes what this buys?",
+      "options": [
+        {
+          "text": "It makes Mamba-2 exactly equivalent to softmax attention.",
+          "correct": false,
+          "why": "The equivalence is to linear attention with a decay mask, not to softmax attention. There is no softmax normalization over all past tokens."
+        },
+        {
+          "text": "It turns the layer into masked linear attention with a cumulative-decay mask, trainable with chunked matmuls.",
+          "correct": true,
+          "why": "Correct. This is state space duality: $C$ plays the query, $B$ the key, $x$ the value, and the cumulative decay forms the mask."
+        },
+        {
+          "text": "It makes the layer time-invariant, so the whole layer can be computed as one long convolution like S4.",
+          "correct": false,
+          "why": "The scalar $a_t$ still depends on the input (selectivity is kept). Time-invariance was S4's property, which Mamba deliberately gave up."
+        },
+        {
+          "text": "It removes the fixed-size state, so decode memory grows with sequence length the same way an attention KV cache does.",
+          "correct": false,
+          "why": "Mamba-2 still has a fixed-size state; decode memory is constant in sequence length. The restriction changes how training is computed, not that property."
+        }
+      ],
+      "explanation": "With a scalar decay per head, the recurrence $h_t = a_t h_{t-1} + B_t x_t$, $y_t = C_t^\\top h_t$ unrolls to $y_t = \\sum_{s\\le t} (\\prod_{r=s+1}^t a_r) (C_t^\\top B_s) x_s$, which is a masked matmul. That lets Mamba-2 use larger states and matmul hardware, and shows SSMs and gated linear attention are one family.",
+      "ref": "Mamba and Mamba-2"
+    },
+    {
+      "id": "M09-q13",
+      "type": "mcq",
+      "difficulty": 1,
+      "prompt": "Why do nearly all strong 2025-2026 linear-attention and SSM models keep some full-attention layers?",
+      "options": [
+        {
+          "text": "A fixed-size state cannot hold unboundedly many key-value pairs, so exact recall degrades.",
+          "correct": true,
+          "why": "Correct. Zoology and 'Repeat After Me' traced the quality gap mostly to associative recall and copying, which attention's growing cache handles exactly."
+        },
+        {
+          "text": "Linear attention cannot be trained in parallel over the sequence, so attention layers are needed to keep training fast.",
+          "correct": false,
+          "why": "Chunkwise algorithms train linear attention in parallel with matmuls. The motivation for keeping attention is quality (recall), not training speed."
+        },
+        {
+          "text": "Linear layers have no notion of token order, so attention layers with RoPE are required to supply position information.",
+          "correct": false,
+          "why": "Linear-attention recurrences are causal and order-aware by construction; Kimi Linear even uses NoPE in its attention layers and relies on the linear layers for position."
+        },
+        {
+          "text": "Attention layers are needed only to make the model compatible with existing inference engines.",
+          "correct": false,
+          "why": "Engines like vLLM and SGLang support hybrid caches. The reason is modeling capacity for retrieval."
+        }
+      ],
+      "explanation": "A head's state has $d_k \\times d_v$ numbers whatever the context length. Attention's cache grows with the context and loses nothing. Hybrids (typically 3:1 or 7:1 linear to full) get most of the memory savings while keeping retrieval.",
+      "ref": "The recall problem"
+    },
+    {
+      "id": "M09-q14",
+      "type": "mcq",
+      "difficulty": 3,
+      "prompt": "In NSA, all query heads in a GQA group share the same set of selected KV blocks. Why is that a deliberate design choice rather than a quality compromise to be removed later?",
+      "options": [
+        {
+          "text": "Sharing is required because the branch gates $g_t^c$ are computed once per GQA group rather than once per query head.",
+          "correct": false,
+          "why": "The gates are a separate mechanism (a per-query MLP with sigmoid). Shared selection is about memory access patterns, not gating."
+        },
+        {
+          "text": "It is needed so the compressed branch can be skipped during decoding, which is where most of the speedup comes from.",
+          "correct": false,
+          "why": "The compressed branch is used during decode too; its scores are what rank blocks for selection."
+        },
+        {
+          "text": "Selecting different tokens per head would turn NSA from an exact attention mechanism into an approximate one.",
+          "correct": false,
+          "why": "NSA is already a different (sparse) attention function regardless; this choice is about kernel efficiency, not exactness."
+        },
+        {
+          "text": "Each selected KV block is then loaded once, contiguously, for the whole group.",
+          "correct": true,
+          "why": "Correct. NSA's point is that sparsity must be hardware-aligned: blockwise and shared within a group, or the theoretical FLOP savings do not become real speedups."
+        }
+      ],
+      "explanation": "On GPUs, reading 64-token contiguous blocks once and reusing them across all heads of a group keeps tensor cores fed. NSA reports up to 11.6x decode speedup at 64k by memory access volume, which matches attending to about 5.6k instead of 65.5k tokens.",
+      "ref": "Native Sparse Attention (NSA)"
+    },
+    {
+      "id": "M09-q15",
+      "type": "mcq",
+      "difficulty": 1,
+      "prompt": "Mistral 7B uses sliding-window attention with $W = 4096$ in all 32 layers. Can information from a token 10,000 positions back affect the current prediction?",
+      "options": [
+        {
+          "text": "Yes, because the rolling buffer cache keeps every past token's keys and values available to every layer.",
+          "correct": false,
+          "why": "The rolling buffer stores only the last $W$ entries per layer (slot $s \\bmod W$); older ones are overwritten."
+        },
+        {
+          "text": "Only if the token is the first token of the sequence (an attention sink).",
+          "correct": false,
+          "why": "Attention sinks are about where attention mass goes, not about extending reach. In pure SWA the first token also scrolls out of the window."
+        },
+        {
+          "text": "Yes, indirectly: reach grows by $W$ per layer, up to about $L \\cdot W$, but lossily.",
+          "correct": true,
+          "why": "Correct. Stacking windows grows the receptive field layer by layer, like a CNN; but multi-hop propagation is lossy, which is why modern designs keep some global layers."
+        },
+        {
+          "text": "No: every layer is limited to the last 4,096 tokens, so nothing more than 4,096 tokens back can ever influence the output.",
+          "correct": false,
+          "why": "This ignores stacking. Token $t$ sees $t-4095$ in layer 1, whose representation already contains information from $t-8190$, and so on."
+        }
+      ],
+      "explanation": "Receptive field grows as $L \\cdot W$. This is the theoretical reach; in practice long-range retrieval through many hops is weak, so Gemma 3, gpt-oss and OLMo 3 interleave global layers.",
+      "ref": "Sliding-window attention"
+    },
+    {
+      "id": "M09-q16",
+      "type": "free",
+      "difficulty": 2,
+      "prompt": "Explain why plain linear attention ($S_t = S_{t-1} + v_t k_t^\\top$) degrades on long sequences, then derive the delta-rule update as one gradient step and explain what the extra gate $\\alpha_t$ in Gated DeltaNet adds.",
+      "reference_answer": "Plain linear attention treats the state $S \\in \\mathbb{R}^{d_v \\times d_k}$ as an associative memory and only ever adds outer products $v_t k_t^\\top$. Nothing is removed, so as more pairs are written, the read-out $S q$ for any query mixes many stored values (interference); with a fixed $d_k \\times d_v$ state the memory saturates and recall degrades with length. The delta rule instead minimizes the read-out error for the current pair, $\\mathcal{L} = \\tfrac12 \\lVert S k_t - v_t \\rVert^2$. Its gradient w.r.t. $S$ is $(S k_t - v_t) k_t^\\top$; one SGD step with learning rate $\\beta_t$ gives $S_t = S_{t-1} - \\beta_t (S_{t-1}k_t - v_t)k_t^\\top = S_{t-1}(I - \\beta_t k_t k_t^\\top) + \\beta_t v_t k_t^\\top$. So it first erases (a fraction $\\beta_t$ of) the old value stored at $k_t$ and then writes $v_t$: targeted overwrite. Gated DeltaNet multiplies the state by a data-dependent decay $\\alpha_t \\in (0,1)$: $S_t = S_{t-1}\\alpha_t(I - \\beta_t k_t k_t^\\top) + \\beta_t v_t k_t^\\top$. The gate allows fast, global forgetting (e.g. at a document or topic boundary), which the delta rule alone cannot do because it only edits along $k_t$. KDA (Kimi Linear) makes $\\alpha_t$ a per-channel diagonal so each key dimension forgets at its own rate.",
+      "rubric": [
+        "States that plain linear attention only adds to a fixed-size state, causing interference/saturation and no forgetting.",
+        "Writes the loss $\\tfrac12\\lVert S k_t - v_t\\rVert^2$ (or equivalent) and its gradient $(Sk_t - v_t)k_t^\\top$.",
+        "Arrives at $S_t = S_{t-1}(I - \\beta_t k_t k_t^\\top) + \\beta_t v_t k_t^\\top$ and interprets it as erase-then-write at key $k_t$.",
+        "Explains that $\\alpha_t$ adds data-dependent global decay (fast forgetting) that the delta rule alone lacks."
+      ],
+      "explanation": "Key steps: plain linear attention only adds outer products to a fixed $d_k \\times d_v$ state, so stored associations interfere and nothing is forgotten. The delta rule is one SGD step on $\\tfrac12\\lVert S k_t - v_t\\rVert^2$: gradient $(S k_t - v_t)k_t^\\top$, giving $S_t = S_{t-1}(I - \\beta_t k_t k_t^\\top) + \\beta_t v_t k_t^\\top$ (erase the old value at $k_t$, then write $v_t$). Gated DeltaNet multiplies by a data-dependent decay $\\alpha_t$ for fast global forgetting; KDA makes that gate per-channel.",
+      "ref": "DeltaNet and Gated DeltaNet"
+    },
+    {
+      "id": "M09-q17",
+      "type": "free",
+      "difficulty": 3,
+      "prompt": "You are designing a 32B dense model whose main use will be agentic coding with 128k-token contexts served to many concurrent users. Compare four attention options (GQA full attention, GQA with 3:1 sliding-window interleaving, MLA, and a 3:1 Gated DeltaNet hybrid) and recommend one. Cover KV cache, quality risk and engineering risk.",
+      "reference_answer": "Baseline: GQA-8 full attention at 64 layers, $d_h=128$ costs 256 KiB/token, i.e. 32 GiB per 128k sequence in bf16, so a node holds few concurrent long sequences; it is the lowest-risk choice for quality and tooling. GQA + 3:1 SWA (window 4096, as in OLMo 3) cuts the cache to about 16 global layers x 128k (8 GiB) plus 48 x 4096 local (0.75 GiB), roughly 4x less, with low risk: well supported by kernels and engines, proven at 32B by OLMo 3, and long-range retrieval kept by the global layers; it must be in the architecture from pretraining. MLA cuts the cache to about 576 elements/token/layer (DeepSeek-V3: ~69 KiB/token over 61 layers), similar or better savings, with good reported quality, but more engineering (decoupled RoPE, absorption kernels, no standard QK-norm). A 3:1 Gated DeltaNet hybrid (Qwen3-Next/Qwen3.5 style) has the smallest memory: only 16 attention layers grow with context and the linear layers have a fixed state (tens of MiB), and the best long-context throughput; but it carries quality risk on multi-hop reasoning and retrieval at scale (MiniMax-M2 reverted to full attention for this reason), precision sensitivity, and less mature prefix caching and speculative decoding. Recommendation for a first 32B build: GQA-8 with 3:1 sliding-window interleaving, QK-norm, and FlashAttention; it captures most of the serving savings with little risk. Choose the hybrid only if long-context throughput is the dominant cost and there is budget to evaluate multi-hop/retrieval at scale and to build the serving stack; Qwen3.5-27B shows it is viable.",
+      "rubric": [
+        "Quantifies or correctly ranks the KV cache of the options (full GQA largest; SWA and MLA several times smaller; hybrid smallest with fixed linear state).",
+        "Notes that sliding-window/global interleaving keeps some global layers for retrieval and is low-risk and well supported.",
+        "Identifies the hybrid's risks: recall/multi-hop quality at scale (e.g. MiniMax-M2 reversal), precision sensitivity, immature prefix caching/speculative decoding.",
+        "Notes MLA's engineering cost (decoupled RoPE, absorption kernels) versus its cache savings.",
+        "Makes a clear recommendation tied to the stated workload and team risk tolerance."
+      ],
+      "explanation": "Rank by stored KV cache at 128k for a 64-layer GQA-8 model: full GQA about 32 GiB per sequence; 3:1 sliding window about 8.75 GiB; MLA a few GiB; a 3:1 linear hybrid smallest (only the attention quarter grows). Risk runs the other way: GQA and SWA are proven and well supported (OLMo 3, Gemma 3); MLA needs absorption kernels and a different stability trick than QK-norm; linear hybrids carry recall and multi-hop risk at scale (MiniMax-M2 reverted) and less mature serving features. A sound default for a first 32B build is GQA with 3:1 sliding-window interleaving; pick a hybrid only with a strong long-context throughput need and the evaluation budget to catch regressions.",
+      "ref": "When a hybrid makes sense"
+    }
+  ]
+}

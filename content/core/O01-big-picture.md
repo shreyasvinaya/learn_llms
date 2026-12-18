@@ -1,0 +1,366 @@
+# O01 · The Big Picture: How a Frontier LLM Is Built
+
+> Before you spend millions of GPU-hours on a 30-40B model, you need a map: which stage changes what in the model, where the compute and the people go, and which mistakes are cheap to fix and which are not.
+
+## Learning goals
+
+- You can name the stages of the modern LLM lifecycle in order (data, tokenizer, pretraining, mid-training, SFT, preference optimization, RL, evaluation, serving) and say what each one changes in the model.
+- You can estimate the compute of each stage with $C \approx 6ND$ and explain why pretraining dominates the bill for most models, while RL post-training is growing fast.
+- You can explain the difference between a base model, an instruct model and a reasoning model, and how a single checkpoint family (for example OLMo 3 Base / Instruct / Think) is produced from one pretraining run.
+- You can describe the 2025-2026 frontier landscape: which labs publish weights, which publish data and code too, and what that means for you as a builder.
+- You can do back-of-envelope numbers for a 32B model: Chinchilla-optimal tokens, training FLOPs, GPU-hours, weight memory and KV-cache size.
+- You can plan your own path through this guide: the two streams, the study order, and how to use quizzes and labs.
+
+## Watch first
+
+- [Deep Dive into LLMs like ChatGPT](https://www.youtube.com/watch?v=7xTGNNLPyMI) — Andrej Karpathy, ~3 h 31 min. The best single walk through the whole lifecycle: internet data, tokenization, pretraining, SFT, RL, and "thinking" models. Watch for how he separates "base model = internet document simulator" from "assistant = SFT + RL on top".
+- [[1hr Talk] Intro to Large Language Models](https://www.youtube.com/watch?v=zjkBMFhNj_g) — Andrej Karpathy, ~60 min. Shorter and older (2023) but the clearest mental model of "pretraining is expensive compression, fine-tuning is cheap alignment". Watch the cost numbers and the two-stage picture.
+- [Stanford CS336 Spring 2025, Lecture 1: Overview and Tokenization](https://www.youtube.com/watch?v=SQ3fZ1sAqXI) — Percy Liang, Stanford Online, ~1 h 19 min. Watch the first half for the course map (basics, systems, scaling laws, data, alignment); it is close to the map of this guide.
+- [How language model post-training is done today](https://www.youtube.com/watch?v=6yIMb0K-aS4) — Nathan Lambert (Interconnects AI), ~54 min. Watch for the SFT → preference tuning → RL with verifiable rewards pipeline from the Tülu 3 / OLMo team.
+- [Olmo 3: State-of-the-art in fully open models](https://www.youtube.com/watch?v=s55DtDXbsxY) — Kyle Lo (Ai2), ~28 min. Watch for the idea of a "model flow": every stage, dataset and checkpoint of a 32B model released in the open.
+
+## The lifecycle in one picture
+
+A frontier LLM is not "a transformer trained on the internet". It is a pipeline of about nine stages. Each stage takes the previous checkpoint (or dataset) and changes one thing. If you keep in mind *what each stage changes*, most design debates become easy to place.
+
+```mermaid
+flowchart LR
+    A[Raw data<br/>web, code, math, books] --> B[Data pipeline<br/>extract, filter, dedup, mix]
+    B --> C[Tokenizer<br/>BPE vocab]
+    C --> D[Pretraining<br/>trillions of tokens]
+    D --> E[Mid-training / CPT<br/>annealing, long context]
+    E --> F[SFT<br/>chat format, skills]
+    F --> G[Preference optimization<br/>DPO / RLHF]
+    G --> H[RL<br/>verifiable rewards, reasoning, agents]
+    H --> I[Evaluation<br/>capability + safety]
+    I --> J[Serving<br/>vLLM / SGLang, quantization]
+    I -. feedback .-> B
+    I -. feedback .-> F
+```
+
+Read the arrows as "produces the input for". The dashed arrows matter just as much: evaluation results feed back into data choices and post-training. Real teams run this loop many times at small scale before they run it once at full scale (see O02).
+
+### Stage by stage: what changes
+
+| Stage | Input | What it changes | Typical size (32B-class model) |
+|---|---|---|---|
+| Data pipeline | Raw crawl, code repos, PDFs | Which tokens the model will ever see | 10-40T tokens kept from petabytes of raw crawl |
+| Tokenizer | A sample of the data mix | How text maps to integer IDs; vocab size $V$ | $V$ = 128K-262K entries |
+| Pretraining | Tokens + random weights | Almost all knowledge and skill (the weights) | $\sim 10^{24}$ FLOPs |
+| Mid-training / CPT | Base checkpoint + high-quality / long data | Sharpens math, code, reasoning; extends context | 0.05-1T tokens |
+| SFT | Base + prompt/response pairs | Output *format* and following instructions | $10^5$-$10^7$ examples, ~1-10B tokens |
+| Preference optimization | SFT model + chosen/rejected pairs | Style, helpfulness, which answer of several is preferred | $10^5$-$10^6$ pairs |
+| RL | Policy + prompts + reward (verifier or RM) | Long chains of reasoning, tool use, persistence | Thousands of GPU-hours, growing fast |
+| Evaluation | Checkpoints | Nothing in the weights; changes *your decisions* | Hundreds of benchmarks + human review |
+| Serving | Final weights | Latency, throughput, cost per token (not the weights' knowledge) | Quantization, KV cache, batching |
+
+The single most important intuition: **pretraining puts the knowledge in; everything after mostly selects, formats and sharpens what is already there.** The InstructGPT paper made this visible in 2022: outputs of a 1.3B model fine-tuned with RLHF were preferred by labelers over outputs of the 175B GPT-3 base model ([Ouyang et al., 2022](https://arxiv.org/abs/2203.02155)). Post-training did not add 170B parameters of knowledge; it changed how the model *uses* what it had.
+
+The 2024-2026 twist is that RL on verifiable tasks (math, code, tool use) can do more than format: it can teach a model to spend many tokens thinking, check its work and backtrack. DeepSeek-R1-Zero showed this by applying RL directly to a base model, with no SFT, and getting long chain-of-thought reasoning to emerge ([DeepSeek-AI, 2025](https://arxiv.org/abs/2501.12948)). That is why RL now has its own box in the diagram and its own budget line.
+
+### Data and tokenizer
+
+Data is where the model's ceiling is set. FineWeb ([Penedo et al., 2024](https://arxiv.org/abs/2406.17557)) is a 15T-token English web dataset built from 96 Common Crawl snapshots; DCLM and Nemotron-CC showed that model-based quality filtering of the same web gives large benchmark gains at fixed compute. The data stream of this guide (D01-D14) covers extraction, dedup, filtering, mixing and synthetic data in depth.
+
+The tokenizer is trained once, on a sample of the planned data mix, and then frozen: every later stage has to live with it. Vocab sizes grew over the last two years: Llama 3 uses a 128K vocab, DeepSeek-V3 a byte-level BPE with 128K entries, Qwen3 about 152K (151,936 embedding rows in the 32B config), Gemma 3 about 262K. A bigger vocab means fewer tokens per document (cheaper training and inference per byte) but a bigger embedding and output layer. See M05 for the trade-offs.
+
+### Pretraining
+
+Pretraining minimizes next-token cross-entropy over a huge corpus:
+
+$$\mathcal{L}(\theta) = -\frac{1}{T}\sum_{t=1}^{T} \log p_\theta(x_t \mid x_{<t})$$
+
+where $\theta$ are the weights, $x_t$ is the token at position $t$, $x_{<t}$ are all tokens before it, and $T$ is the number of tokens in the batch. That is the whole objective. All the complexity is in *which* tokens, *how many*, and *how to keep a 32B-parameter model stable while you push $10^{24}$ FLOPs through it* (M12, M13).
+
+### Mid-training and continued pretraining (CPT)
+
+Mid-training is "more pretraining, but on purpose". After the main run, labs switch to a smaller, higher-quality mix (more math, code, curated web, synthetic reasoning text) while the learning rate anneals to zero, and they extend the context window with long documents. Examples:
+
+- Llama 3 annealed on high-quality data at the end of pretraining and extended context from 8K to 128K tokens in six stages using about 800B tokens ([Llama 3 report](https://arxiv.org/abs/2407.21783)).
+- OLMo 2 32B ran three 100B-token and one 300B-token mid-training runs on the "Dolmino" mix and averaged ("souped") the four checkpoints ([Ai2 OLMo 2 32B blog](https://allenai.org/blog/olmo2-32B)).
+- OLMo 3 used about 5.9T tokens of pretraining, 100B tokens of mid-training ("Dolmino") and about 50B tokens of long-context training ("Longmino") ([Ai2 OLMo 3 blog](https://allenai.org/blog/olmo3)).
+
+Continued pretraining (CPT) is the same idea applied later or by someone else: take an existing base model and keep training on a new domain or language. Details in M14 and D09.
+
+### SFT, preference optimization and RL
+
+These three are "post-training". They operate on the same weights but with very different signals:
+
+- **SFT (supervised fine-tuning)**: still cross-entropy, but only on the assistant's tokens of curated (prompt, response) pairs. It teaches the chat template, instruction following and the *shape* of good answers. M15, D10.
+- **Preference optimization**: given a prompt and two responses where one is preferred, push up the probability of the chosen one relative to the rejected one. Classic RLHF trains a reward model then runs PPO; DPO ([Rafailov et al., 2023](https://arxiv.org/abs/2305.18290)) folds this into a single classification-style loss. M16, D11.
+- **RL with verifiable rewards (RLVR) and agentic RL**: sample many attempts, score them with a checker (unit tests, a math answer match, an environment), and update the policy toward high-reward attempts. GRPO ([Shao et al., 2024](https://arxiv.org/abs/2402.03300)) became the default algorithm family after DeepSeek-R1. M17, D12.
+
+### Evaluation and serving
+
+Evaluation does not change weights but it decides which checkpoint ships, which data mix wins, and whether you have a contamination bug. It covers capability benchmarks, long-context tests, human preference, and safety evals (M21, D13).
+
+Serving turns weights into a product. The quantities that matter are memory (weights + KV cache), time to first token, and tokens per second per GPU. The tools are paged KV caches, continuous batching, quantization and speculative decoding (M18, M19).
+
+## What each stage costs
+
+### The one formula you need: $C \approx 6ND$
+
+For a dense transformer with $N$ parameters trained on $D$ tokens, the training compute is approximately
+
+$$C \approx 6ND \ \text{FLOPs}.$$
+
+Why 6? A forward pass through a matmul with $N$ weights costs about $2N$ FLOPs per token (one multiply and one add per weight). The backward pass costs about twice the forward pass, $4N$, because you compute gradients with respect to both the activations and the weights. So forward + backward is $2N + 4N = 6N$ FLOPs per token, times $D$ tokens. Attention adds a term that grows with context length; at 4K-8K context for a 32B model it is a small correction (M07 derives it). For a mixture-of-experts (MoE) model, use the **active** parameters per token, not the total.
+
+Inference costs about $2N$ FLOPs per generated token (forward only), plus memory traffic for the KV cache.
+
+### From FLOPs to GPU-hours and dollars
+
+A GPU does not run at its peak. Model FLOPs utilization (MFU) is the fraction of peak you achieve; 35-45% is typical for well-tuned large dense runs. An NVIDIA H100 SXM has a dense BF16 peak of about 989 TFLOP/s. So
+
+$$\text{GPU-hours} = \frac{6ND}{\text{peak} \times \text{MFU} \times 3600}.$$
+
+```python
+def gpu_hours(n_params: float, tokens: float, peak_flops: float = 989e12, mfu: float = 0.40) -> float:
+    """Training GPU-hours from C = 6ND."""
+    return 6 * n_params * tokens / (peak_flops * mfu * 3600)
+
+# Chinchilla-optimal 32B (20 tokens/param) vs a modern over-trained 32B
+for tokens in (640e9, 15e12):
+    h = gpu_hours(32e9, tokens)
+    print(f"{tokens/1e12:5.2f}T tokens -> {6*32e9*tokens:.2e} FLOPs, {h:,.0f} H100-hours, ${2*h/1e6:.2f}M at $2/h")
+```
+
+Output:
+
+```text
+ 0.64T tokens -> 1.23e+23 FLOPs, 86,277 H100-hours, $0.17M at $2/h
+15.00T tokens -> 2.88e+24 FLOPs, 2,022,245 H100-hours, $4.04M at $2/h
+```
+
+The $2 per GPU-hour rental price is an assumption (it is the price DeepSeek used to convert its GPU-hours into dollars); your price may differ by 2x either way.
+
+### Worked example: where DeepSeek-V3's compute went
+
+DeepSeek-V3 is an MoE with 671B total and 37B active parameters, pretrained on 14.8T tokens. Its report gives a cost table ([DeepSeek-V3 report](https://arxiv.org/abs/2412.19437)):
+
+| Stage | H800 GPU-hours | Share |
+|---|---|---|
+| Pretraining | 2,664K | 95.6% |
+| Context extension (to 128K) | 119K | 4.3% |
+| Post-training (SFT + RL) | 5K | 0.2% |
+| **Total** | **2,788K** | 100% |
+
+At an assumed $2/GPU-hour that is about $5.58M. Two lessons:
+
+1. Pretraining is ~96% of the *final run's* compute. Post-training of a chat model can be almost free by comparison.
+2. The headline number excludes everything else: research, ablations, failed runs, data processing, salaries and the cluster itself. DeepSeek says so in the report. Always ask "cost of what?".
+
+Check the formula: $6 \times 37\text{B} \times 14.8\text{T} = 3.3 \times 10^{24}$ FLOPs. Divided by 2.664M GPU-hours gives an effective rate of about 343 TFLOP/s per GPU, which is about 35% of a 989 TFLOP/s peak (the H800 has the same compute peak as the H100; its interconnect is cut down). The formula and the reported hours agree within the usual error.
+
+### RL is the stage whose share is growing
+
+For reasoning models the picture shifts. DeepSeek's later Nature paper on R1 reported that the R1 RL stage cost about $294K on 512 H800 GPUs, on top of the ~$5.6M V3 base ([news coverage of the Nature paper](https://www.theregister.com/2025/09/19/deepseek_cost_train/)). Ai2 reports that extending RL for OLMo 3.1 Think 32B ran for 21 days on 224 GPUs, about 113K GPU-hours ([Ai2 OLMo 3 blog](https://allenai.org/blog/olmo3)). RL is expensive per useful token because most of the time is spent *generating* long rollouts, which is inference-bound, and then training on them.
+
+### People
+
+Compute is only part of the cost. Rough, observable team sizes:
+
+- The Llama 3 report credits several hundred contributors for a family that topped out at 405B dense trained on 15.6T tokens with about $3.8 \times 10^{25}$ FLOPs on up to 16K H100s.
+- Ai2's OLMo and Hugging Face's SmolLM teams are much smaller (tens of people) and still ship strong 3B-32B models, because they reuse open tools and spend their effort on data and ablations.
+
+A solo builder or a 3-5 person team can realistically do the data pipeline, a 1B-7B pretraining run, and post-training on top of an open base. A from-scratch 32B pretraining run needs at least a few people who own the infrastructure and can be paged at night (O02 has a team plan).
+
+## Base, instruct and reasoning models
+
+The same pretraining run usually produces three kinds of released model. Knowing which one you have avoids most "why does the model do X" confusion.
+
+### Base model
+
+A base model is the checkpoint after pretraining (and usually mid-training). It is a *document continuer*: given text, it predicts what comes next in a typical document. Ask it "What is the capital of France?" and it may continue with more quiz questions, because on the web quiz questions often come in lists. Base models are what you evaluate with few-shot prompts and log-likelihood benchmarks, and what you fine-tune.
+
+### Instruct (chat) model
+
+An instruct model is base + SFT + preference optimization (and often some RL). It has learned a chat template with roles (system, user, assistant), stops when the answer is done, follows formatting requests and refuses some harmful requests. It answers directly with a short response.
+
+### Reasoning ("thinking") model
+
+A reasoning model is trained, mostly with RL on verifiable tasks, to produce a long hidden or visible chain of thought before the final answer. It trades inference tokens for accuracy: many hundreds to tens of thousands of thinking tokens per hard problem. Examples: DeepSeek-R1, OLMo 3 Think, Qwen3 in thinking mode, gpt-oss.
+
+Two packaging styles exist in 2025-2026:
+
+- **Separate models**: OLMo 3 ships Base, Instruct and Think variants; DeepSeek shipped V3 (chat) and R1 (reasoning) separately at first.
+- **Hybrid models**: Qwen3 has one set of weights with a thinking mode and a non-thinking mode switched by the chat template, and a "thinking budget" ([Qwen3 report](https://arxiv.org/abs/2505.09388)). SmolLM3 does the same at 3B with `/think` and `/no_think` flags ([SmolLM3 blog](https://huggingface.co/blog/smollm3)).
+
+```mermaid
+flowchart TB
+    P[Pretraining + mid-training] --> B[Base model]
+    B --> S[SFT]
+    S --> DPO[Preference optimization]
+    DPO --> I[Instruct model]
+    S --> R[Long-CoT SFT + RL with verifiable rewards]
+    R --> T[Reasoning model]
+    B -- "RL directly (R1-Zero style)" --> T
+    T -- "distill traces" --> S
+```
+
+Note the last arrow: reasoning traces from a big reasoning model are used as SFT data for smaller models. DeepSeek distilled R1 into Qwen and Llama models; Qwen3 trains its small models by "strong-to-weak distillation" from its flagship models. Distillation is often the cheapest way for a small team to get reasoning ability.
+
+### Worked example: one prompt, three models
+
+Prompt: `Q: What is 17 * 23?`
+
+- Base model: may continue `\nA: 391\n\nQ: What is 19 * 21?\nA: ...` (it imitates a worksheet).
+- Instruct model: `17 × 23 = 391.` then stops (end-of-turn token).
+- Reasoning model: `<think> 17*23 = 17*20 + 17*3 = 340 + 51 = 391. Check: 23*17 = 230 + 161 = 391. </think> 391` — more tokens, more checks.
+
+Same knowledge, three behaviours. The behaviour is what post-training changed.
+
+## The frontier landscape in 2025-2026
+
+### Closed frontier labs
+
+Anthropic (Claude), OpenAI (GPT) and Google DeepMind (Gemini) have released new flagship versions every few months through 2025-2026. For example, Wikipedia's release tables list Claude Opus 4 (May 2025), Opus 4.5 (November 2025) and the Claude 5-series in mid-to-late 2026; GPT-5 (August 2025) and GPT-5.5 (April 2026); Gemini 2.5 Pro (March 2025), Gemini 3 Pro (November 2025) and Gemini 4 models in October-November 2026. Check the vendors' pages for the current names; they change faster than any course.
+
+What matters for you as a builder: closed labs publish almost no training details (parameter counts, token counts, data mixes and RL recipes are not disclosed). You learn from them through their *behaviour* (evals, APIs) and through occasional system cards. You learn *how to build* from the open labs.
+
+### Open-weight labs
+
+These labs publish weights and usually a technical report, but not the full training data:
+
+- **DeepSeek**: V3 (Dec 2024; 671B total / 37B active MoE, 14.8T tokens, FP8 training, multi-token prediction), R1 (Jan 2025; RL-first reasoning), V3.2 (Dec 2025; DeepSeek Sparse Attention, large agentic RL; [report](https://arxiv.org/abs/2512.02556)), and V4 (2026; the Hugging Face card lists V4-Pro at 1.6T total / 49B active, 1M-token context, more than 32T pretraining tokens, Muon optimizer, MIT license; [report](https://arxiv.org/abs/2606.19348)).
+- **Qwen (Alibaba)**: Qwen3 (Apr-May 2025; dense 0.6B-32B and MoE 30B-A3B and 235B-A22B, about 36T pretraining tokens, 119 languages, hybrid thinking). Qwen3.5 followed in early 2026 (reported).
+- **Meta Llama**: Llama 3 / 3.1 (2024; 8B-405B dense, 15.6T tokens) and Llama 4 (April 2025; MoE models such as Scout with 17B active / 109B total and Maverick with 17B active / 400B total; [Meta blog](https://ai.meta.com/blog/llama-4-multimodal-intelligence/)).
+- **Moonshot Kimi**: Kimi K2 (July 2025; 1T total / 32B active MoE, 15.5T tokens, trained with the MuonClip optimizer and reported zero loss spikes; [report](https://arxiv.org/abs/2507.20534)). K2 Thinking and K2.5 followed (reported).
+- **Google Gemma** and **OpenAI gpt-oss**: Gemma 3 (March 2025; 1B-27B dense) and gpt-oss-120b / gpt-oss-20b (August 2025; MoE reasoning models with about 117B total / 5.1B active and 21B total / 3.6B active, Apache 2.0; [model card](https://arxiv.org/abs/2508.10925)).
+
+### Fully open labs
+
+These release weights *and* data, code, intermediate checkpoints and logs. For a learner they are worth more than a stronger closed model, because you can see every decision:
+
+- **Ai2 OLMo**: OLMo 2 (7B, 13B, 32B; [paper](https://arxiv.org/abs/2501.00656)); OLMo 3 (Nov 2025; 7B and 32B Base / Instruct / Think, Dolma 3 data, Dolci post-training data, full "model flow"; [report](https://arxiv.org/abs/2512.13961)).
+- **Hugging Face SmolLM3** (3B, 11.2T tokens, published training configs and a long "Smol Training Playbook").
+- **Stanford Marin** (8B and 32B; development done in the open on GitHub, including a frank retrospective of loss spikes and a data leak; see O02).
+
+### What the gap looks like
+
+In 2025-2026 the best open-weight models trail the best closed models by months, not years, on many public benchmarks, and the gap is smaller still on narrow verifiable tasks like math and code. The gap is larger on hard agentic and long-horizon tasks. A well-built 30-40B dense model in 2026 is far stronger than GPT-4 class models from 2023 on reasoning benchmarks, because of better data, long pretraining and RL. It will not match a trillion-parameter closed flagship. Your target in this guide is "frontier-class at 32B": as good as the best open 32B models (Qwen3-32B, OLMo 3 32B), built and understood by you.
+
+## How this guide maps onto the lifecycle
+
+The guide has two streams plus this overview and a capstone.
+
+### The two streams
+
+| Lifecycle stage | Modeling stream | Data stream |
+|---|---|---|
+| Foundations | M01 math, M02 optimizers, M03 autograd, M04 building blocks | D01 data across the lifecycle |
+| Tokenizer | M05 language modeling and tokenization | (D02-D03 provide the text) |
+| Architecture | M06 attention, M07 transformer, M08 positions and long context, M09 efficient attention, M10 modern recipe, M11 MoE | — |
+| Pretraining | M12 pretraining and scaling laws, M13 distributed training | D02 sources, D03 extraction, D04 dedup, D05 model-based filtering, D06 code/math/multilingual, D07 mixing, D08 synthetic data, D14 infrastructure |
+| Mid-training / CPT | M14 | D09 long-context and mid-training data |
+| SFT | M15 SFT and PEFT | D10 SFT data |
+| Preference optimization | M16 RLHF and DPO | D11 preference data |
+| RL | M17 RL for reasoning and agents | D12 RL data, verifiers, environments |
+| Evaluation | M21 evaluation and safety | D13 eval data and decontamination |
+| Serving | M18 inference, M19 speculative decoding | — |
+| Beyond | M20 frontier and emerging architectures | — |
+| Capstone | O02 blueprint for your 30-40B model | |
+
+### Suggested study order
+
+Interleave the streams. Data decisions only make sense once you know what the model does with the data, and model decisions only make sense once you know what data you have.
+
+1. **Phase A, foundations (2-4 weeks)**: O01, M01-M04, then M05-M07 and D01. Lab goal: a working small GPT you wrote yourself.
+2. **Phase B, pretraining (4-6 weeks)**: M08-M13 with D02-D07 and D14. Lab goal: train a ~100M-1B model on data you filtered.
+3. **Phase C, post-training (3-5 weeks)**: M14-M17 with D08-D12. Lab goal: SFT + DPO + a small GRPO run on a base model.
+4. **Phase D, shipping (2-3 weeks)**: M18-M21 with D13. Lab goal: evaluate and serve your model.
+5. **Capstone**: O02, then write your own blueprint.
+
+The `prereqs` field in `curriculum.json` gives the exact dependency graph if you want to deviate.
+
+### How to use quizzes and labs
+
+- **Take the quiz after reading, before re-reading.** Getting a question wrong and reading its explanation teaches more than re-reading the lesson. Wrong options are written to match common misconceptions; read the "why" even when you got it right.
+- **Numeric questions**: compute with Python, not in your head. The checker recognises common slips (a missing factor of 2, bits vs bytes, GB vs GiB, total vs active parameters) and tells you which one you made.
+- **Free-answer questions** are graded against a rubric. Write the answer as if explaining to a colleague: state the claim, give the reason, give a number.
+- **Labs** come with an `exercise.py` (yours to fill in) and a `solution.py`. Run the tests against the solution first to see what "done" looks like, then against your attempt:
+
+```bash
+uv run pytest tests/labs/test_<lab_dir>.py                         # reference solution
+LAB_TARGET=exercise uv run pytest tests/labs/test_<lab_dir>.py     # your attempt
+```
+
+- **Spaced review**: come back to each quiz a week later. The questions you miss twice point to the lesson sections to reread.
+
+## Worked example: a 32B model end to end, in numbers
+
+Put the whole lifecycle into numbers for a dense 32B model shaped like Qwen3-32B (64 layers, hidden size 5,120, 64 query heads, 8 key-value heads, head dimension 128).
+
+**1. Chinchilla-optimal tokens.** The Chinchilla scaling study ([Hoffmann et al., 2022](https://arxiv.org/abs/2203.15556)) found that for a *fixed training compute*, loss is minimized at roughly 20 tokens per parameter:
+
+$$D_{\text{opt}} \approx 20N = 20 \times 32 \times 10^{9} = 6.4 \times 10^{11} = 640\text{B tokens}.$$
+
+**2. Why real models train far longer.** Chinchilla minimizes *training* cost for a given loss. But a model that is served to millions of users costs more in inference than in training, and inference cost scales with $N$, not $D$. So labs train smaller models on far more tokens ("over-training"): Llama 3 8B saw about 15T tokens (~1,900 tokens/parameter), Qwen3 reports a 36T-token pretraining corpus, SmolLM3 trained 3B parameters on 11.2T tokens (~3,700 tokens/parameter). For a 32B model in 2026, 10-20T tokens is a sensible target (O02).
+
+**3. Pretraining compute.** At $D = 15$T tokens: $C = 6 \times 32 \times 10^9 \times 15 \times 10^{12} = 2.88 \times 10^{24}$ FLOPs, about 2.0M H100-hours at 40% MFU, or about $4M at $2/hour.
+
+**4. Training memory.** With BF16 weights and gradients and FP32 AdamW states plus FP32 master weights, a common accounting is 16 bytes per parameter: $16 \times 32\text{B} = 512$ GB before any activations. That does not fit on one 80 GB GPU, which is why you shard (FSDP/ZeRO, M13).
+
+**5. Post-training.** SmolLM3's SFT used about 8B tokens (1.8B tokens for 4 epochs), which is under 0.1% of its 11.2T pretraining tokens. Post-training is cheap in tokens and expensive in *people's time* (data curation, evals).
+
+**6. Serving memory.** BF16 weights: $2 \times 32\text{B} = 64$ GB. KV cache per token: two tensors (K and V) $\times$ 64 layers $\times$ 8 KV heads $\times$ 128 dims $\times$ 2 bytes $= 262{,}144$ bytes $= 256$ KiB. For a 32,768-token context that is $32{,}768 \times 256 \text{ KiB} = 8$ GiB (8.59 GB) *per sequence*. Sixteen concurrent long chats need 128 GiB of KV cache, more than the weights. This is why GQA (8 KV heads instead of 64) and KV-cache quantization matter (M18).
+
+```python
+layers, kv_heads, head_dim, bytes_per = 64, 8, 128, 2
+per_token = 2 * layers * kv_heads * head_dim * bytes_per   # K and V
+print(per_token / 1024, "KiB/token;", per_token * 32768 / 2**30, "GiB at 32k")
+# 256.0 KiB/token; 8.0 GiB at 32k
+```
+
+## How frontier labs do it
+
+- **DeepSeek-V3 / R1 (Dec 2024 - Jan 2025)**: 14.8T-token pretraining of a 671B/37B MoE in FP8 for 2.788M H800-hours total; context extension to 128K with YaRN; post-training with SFT and RL; R1-Zero showed reasoning emerging from pure RL (GRPO) on the base model; R1 added a small "cold-start" SFT set, then RL, then rejection-sampled SFT, then RL again; R1's reasoning was then distilled into smaller dense models.
+- **Llama 3 (2024)**: dense 8B/70B/405B; 15.6T tokens; 405B used ~$3.8 \times 10^{25}$ FLOPs on up to 16K H100s; annealing on high-quality data at the end; long-context extension in six stages; post-training in several rounds of SFT, rejection sampling and DPO with a reward model in the loop.
+- **Qwen3 (2025)**: ~36T pretraining tokens in three stages (general, reasoning-heavy, long context); a four-stage post-training for the flagship (long-CoT cold start, reasoning RL, thinking-mode fusion, general RL); smaller models trained by distillation from the flagship rather than their own full RL pipeline.
+- **OLMo 2 and OLMo 3 (2025)**: fully open. OLMo 2 32B: ~6T pretraining tokens on 1,280 H100s at ~38% MFU, Dolmino mid-training with model souping, Tülu 3 post-training (SFT, DPO, RLVR with GRPO). OLMo 3: Dolma 3 pretraining, Dolmino mid-training, Longmino long context, Dolci SFT/DPO/RL data, Think and Instruct variants.
+- **Kimi K2 (2025)**: 15.5T tokens with the MuonClip optimizer (Muon + QK-clip), large-scale agentic data synthesis, and joint RL with verifiable rewards and self-critique.
+- **SmolLM3 (2025)**: a 3B model trained on 11.2T tokens with a three-stage mix (web share falling from 85% to 63%, code rising from 12% to 24%, math from 3% to 13%) on 384 H100s for 24 days; then long-context extension, reasoning mid-training, SFT, APO preference tuning and model merging. Everything published, which makes it an ideal small-scale template.
+
+The common pattern across all of these: a long pretraining run on a carefully filtered and staged mix, a mid-training phase that injects high-quality and long data while the learning rate anneals, and a post-training stack of SFT → preference → RL that is increasingly RL-heavy.
+
+## Common mistakes and misconceptions
+
+- "Post-training teaches the model new knowledge" → Post-training mainly changes behaviour and format; facts the base model never saw in pretraining are hard to add reliably with SFT. Put knowledge in during pretraining or mid-training.
+- "Chinchilla says a 32B model should train on 640B tokens" → Chinchilla gives the *compute-optimal* point for training cost only. If you will serve the model, train it much longer; 2025 models use 10-40T tokens.
+- "DeepSeek-V3 cost $5.6M to build" → $5.6M is the rental-price estimate of the *final run's* GPU-hours. It excludes research, ablations, failed runs, data work, people and hardware ownership.
+- "Use total parameters in $6ND$ for an MoE" → Use the **active** parameters per token. DeepSeek-V3 costs like a 37B dense model per token, not like a 671B one (its memory footprint is the 671B one).
+- "Base, instruct and reasoning models are different architectures" → They usually share the same architecture and the same pretraining run; they differ only in post-training (and sometimes a chat template switch).
+- "Open-weight means open-source" → Most open-weight releases do not include training data or full training code. Only fully open projects (OLMo, SmolLM, Marin) let you reproduce the run.
+- "Evaluation is a final step" → Evaluation runs at every stage and at every scale; most important decisions (data mix, architecture tweaks) are made from small-scale evals long before the big run.
+
+## Read more
+
+- [The Llama 3 Herd of Models (2024)](https://arxiv.org/abs/2407.21783) — the most complete industrial report of a full dense pipeline, from data to post-training to infrastructure failures.
+- [DeepSeek-V3 Technical Report (2024)](https://arxiv.org/abs/2412.19437) — MoE, FP8 training and the per-stage GPU-hour table used above.
+- [DeepSeek-R1 (2025)](https://arxiv.org/abs/2501.12948) — RL-first reasoning, R1-Zero vs R1, and distillation into small models.
+- [Qwen3 Technical Report (2025)](https://arxiv.org/abs/2505.09388) — hybrid thinking, 36T-token pretraining and strong-to-weak distillation.
+- [Olmo 3 (2025)](https://arxiv.org/abs/2512.13961) — a fully open "model flow" for 7B and 32B models, every stage released.
+- [Tülu 3 (2024)](https://arxiv.org/abs/2411.15124) — the open post-training recipe (SFT, DPO, RLVR) used by OLMo.
+- [Training language models to follow instructions with human feedback (InstructGPT, 2022)](https://arxiv.org/abs/2203.02155) — the paper that defined the SFT → reward model → PPO pipeline.
+- [Training Compute-Optimal Large Language Models (Chinchilla, 2022)](https://arxiv.org/abs/2203.15556) — the 20 tokens/parameter result and why it is only the start of the story.
+- [The Smol Training Playbook (Hugging Face, 2025)](https://huggingface.co/spaces/HuggingFaceTB/smol-training-playbook) — a long, practical write-up of everything that went into SmolLM3, including failures.
+- [nanochat (Karpathy, 2025)](https://github.com/karpathy/nanochat) — the whole lifecycle (tokenizer, pretraining, SFT, RL, eval, chat) in one small, readable repo you can run on one 8-GPU node.
+
+## Key terms
+
+- **Base model** — the checkpoint after pretraining (and mid-training); continues documents, not tuned to follow instructions.
+- **Instruct model** — a base model after SFT and preference optimization; follows a chat template and answers directly.
+- **Reasoning model** — a model trained (mostly with RL) to produce a long chain of thought before answering.
+- **Pretraining** — next-token prediction on trillions of tokens; where almost all knowledge enters the weights.
+- **Mid-training** — a late pretraining phase on a smaller, higher-quality and/or long-context mix, usually while the learning rate anneals.
+- **CPT (continued pretraining)** — continuing next-token training of an existing base model on new domain or language data.
+- **SFT** — supervised fine-tuning on (prompt, response) pairs, with loss on response tokens only.
+- **Preference optimization** — training on chosen vs rejected responses (RLHF with a reward model, or DPO and its variants).
+- **RLVR** — reinforcement learning with verifiable rewards: rewards come from a checker (tests, exact answers), not a learned model.
+- **$C \approx 6ND$** — training FLOPs for $N$ (active) parameters and $D$ tokens: $2N$ forward + $4N$ backward per token.
+- **MFU** — model FLOPs utilization: achieved model FLOP/s divided by the hardware's peak FLOP/s.
+- **Chinchilla-optimal** — the compute-optimal token count, about 20 tokens per parameter.
+- **Over-training** — training on many more tokens than Chinchilla-optimal to get a smaller, cheaper-to-serve model.
+- **Open-weight vs fully open** — weights only, vs weights plus data, code, checkpoints and logs.
+- **Distillation** — training a smaller model on outputs (or logits) of a stronger model.
+- **KV cache** — stored keys and values of past tokens so generation does not recompute them; grows linearly with context length.

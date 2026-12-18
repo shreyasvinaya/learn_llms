@@ -1,0 +1,490 @@
+{
+  "lesson": "M02",
+  "questions": [
+    {
+      "id": "M02-q01",
+      "type": "mcq",
+      "difficulty": 1,
+      "prompt": "Gradient descent on $L(x) = \\tfrac12 h x^2$ gives $x_{t+1} = (1-\\eta h)x_t$. For which learning rates does it converge (from any start)?",
+      "options": [
+        {
+          "text": "$0 < \\eta < 2/h$",
+          "correct": true,
+          "why": "Correct. Convergence needs $|1 - \\eta h| < 1$, i.e. $0 < \\eta h < 2$. Between $1/h$ and $2/h$ it converges while oscillating."
+        },
+        {
+          "text": "$0 < \\eta < 1/h$",
+          "correct": false,
+          "why": "$1/h$ is the one-step (Newton) optimum, not the stability limit. For $1/h < \\eta < 2/h$ the factor $1-\\eta h$ is in $(-1, 0)$: it oscillates but still shrinks."
+        },
+        {
+          "text": "Any $\\eta > 0$, because each step moves downhill",
+          "correct": false,
+          "why": "Moving in the downhill direction does not guarantee a lower loss if the step overshoots. For $\\eta h > 2$ each step lands farther from the minimum on the other side."
+        },
+        {
+          "text": "$0 < \\eta < h/2$",
+          "correct": false,
+          "why": "Inverted relationship: higher curvature must mean a smaller safe step, so the limit is $2/h$, not $h/2$."
+        }
+      ],
+      "explanation": "$x_t = (1-\\eta h)^t x_0$ shrinks iff $|1-\\eta h|<1 \\iff 0<\\eta<2/h$. With many directions, the sharpest one ($h_{\\max}$) sets the limit $\\eta < 2/h_{\\max}$, while the flattest sets the speed: that gap is the condition number.",
+      "ref": "Learning rate intuition from a quadratic"
+    },
+    {
+      "id": "M02-q02",
+      "type": "numeric",
+      "difficulty": 1,
+      "prompt": "The sharpest direction of a loss has curvature $h_{\\max} = 4000$. What is the largest learning rate for which gradient descent does not diverge along it?",
+      "answer": 0.0005,
+      "tolerance": 0.01,
+      "common_errors": [
+        {
+          "value": 0.00025,
+          "why": "That is 1/h, the step that reaches the minimum in one move. GD is still stable up to 2/h; it just oscillates between 1/h and 2/h."
+        },
+        {
+          "value": 8000,
+          "why": "You multiplied instead of dividing. The limit is 2/h = 2/4000."
+        },
+        {
+          "value": 2000,
+          "why": "That is h/2. Higher curvature must give a smaller limit: 2/h."
+        }
+      ],
+      "explanation": "Stability needs $\\eta h_{\\max} < 2$, so $\\eta < 2/4000 = 5 \\times 10^{-4}$. If training later doubles this curvature, the same learning rate becomes unstable: a classic loss-spike mechanism.",
+      "ref": "Worked example: the stability limit"
+    },
+    {
+      "id": "M02-q03",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "You double the batch size (in tokens) and retune the learning rate. When does this roughly halve the number of optimizer steps needed to reach a target loss?",
+      "options": [
+        {
+          "text": "When the batch is well below the critical batch size (about the gradient noise scale)",
+          "correct": true,
+          "why": "Correct. There, gradient noise dominates; averaging twice as many examples is as good as taking two steps. Total compute stays the same while steps halve."
+        },
+        {
+          "text": "Always, as long as the learning rate is scaled linearly",
+          "correct": false,
+          "why": "Linear (or square-root) LR scaling only works below the critical batch size. Above it, extra examples are redundant and steps barely drop."
+        },
+        {
+          "text": "Only when the batch is above the critical batch size",
+          "correct": false,
+          "why": "Reversed. Above $B_{\\text{crit}}$ the gradient estimate is already accurate, so more examples add little information per step."
+        },
+        {
+          "text": "Never: the number of steps depends only on the learning rate",
+          "correct": false,
+          "why": "Batch size sets the noise of each step's gradient ($\\propto 1/B$ variance), which directly affects how much progress a step makes."
+        }
+      ],
+      "explanation": "McCandlish et al.'s noise scale $B_{\\text{noise}} = \\mathrm{tr}(\\Sigma)/\\|G\\|^2$ marks the transition. Below it: perfect scaling (half the steps, same compute). Above it: diminishing returns. It grows as loss falls, which is why labs ramp batch size up (Llama 3: 4M to 16M tokens).",
+      "ref": "Gradient noise and the critical batch size"
+    },
+    {
+      "id": "M02-q04",
+      "type": "numeric",
+      "difficulty": 2,
+      "prompt": "You tuned AdamW at peak LR $2\\times10^{-4}$ with a 4M-token batch. You move to a 16M-token batch, below the critical batch size. Using the square-root scaling rule for Adam, what peak LR should you start from?",
+      "answer": 0.0004,
+      "tolerance": 0.02,
+      "common_errors": [
+        {
+          "value": 0.0008,
+          "why": "That is the linear scaling rule (LR proportional to B), which is derived for SGD. Adam normalizes gradient magnitudes, and its rule is LR proportional to sqrt(B)."
+        },
+        {
+          "value": 0.0001,
+          "why": "You divided instead of multiplying. A larger batch gives a less noisy gradient, so you can afford a larger step."
+        },
+        {
+          "value": 0.000283,
+          "why": "You scaled by sqrt(2). The batch grew 4x, so the factor is sqrt(4) = 2."
+        }
+      ],
+      "explanation": "Batch grows by $16/4 = 4$, so $\\eta \\to 2\\times10^{-4}\\cdot\\sqrt{4} = 4\\times10^{-4}$ (Malladi et al., 2022). Treat it as a starting point for a short sweep; past the critical batch size neither rule holds.",
+      "ref": "Batch size and learning rate scaling"
+    },
+    {
+      "id": "M02-q05",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "Adam starts with $m_0 = v_0 = 0$. With bias correction, what is the very first update (step $t=1$, ignoring $\\epsilon$ and weight decay)?",
+      "options": [
+        {
+          "text": "$-\\eta\\,\\mathrm{sign}(g_1)$ per coordinate",
+          "correct": true,
+          "why": "Correct. $\\hat m_1 = g_1$ and $\\hat v_1 = g_1^2$, so $\\hat m_1/\\sqrt{\\hat v_1} = g_1/|g_1| = \\mathrm{sign}(g_1)$."
+        },
+        {
+          "text": "$-\\eta\\, g_1$, like SGD",
+          "correct": false,
+          "why": "This forgets the division by $\\sqrt{\\hat v}$. Adam's step is normalized by the gradient's RMS, so the raw magnitude of $g_1$ cancels."
+        },
+        {
+          "text": "$-0.447\\,\\eta\\,\\mathrm{sign}(g_1)$ with $\\beta_1=0.9$, $\\beta_2=0.95$",
+          "correct": false,
+          "why": "That is the step without bias correction: $0.1/\\sqrt{0.05} = 0.447$. Bias correction divides $m$ by $1-\\beta_1$ and $v$ by $1-\\beta_2$ exactly to remove this."
+        },
+        {
+          "text": "Zero, because the moments start at zero",
+          "correct": false,
+          "why": "The moments are updated with $g_1$ before the step is taken, so they are non-zero at step 1; bias correction then rescales them to unbiased estimates."
+        }
+      ],
+      "explanation": "$m_1 = (1-\\beta_1)g_1$, $\\hat m_1 = m_1/(1-\\beta_1) = g_1$; $v_1 = (1-\\beta_2)g_1^2$, $\\hat v_1 = g_1^2$. The update is $-\\eta\\, g_1/|g_1|$. This shows the general fact that $\\eta$ is roughly the per-coordinate step size in Adam.",
+      "ref": "Adam"
+    },
+    {
+      "id": "M02-q06",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "Nearly all LLM pretraining recipes use $\\beta_2 = 0.95$ instead of Adam's default 0.999. What is the main reason?",
+      "options": [
+        {
+          "text": "$v$ then averages over ~20 steps instead of ~1000, so it tracks sudden gradient growth and avoids huge steps from a stale, too-small $\\sqrt{\\hat v}$",
+          "correct": true,
+          "why": "Correct. With a long memory, a sudden large gradient is divided by an old small RMS, so $\\hat m/\\sqrt{\\hat v}$ blows up. A short window reacts in a few steps."
+        },
+        {
+          "text": "It makes $v$ a less noisy estimate of the gradient's second moment",
+          "correct": false,
+          "why": "Reversed: a shorter window averages fewer gradients, so $v$ is noisier. The trade is noise for responsiveness, which matters more for stability."
+        },
+        {
+          "text": "It reduces optimizer memory",
+          "correct": false,
+          "why": "$\\beta_2$ is just a coefficient; $v$ takes the same memory (one value per parameter) for any $\\beta_2$."
+        },
+        {
+          "text": "It removes the need for bias correction",
+          "correct": false,
+          "why": "Bias correction is still needed for any $\\beta_2 < 1$; it just becomes negligible after ~$1/(1-\\beta_2)$ steps, which happens sooner with 0.95."
+        }
+      ],
+      "explanation": "The effective window of an EMA with coefficient $\\beta$ is about $1/(1-\\beta)$: 20 steps for 0.95, 1000 for 0.999. LLM gradients can change scale quickly (rare data, growing logits), and a stale $v$ turns that into an oversized update: a loss spike.",
+      "ref": "Adam"
+    },
+    {
+      "id": "M02-q07",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "Why is adding $\\lambda\\theta$ to the gradient (L2 regularization) inside Adam not the same as AdamW's decoupled weight decay?",
+      "options": [
+        {
+          "text": "In Adam the $\\lambda\\theta$ term is divided by $\\sqrt{\\hat v}$, so weights with large gradient history are barely decayed and others are decayed hard",
+          "correct": true,
+          "why": "Correct. AdamW applies $\\theta \\leftarrow \\theta - \\eta\\lambda\\theta$ outside the adaptive normalization, so every weight shrinks by the same factor."
+        },
+        {
+          "text": "They are mathematically identical; AdamW is only a faster implementation",
+          "correct": false,
+          "why": "They are identical for plain SGD, which is where the intuition comes from. Adam's per-coordinate division breaks the equivalence."
+        },
+        {
+          "text": "L2 regularization only applies to biases, weight decay only to matrices",
+          "correct": false,
+          "why": "Which parameters get decayed is a separate choice (usually 2D matrices only) and applies to both methods."
+        },
+        {
+          "text": "AdamW decays the learning rate, not the weights",
+          "correct": false,
+          "why": "AdamW shrinks the weights by $(1-\\eta\\lambda)$ per step. Learning-rate decay is the schedule, a different mechanism."
+        }
+      ],
+      "explanation": "With L2, the update is $\\eta(\\hat m + \\lambda\\theta\\text{-contributions})/\\sqrt{\\hat v}$: decay is rescaled per coordinate. AdamW: $\\theta \\leftarrow \\theta - \\eta(\\hat m/(\\sqrt{\\hat v}+\\epsilon) + \\lambda\\theta)$, uniform shrinkage with timescale $1/(\\eta\\lambda)$ steps.",
+      "ref": "AdamW and decoupled weight decay"
+    },
+    {
+      "id": "M02-q08",
+      "type": "mcq",
+      "difficulty": 1,
+      "prompt": "In a long narrow valley, plain gradient descent zig-zags between the steep walls while creeping along the floor. How does momentum help?",
+      "options": [
+        {
+          "text": "Gradients across the valley flip sign and cancel in the running average, while gradients along the floor add up, giving a larger effective step there",
+          "correct": true,
+          "why": "Correct. The velocity grows to about $g/(1-\\mu)$ in consistent directions and averages out oscillating ones."
+        },
+        {
+          "text": "It computes the exact curvature and divides by it",
+          "correct": false,
+          "why": "That would be Newton's method. Momentum uses only past gradients, no second derivatives."
+        },
+        {
+          "text": "It scales each coordinate by the inverse RMS of its gradient",
+          "correct": false,
+          "why": "That is RMSProp (Adam's second moment). Momentum is the first-moment part."
+        },
+        {
+          "text": "It lowers the learning rate when the loss goes up",
+          "correct": false,
+          "why": "Momentum has no loss-based control; it is a fixed linear filter on the gradient sequence."
+        }
+      ],
+      "explanation": "$v_t = \\mu v_{t-1} + g_t$ is a low-pass filter: persistent components are amplified by up to $1/(1-\\mu)$ ($10\\times$ at $\\mu = 0.9$), alternating ones cancel. On quadratics the right momentum cuts steps from $O(\\kappa)$ to $O(\\sqrt\\kappa)$.",
+      "ref": "Momentum and Nesterov"
+    },
+    {
+      "id": "M02-q09",
+      "type": "multi",
+      "difficulty": 2,
+      "prompt": "Select every real advantage of a warmup-stable-decay (WSD) schedule over a single cosine schedule for a long pretraining run.",
+      "options": [
+        {
+          "text": "Checkpoints from the stable phase can each be decayed briefly to give finished models for several token budgets from one run",
+          "correct": true,
+          "why": "True. Cosine is tied to a total length $T$ fixed in advance; WSD's constant phase is length-agnostic."
+        },
+        {
+          "text": "You can extend training by continuing the stable phase without re-warming",
+          "correct": true,
+          "why": "True. A finished cosine run has a tiny LR; extending it needs a new warmup and hurts. WSD just keeps going at the peak."
+        },
+        {
+          "text": "The decay phase is a natural slot to switch to high-quality and long-context data (mid-training)",
+          "correct": true,
+          "why": "True. Labs anneal on their best data while the LR drops; Kimi K2 and DeepSeek-V3 both do a late low-LR phase."
+        },
+        {
+          "text": "The loss during the stable phase is lower than with cosine at the same step",
+          "correct": false,
+          "why": "False. At high constant LR the loss stays above cosine's; it drops sharply only during the decay, ending at or slightly below cosine."
+        },
+        {
+          "text": "WSD removes the need for warmup",
+          "correct": false,
+          "why": "False. The W in WSD is warmup; it is still needed for the reasons warmup always exists."
+        }
+      ],
+      "explanation": "WSD = warmup, hold the peak, decay over the last 10-20%. It matches cosine's final loss (Hägele et al., 2024) while making runs extensible, enabling cheap scaling-law fits, and giving a clean mid-training phase. The river-valley picture explains the late plunge.",
+      "ref": "Warmup-stable-decay (WSD)"
+    },
+    {
+      "id": "M02-q10",
+      "type": "numeric",
+      "difficulty": 1,
+      "prompt": "A 32B-parameter dense model is trained with mixed-precision AdamW (bf16 weights and gradients, fp32 master weights, fp32 $m$ and $v$). How many GB (10^9 bytes) do these items take in total, before activations?",
+      "answer": 512,
+      "tolerance": 0.02,
+      "unit": "GB",
+      "common_errors": [
+        {
+          "value": 476.8,
+          "why": "That is GiB (2^30 bytes). The question asks GB (10^9 bytes)."
+        },
+        {
+          "value": 384,
+          "why": "You used 12 bytes/param, missing one item (e.g. one Adam moment, or the bf16 gradients). The full list is 2+2+4+4+4 = 16 bytes."
+        },
+        {
+          "value": 64,
+          "why": "That is just the bf16 weights. Training also needs gradients, fp32 master weights and two Adam moments."
+        },
+        {
+          "value": 128,
+          "why": "That is just fp32 weights (4 bytes). Mixed-precision Adam needs 16 bytes per parameter."
+        }
+      ],
+      "explanation": "bf16 weights 2 + bf16 grads 2 + fp32 master 4 + $m$ 4 + $v$ 4 = 16 bytes/param. $32\\times10^9 \\times 16 = 512$ GB, most of an 8×H100 node (640 GB) before activations. Hence ZeRO/FSDP sharding (M13).",
+      "ref": "Optimizer state memory"
+    },
+    {
+      "id": "M02-q11",
+      "type": "numeric",
+      "difficulty": 3,
+      "prompt": "Kimi K2 is an MoE with about 1.0 trillion total and 32B active parameters, trained with Muon. Assume 12 bytes per parameter (bf16 weights 2 + bf16 grads 2 + fp32 master 4 + fp32 momentum 4). How many TB ($10^{12}$ bytes) of weight + gradient + optimizer state does the full model need, summed over all GPUs?",
+      "answer": 12,
+      "tolerance": 0.02,
+      "unit": "TB",
+      "common_errors": [
+        {
+          "value": 0.384,
+          "why": "You used the 32B active parameters. Every expert has weights, gradients and optimizer state whether or not a given token uses it, so memory scales with total parameters."
+        },
+        {
+          "value": 16,
+          "why": "You used AdamW's 16 bytes. Muon keeps one momentum buffer, not two moments, so it is 12 bytes in this accounting."
+        },
+        {
+          "value": 10.91,
+          "why": "That is TiB (2^40 bytes). The question asks TB (10^12 bytes)."
+        }
+      ],
+      "explanation": "$1.0\\times10^{12}$ params $\\times$ 12 bytes $= 12\\times10^{12}$ bytes $= 12$ TB, spread over hundreds of GPUs. Active parameters set compute per token; total parameters set memory.",
+      "ref": "Optimizer state memory"
+    },
+    {
+      "id": "M02-q12",
+      "type": "order",
+      "difficulty": 1,
+      "prompt": "Order the operations of one bf16 training step with AdamW, global-norm clipping and an LR schedule.",
+      "items": [
+        "Forward pass on the batch and compute the loss",
+        "Backward pass to compute gradients",
+        "Compute the global gradient norm and clip it to the threshold (log the pre-clip norm)",
+        "optimizer.step(): AdamW update of the fp32 master weights",
+        "scheduler.step(): set the learning rate for the next step",
+        "Zero the gradients before the next batch"
+      ],
+      "explanation": "Gradients must exist (after backward) before they can be clipped, and they must be clipped before the optimizer consumes them. The scheduler updates the LR for the next step after the update. Zeroing gradients (or letting the next backward overwrite them) prepares the next iteration; with gradient accumulation you would run several forward/backward passes before the clip.",
+      "ref": "Gradient clipping"
+    },
+    {
+      "id": "M02-q13",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "You switch a tuned AdamW run (LR $3\\times10^{-4}$, weight decay 0.1) to Lion. Which starting change is most sensible?",
+      "options": [
+        {
+          "text": "Lower the LR by 3-10× (e.g. $3\\times10^{-5}$ to $10^{-4}$) and raise weight decay by 3-10×",
+          "correct": true,
+          "why": "Correct. Lion's sign update moves every coordinate by $\\pm\\eta$, a larger update norm than Adam's; a smaller LR compensates, and larger $\\lambda$ keeps the effective decay $\\eta\\lambda$ similar."
+        },
+        {
+          "text": "Keep the same LR and weight decay; Lion is a drop-in replacement",
+          "correct": false,
+          "why": "Lion's update norm differs from AdamW's, so the same LR gives much larger steps. Unlike Muon-with-RMS-matching, it does not reuse AdamW's hyperparameters."
+        },
+        {
+          "text": "Raise the LR by 3-10×, because sign updates are small",
+          "correct": false,
+          "why": "Reversed. $\\mathrm{sign}(\\cdot)$ has magnitude 1 in every coordinate, typically larger than Adam's $\\hat m/\\sqrt{\\hat v}$, so Lion needs a smaller LR."
+        },
+        {
+          "text": "Remove weight decay, because Lion has no second moment",
+          "correct": false,
+          "why": "Weight decay is separate from the second moment. Lion uses decoupled weight decay like AdamW, at a larger coefficient."
+        }
+      ],
+      "explanation": "Lion: $\\theta \\leftarrow \\theta - \\eta(\\mathrm{sign}(\\beta_1 m + (1-\\beta_1)g) + \\lambda\\theta)$. Larger per-coordinate updates mean a smaller $\\eta$; to keep $\\eta\\lambda$ (the decay strength) similar, raise $\\lambda$. It saves one state buffer vs Adam.",
+      "ref": "Lion"
+    },
+    {
+      "id": "M02-q14",
+      "type": "mcq",
+      "difficulty": 3,
+      "prompt": "Let the momentum matrix be $M = U\\Sigma V^\\top$ (SVD). Muon is steepest descent under the spectral norm: $\\arg\\min_{\\|\\Delta W\\|_{\\text{op}}\\le\\eta}\\langle M, \\Delta W\\rangle$. What is $\\Delta W$?",
+      "options": [
+        {
+          "text": "$-\\eta\\,UV^\\top$",
+          "correct": true,
+          "why": "Correct. $\\langle M, \\Delta W\\rangle \\ge -\\|M\\|_*\\|\\Delta W\\|_{\\text{op}}$ (nuclear norm is the dual of the spectral norm), with equality at $-\\eta UV^\\top$: all singular values of the update equal to $\\eta$."
+        },
+        {
+          "text": "$-\\eta\\, M/\\|M\\|_F$",
+          "correct": false,
+          "why": "That is steepest descent under the Frobenius (Euclidean) norm: normalized gradient descent. It keeps the singular value spectrum of $M$, so dominant directions still dominate."
+        },
+        {
+          "text": "$-\\eta\\, U\\Sigma^{-1}V^\\top$",
+          "correct": false,
+          "why": "Inverting the singular values over-amplifies tiny, noisy directions without bound. Muon equalizes them to 1; it does not invert them."
+        },
+        {
+          "text": "$-\\eta\\,\\mathrm{sign}(M)$ (element-wise)",
+          "correct": false,
+          "why": "That is steepest descent under the max-norm ($\\ell_\\infty$) on entries, the Lion/signSGD family. It ignores the matrix structure that Muon exploits."
+        }
+      ],
+      "explanation": "Changing the norm changes the steepest direction. Under the spectral norm (which bounds how much a layer's output can change), the answer is the orthogonalized matrix $UV^\\top$. Muon approximates it with 5 Newton-Schulz iterations instead of an SVD.",
+      "ref": "Muon: orthogonalized momentum"
+    },
+    {
+      "id": "M02-q15",
+      "type": "mcq",
+      "difficulty": 3,
+      "prompt": "For a full-rank $1024 \\times 4096$ weight, the orthogonalized update $O = UV^\\top$ has entry RMS $1/\\sqrt{\\max(A,B)} = 1/64 \\approx 0.0156$. Moonlight instead uses $0.2\\cdot O\\cdot\\sqrt{\\max(A,B)}$. Why?",
+      "options": [
+        {
+          "text": "To make the update RMS 0.2 for every matrix shape, matching AdamW's typical update RMS so AdamW's LR and weight decay can be reused",
+          "correct": true,
+          "why": "Correct. Without it, update size depends on the matrix shape, and the LR would need per-shape tuning. RMS 0.2 sits in AdamW's observed 0.2-0.4 range."
+        },
+        {
+          "text": "To make the update exactly orthogonal; Newton-Schulz output is not orthogonal",
+          "correct": false,
+          "why": "A scalar multiple of an orthogonal matrix has the same directions; scaling does not fix approximation error in the singular values."
+        },
+        {
+          "text": "To compensate for the bf16 precision of the Newton-Schulz iteration",
+          "correct": false,
+          "why": "Precision affects error, not a systematic shape-dependent scale. The $\\sqrt{\\max(A,B)}$ factor exists because the RMS of $UV^\\top$ is $1/\\sqrt{\\max(A,B)}$."
+        },
+        {
+          "text": "To add weight decay to Muon",
+          "correct": false,
+          "why": "Weight decay is the separate $\\lambda W$ term in Moonlight's update. The 0.2 scale is about update magnitude."
+        }
+      ],
+      "explanation": "$\\|UV^\\top\\|_F^2 = \\min(A,B)$, spread over $AB$ entries, so RMS $= \\sqrt{\\min/(AB)} = 1/\\sqrt{\\max(A,B)}$. Multiplying by $0.2\\sqrt{\\max(A,B)}$ gives RMS 0.2 for all shapes. Kimi K2 and GLM-4.5 both use this matching.",
+      "ref": "Muon at scale: Moonlight and Kimi K2 MuonClip"
+    },
+    {
+      "id": "M02-q16",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "What does Kimi K2's QK-Clip do when a head's maximum attention logit $S^h_{\\max}$ exceeds $\\tau = 100$?",
+      "options": [
+        {
+          "text": "After the optimizer step, multiplies that head's query and key projection weights by $\\sqrt{\\tau/S^h_{\\max}}$ each, so its logits shrink by $\\tau/S^h_{\\max}$",
+          "correct": true,
+          "why": "Correct. It caps the source of the instability (growing $W_q, W_k$) per head, only where needed, without changing the current forward/backward pass."
+        },
+        {
+          "text": "Clips the attention logits to 100 inside the softmax during the forward pass",
+          "correct": false,
+          "why": "That would change the forward computation and kill gradients for clipped logits. QK-Clip instead rescales weights after the step."
+        },
+        {
+          "text": "Clips the global gradient norm to 100",
+          "correct": false,
+          "why": "Gradient clipping limits one step's size but does not stop weights from steadily growing logits; QK-Clip targets the weights directly."
+        },
+        {
+          "text": "Adds a QK-norm layer to that head",
+          "correct": false,
+          "why": "QK-norm is an architectural alternative. Kimi K2 uses MLA, where QK-norm is hard to apply, which is one reason they designed QK-Clip."
+        }
+      ],
+      "explanation": "With $\\gamma_h = \\min(1, \\tau/S^h_{\\max})$, the query and key weights of head $h$ are scaled by $\\sqrt{\\gamma_h}$ each (for MLA, the shared rotary key is untouched and the head-specific rotary query is scaled by $\\gamma_h$). Kimi K2 trained 15.5T tokens with zero loss spikes this way.",
+      "ref": "Muon at scale: Moonlight and Kimi K2 MuonClip"
+    },
+    {
+      "id": "M02-q17",
+      "type": "free",
+      "difficulty": 3,
+      "prompt": "Show that Shampoo's update $L^{-1/4}GR^{-1/4}$, with $L = GG^\\top$ and $R = G^\\top G$ built from only the current gradient $G = U\\Sigma V^\\top$, equals $UV^\\top$. Then explain what Shampoo's accumulation adds, what it costs for a $5120\\times25600$ matrix, and how SOAP and Muon each make this family practical.",
+      "reference_answer": "With $G = U\\Sigma V^\\top$ (full rank, thin SVD), $GG^\\top = U\\Sigma^2U^\\top$ so $L^{-1/4} = U\\Sigma^{-1/2}U^\\top$, and $G^\\top G = V\\Sigma^2V^\\top$ so $R^{-1/4} = V\\Sigma^{-1/2}V^\\top$. Then $L^{-1/4}GR^{-1/4} = U\\Sigma^{-1/2}U^\\top U\\Sigma V^\\top V\\Sigma^{-1/2}V^\\top = U\\Sigma^{-1/2}\\Sigma\\Sigma^{-1/2}V^\\top = UV^\\top$. So memoryless Shampoo is exactly orthogonalization, the Muon direction. Real Shampoo accumulates $L$ and $R$ over many steps (or uses EMAs), which estimates the curvature/gradient covariance from history and makes the preconditioner smoother than any single gradient. The cost: $L$ is $5120\\times5120$ (26.2M entries) and $R$ is $25600\\times25600$ (655M entries), about 682M numbers for a 131M-parameter matrix, i.e. 5× the parameters, plus eigendecompositions for the inverse fourth roots, which are expensive and numerically delicate. Implementations therefore block matrices (e.g. 1024×1024 blocks) and refresh roots only every k steps; Distributed Shampoo won the AlgoPerf external-tuning track. SOAP runs Adam in the eigenbasis of L and R, updating the second moment in that basis every step, so it tolerates infrequent eigendecompositions. Muon drops the preconditioner state entirely: it keeps only momentum and orthogonalizes it with a few Newton-Schulz matmuls in bf16, costing under 1% extra FLOPs and one buffer of memory.",
+      "rubric": [
+        "Correctly computes $L^{-1/4} = U\\Sigma^{-1/2}U^\\top$ and $R^{-1/4} = V\\Sigma^{-1/2}V^\\top$ and multiplies out to $UV^\\top$",
+        "States that accumulation over steps gives a smoother, history-based preconditioner than one gradient",
+        "Quantifies the cost: L and R of 5120^2 and 25600^2 entries (~682M, several times the 131M parameters) plus eigendecompositions/inverse roots",
+        "Mentions blocking and infrequent root updates as the practical fix for Shampoo",
+        "Explains SOAP (Adam in Shampoo's eigenbasis, robust to rare eigendecompositions) and Muon (momentum + Newton-Schulz, no preconditioner state)"
+      ],
+      "explanation": "Shampoo, SOAP and Muon are one family of matrix-aware optimizers. Muon is the stateless, cheapest member: Shampoo's direction without Shampoo's memory.",
+      "ref": "Shampoo and SOAP"
+    },
+    {
+      "id": "M02-q18",
+      "type": "free",
+      "difficulty": 2,
+      "prompt": "You are planning a 32B dense model trained on 12T tokens with AdamW. Propose the optimizer hyperparameters, batch-size plan and learning-rate schedule. Justify each choice briefly and say how you would pick the peak learning rate.",
+      "reference_answer": "Optimizer: AdamW with beta1 = 0.9, beta2 = 0.95 (short second-moment window, about 20 steps, reacts to gradient-scale changes and prevents oversized steps), epsilon 1e-8 (a large epsilon damps updates for small-gradient parameters, as OLMo 2 found), decoupled weight decay 0.1 applied only to 2D weight matrices (not norms, biases or embeddings), global gradient-norm clipping at 1.0 with the pre-clip norm logged. Batch: ramp from about 4M tokens up to 16M or more tokens over the first few hundred billion tokens, because the critical batch size grows as the loss falls; 16M tokens gives 12e12 / 16e6 = 750,000 steps. Schedule: linear warmup over about 2,000 steps, then WSD: hold the peak LR constant until about 80-90% of training, then decay (linear or 1-sqrt) to near zero (e.g. 1% of peak) over the last 10-20%, while switching to high-quality and long-context data for mid-training. WSD lets me branch decayed checkpoints for evaluation and scaling-law fits and extend the run if needed. Peak LR: not guessed. Run small-scale sweeps (e.g. 100M-1B proxies) and fit LR (and batch size) as a function of model size and data (scaling-law style, or use muP-style parameterization to transfer), then sanity check against public 30B-class recipes, which sit around 2e-4 to 6e-4 (DeepSeek-V3 2.2e-4, OLMo 2 32B 6e-4). If the batch changes, adjust the LR with the square-root rule as a starting point. Monitor loss, gradient norm and max attention logits for spikes; have checkpoint rollback ready.",
+      "rubric": [
+        "Specifies AdamW with beta2 around 0.95 and weight decay ~0.1 on matrices only, with a reason for beta2",
+        "Includes gradient clipping at ~1.0 and warmup",
+        "Gives a batch-size plan in tokens with a ramp, and computes or estimates the number of steps",
+        "Chooses WSD (or cosine/linear) with a clear justification, and places a decay/annealing phase at the end",
+        "Explains how to pick the peak LR from small-scale sweeps or scaling fits (and/or square-root rule when batch changes), not by guessing"
+      ],
+      "explanation": "A good plan copies the patterns that hold across Llama 3, DeepSeek-V3, OLMo 2, SmolLM3 and Kimi K2: beta2 0.95, clip 1.0, wd 0.1, batch ramp, warmup, and a final decay on the best data, with the peak LR set from measured small-scale trends.",
+      "ref": "Worked example: a schedule for a 32B run"
+    }
+  ]
+}

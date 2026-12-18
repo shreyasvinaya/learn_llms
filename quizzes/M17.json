@@ -1,0 +1,481 @@
+{
+ "lesson": "M17",
+ "questions": [
+  {
+   "id": "M17-q01",
+   "type": "mcq",
+   "difficulty": 1,
+   "ref": "Baselines and the advantage",
+   "prompt": "In REINFORCE you replace the reward $R(y)$ with $R(y) - b$, where the baseline $b$ does not depend on the sampled completion $y$. Why does this not bias the gradient estimate?",
+   "options": [
+    {
+     "text": "Because $\\mathbb{E}_{y\\sim\\pi_\\theta}[b\\,\\nabla_\\theta \\log \\pi_\\theta(y)] = b\\,\\nabla_\\theta \\sum_y \\pi_\\theta(y) = b\\,\\nabla_\\theta 1 = 0$.",
+     "correct": true,
+     "why": "Correct. The score function has zero mean under the policy, so any constant (or prompt-dependent) baseline drops out in expectation; it only changes the variance."
+    },
+    {
+     "text": "Because the baseline is usually small compared with the reward, so the bias is negligible.",
+     "correct": false,
+     "why": "This treats the baseline as an approximation error. It is exact: the extra term is zero in expectation for any $b$ that does not depend on $y$, however large. A baseline that is a function of $y$ itself would bias the estimate."
+    },
+    {
+     "text": "Because subtracting a constant from the reward does not change which completion is best.",
+     "correct": false,
+     "why": "True for the argmax, but not the reason. The question is about the gradient estimator; with a single sample, $R - b$ and $R$ give different gradients. Unbiasedness comes from $\\mathbb{E}[\\nabla \\log \\pi] = 0$."
+    },
+    {
+     "text": "Because PPO clipping removes the baseline's effect after the first gradient step.",
+     "correct": false,
+     "why": "Clipping is a separate mechanism for reusing samples. The baseline result holds for plain REINFORCE with no clipping at all."
+    }
+   ],
+   "explanation": "Write the extra term: $\\mathbb{E}_{\\pi_\\theta}[b\\nabla\\log\\pi_\\theta(y)] = b\\sum_y \\pi_\\theta(y)\\frac{\\nabla\\pi_\\theta(y)}{\\pi_\\theta(y)} = b\\nabla\\sum_y\\pi_\\theta(y) = 0$. So the expected gradient is unchanged. The variance drops when $b \\approx \\mathbb{E}[R]$, because then good samples are pushed up and bad samples pushed down instead of everything being pushed up by different amounts. GRPO and RLOO estimate $b$ from other samples of the same prompt."
+  },
+  {
+   "id": "M17-q02",
+   "type": "mcq",
+   "difficulty": 2,
+   "ref": "Importance sampling and PPO clipping",
+   "prompt": "PPO/GRPO clipping with $\\epsilon = 0.2$. A token in a completion with advantage $A = -1$ now has ratio $\\rho_t = \\pi_\\theta/\\pi_{\\text{old}} = 1.5$ (an earlier gradient step on the same batch made it more likely). What does the clipped surrogate $\\min(\\rho_t A, \\mathrm{clip}(\\rho_t, 0.8, 1.2)A)$ do for this token?",
+   "options": [
+    {
+     "text": "It uses the unclipped term $\\rho_t A = -1.5$, so the token still gets a full gradient that pushes its probability down.",
+     "correct": true,
+     "why": "Correct. $\\min(-1.5, -1.2) = -1.5$, the unclipped term, which depends on $\\theta$. PPO is pessimistic: a bad token that became more likely is always corrected."
+    },
+    {
+     "text": "It clips to $1.2 A = -1.2$, so the token gets no gradient.",
+     "correct": false,
+     "why": "This assumes clipping applies whenever $\\rho$ leaves $[1-\\epsilon, 1+\\epsilon]$. The min picks the smaller value; for $A<0$ and $\\rho > 1+\\epsilon$ the unclipped term is smaller, so it is used and the gradient flows."
+    },
+    {
+     "text": "It clips to $0.8 A$, because negative advantages use the lower bound.",
+     "correct": false,
+     "why": "The lower bound only bites when $A<0$ and $\\rho < 1-\\epsilon$ (the token is already less likely than before). Here $\\rho = 1.5$."
+    },
+    {
+     "text": "It gives zero loss, because tokens with negative advantage are masked in GRPO.",
+     "correct": false,
+     "why": "Negative-advantage tokens are central to GRPO: they push wrong completions down. Nothing masks them by default (DeepSeek-V3.2 masks only negative sequences with large policy divergence)."
+    }
+   ],
+   "explanation": "Four cases: $A>0$ and $\\rho>1+\\epsilon$ is clipped (no gradient); $A<0$ and $\\rho<1-\\epsilon$ is clipped; all others use $\\rho A$. Here $A<0$, $\\rho = 1.5$: $\\rho A = -1.5 < -1.2$, so the min takes $\\rho A$ and the gradient $A\\rho\\nabla\\log\\pi$ pushes the token down. Clipping only stops updates that move further in the direction the advantage already asked for."
+  },
+  {
+   "id": "M17-q03",
+   "type": "numeric",
+   "difficulty": 2,
+   "ref": "Worked example: one group",
+   "prompt": "GRPO with $G = 8$ samples for one prompt. Three are correct (reward 1), five are wrong (reward 0). Compute the advantage $\\hat{A} = (r - \\text{mean})/\\text{std}$ of a **correct** sample, using the sample standard deviation (divide by $G-1$, as `torch.std` does). Ignore $\\epsilon$.",
+   "answer": 1.2076,
+   "tolerance": 0.02,
+   "common_errors": [
+    {
+     "value": 1.291,
+     "why": "You used the population std (divide by $G = 8$): $\\sqrt{0.234} = 0.484$. Some implementations do this; the question asks for the sample std, $\\sqrt{1.875/7} = 0.518$."
+    },
+    {
+     "value": 0.625,
+     "why": "You stopped at $r - \\text{mean} = 1 - 0.375$. That is the Dr. GRPO advantage (no std scaling). GRPO divides by the group std."
+    },
+    {
+     "value": -0.7246,
+     "why": "That is the advantage of a wrong sample: $(0 - 0.375)/0.518$. The question asks for a correct one."
+    },
+    {
+     "value": 0.7071,
+     "why": "You may have divided by the std of a Bernoulli with $p=0.5$, or mixed up the mean. Mean $= 3/8 = 0.375$; sum of squared deviations $= 3(0.625)^2 + 5(0.375)^2 = 1.875$."
+    }
+   ],
+   "explanation": "Mean $= 3/8 = 0.375$. Squared deviations: $3 \\times 0.625^2 + 5 \\times 0.375^2 = 1.1719 + 0.7031 = 1.875$. Sample variance $= 1.875/7 = 0.2679$, std $= 0.5176$. Correct sample: $0.625/0.5176 = 1.208$. Wrong sample: $-0.375/0.5176 = -0.725$. The advantages sum to zero over the group: $3(1.208) + 5(-0.725) = 0$."
+  },
+  {
+   "id": "M17-q04",
+   "type": "numeric",
+   "difficulty": 2,
+   "ref": "Worked example: one group",
+   "prompt": "A prompt that the current policy solves with probability $p = 0.6$ (independently per sample). With GRPO group size $G = 6$ and a 0/1 reward, what is the probability that this prompt's group gives **zero** policy gradient?",
+   "answer": 0.050752,
+   "tolerance": 0.02,
+   "common_errors": [
+    {
+     "value": 0.046656,
+     "why": "You counted only the all-correct case $0.6^6$. A group that is all wrong also has zero advantage everywhere; add $0.4^6 = 0.0041$."
+    },
+    {
+     "value": 0.004096,
+     "why": "You counted only the all-wrong case $0.4^6$. All-correct groups also give zero advantage; add $0.6^6 = 0.0467$."
+    },
+    {
+     "value": 0.949248,
+     "why": "That is the probability the group is useful (has at least one correct and one wrong sample). The question asks for the zero-gradient probability, $1 - 0.949$."
+    }
+   ],
+   "explanation": "Every advantage is zero when all rewards in the group are equal: all correct ($0.6^6 = 0.04666$) or all wrong ($0.4^6 = 0.00410$). Total $0.0508$, about 5%. For $p = 0.9$ or $p = 0.05$ with $G = 16$ the waste is 18-44%, which is why recipes filter prompts by pass rate and DAPO drops zero-variance groups."
+  },
+  {
+   "id": "M17-q05",
+   "type": "mcq",
+   "difficulty": 2,
+   "ref": "Dr. GRPO: removing two biases",
+   "prompt": "In the original GRPO loss each sequence's token losses are averaged over its own length, $\\frac{1}{|o_i|}\\sum_t$. Compare two **wrong** answers to the same prompt (same negative advantage): one is 200 tokens, one is 2,000 tokens. What does this normalization do?",
+   "options": [
+    {
+     "text": "Each token of the 2,000-token answer is penalized 10 times less than each token of the 200-token answer, so long wrong answers are discouraged less.",
+     "correct": true,
+     "why": "Correct. Per-token weight is $\\hat{A}/|o_i|$. This is the response-level length bias Dr. GRPO identified: wrong answers drift longer."
+    },
+    {
+     "text": "Both answers get the same per-token penalty, because they share the same advantage.",
+     "correct": false,
+     "why": "They share the advantage, but the $1/|o_i|$ factor divides it by different lengths. Equal per-token weight is what Dr. GRPO and DAPO's token-level loss give."
+    },
+    {
+     "text": "The long answer is penalized more in total, because it has more tokens.",
+     "correct": false,
+     "why": "Its total penalty is $|o_i| \\times \\hat{A}/|o_i| = \\hat{A}$, the same as the short answer's. So the long answer is not penalized more in total, and much less per token."
+    },
+    {
+     "text": "It has no effect on length, because the reward does not depend on length.",
+     "correct": false,
+     "why": "The reward does not, but the gradient weighting does. The loss aggregation alone creates a length preference, even with a length-blind reward."
+    }
+   ],
+   "explanation": "With $\\frac{1}{|o_i|}$ averaging, every sequence contributes the same total weight $\\hat{A}_i$ spread over its tokens. Short correct answers get large per-token pushes; long wrong answers get small per-token penalties. Dr. GRPO divides by a constant (e.g. the max generation length) instead; DAPO divides by the total token count in the batch. Both remove the per-sequence length bias."
+  },
+  {
+   "id": "M17-q06",
+   "type": "mcq",
+   "difficulty": 2,
+   "ref": "DAPO: four fixes for long CoT",
+   "prompt": "DAPO uses an asymmetric clip range, $\\epsilon_{\\text{low}} = 0.2$ and $\\epsilon_{\\text{high}} = 0.28$. What problem does raising only the upper bound address?",
+   "options": [
+    {
+     "text": "Low-probability tokens with positive advantage can only grow by a factor $1+\\epsilon$ per batch; a higher bound lets rare useful tokens grow faster, which slows entropy collapse.",
+     "correct": true,
+     "why": "Correct. A token at probability 0.01 can only reach 0.012 with $\\epsilon=0.2$. Raising $\\epsilon_{\\text{high}}$ gives exploration tokens more room while keeping the lower bound tight."
+    },
+    {
+     "text": "It lets the policy push wrong answers down faster.",
+     "correct": false,
+     "why": "Pushing wrong tokens down is governed by the lower bound ($A<0$, $\\rho < 1-\\epsilon$). DAPO keeps $\\epsilon_{\\text{low}} = 0.2$ precisely to avoid collapsing token probabilities to zero."
+    },
+    {
+     "text": "It removes the need for a reference model, replacing the KL penalty.",
+     "correct": false,
+     "why": "Clipping limits movement relative to $\\pi_{\\text{old}}$ (the sampling policy), not $\\pi_{\\text{ref}}$. DAPO drops the KL for a separate reason: long CoT needs to move far from the initial model."
+    },
+    {
+     "text": "It compensates for the length bias of per-sequence averaging.",
+     "correct": false,
+     "why": "That is the job of DAPO's token-level loss (fix 3), not Clip-Higher."
+    }
+   ],
+   "explanation": "With symmetric clipping, the upper bound caps how much a token's probability can rise per sample batch, and the cap bites hardest on low-probability tokens, which are exactly the exploratory ones. Their gradients are zeroed once clipped, the policy grows confident fast and entropy collapses. Clip-Higher ($\\epsilon_{\\text{high}} = 0.28$) relaxes that cap only in the up direction. CISPO goes further by keeping the gradient of clipped tokens."
+  },
+  {
+   "id": "M17-q07",
+   "type": "mcq",
+   "difficulty": 3,
+   "ref": "GSPO: sequence-level ratios",
+   "prompt": "Why does GSPO make RL more stable for Mixture-of-Experts models such as Qwen3-30B-A3B, compared with GRPO?",
+   "options": [
+    {
+     "text": "After a gradient step, the experts selected for the same tokens change (about 10% in the paper), so per-token ratios jump; GSPO's length-normalized sequence ratio is much less sensitive, so it does not need Routing Replay.",
+     "correct": true,
+     "why": "Correct. Token ratios multiply the routing noise into every token's weight; a geometric mean over the sequence averages it out, and the clip acts on the sequence."
+    },
+    {
+     "text": "GSPO trains only the shared expert, so routing never changes.",
+     "correct": false,
+     "why": "GSPO changes the importance ratio and clipping, not which parameters are trained. All experts are still updated."
+    },
+    {
+     "text": "GSPO adds a load-balancing loss to the RL objective.",
+     "correct": false,
+     "why": "Load balancing is a pretraining concern (M11). GSPO's objective has no balancing term; its MoE benefit comes from the sequence-level ratio."
+    },
+    {
+     "text": "GSPO uses a larger clip range, so routing changes are never clipped.",
+     "correct": false,
+     "why": "The opposite: GSPO's clip range is tiny ($3\\times10^{-4}$ left, $4\\times10^{-4}$ right) because it applies to a length-normalized sequence ratio, which stays close to 1."
+    }
+   ],
+   "explanation": "GRPO's per-token ratio $\\rho_{i,t}$ is a one-sample estimate and is noisy; in MoE, routing changes after each update make it noisier. Qwen worked around this with Routing Replay (reuse old routing in the new forward pass). GSPO defines $s_i = (\\pi_\\theta(o_i)/\\pi_{\\text{old}}(o_i))^{1/|o_i|}$, clips at sequence level and removes the need for Routing Replay. DeepSeek-V3.2's 'keep routing' is a related fix on the train-inference side."
+  },
+  {
+   "id": "M17-q08",
+   "type": "mcq",
+   "difficulty": 2,
+   "ref": "CISPO: clip the weight, keep the gradient",
+   "prompt": "What is the key difference between CISPO and PPO/GRPO-style clipping?",
+   "options": [
+    {
+     "text": "CISPO clips the importance weight and stops its gradient, but every token still contributes $\\hat{\\rho}\\,\\hat{A}\\,\\nabla\\log\\pi$; PPO-style clipping zeroes the gradient of clipped tokens.",
+     "correct": true,
+     "why": "Correct. MiniMax found the clipped tokens were often rare reflective tokens ('However', 'Wait'), and zeroing their gradient hurt learning."
+    },
+    {
+     "text": "CISPO clips the advantage instead of the ratio.",
+     "correct": false,
+     "why": "The advantage is the usual group-normalized reward. CISPO clips the importance-sampling weight."
+    },
+    {
+     "text": "CISPO uses a learned value model to decide which tokens to clip.",
+     "correct": false,
+     "why": "Like GRPO, CISPO has no value model. Clip-Cov (Cui et al.) chooses tokens by covariance, which may be what you are thinking of."
+    },
+    {
+     "text": "CISPO removes importance sampling entirely and is strictly on-policy.",
+     "correct": false,
+     "why": "It keeps importance weights (clipped) precisely so it can run many off-policy update rounds on one batch of rollouts."
+    }
+   ],
+   "explanation": "CISPO's objective is $\\frac{1}{\\sum|o_i|}\\sum_i\\sum_t \\mathrm{sg}(\\hat{\\rho}_{i,t})\\hat{A}_i\\log\\pi_\\theta(o_{i,t})$: REINFORCE with truncated, stop-gradient importance weights. The weight is bounded (variance control) but no token loses its gradient. MiniMax-M1 reports 2x speedup over DAPO on Qwen2.5-32B; Meta's ScaleRL recipe adopted it."
+  },
+  {
+   "id": "M17-q09",
+   "type": "multi",
+   "difficulty": 1,
+   "ref": "DeepSeek-R1-Zero: RL straight from the base model",
+   "prompt": "Which statements about DeepSeek-R1-Zero are correct? Select all that apply.",
+   "options": [
+    {
+     "text": "It was trained with GRPO directly on DeepSeek-V3-Base, with no SFT stage first.",
+     "correct": true,
+     "why": "Correct. That is what 'Zero' means: RL from the base model."
+    },
+    {
+     "text": "Its rewards were rule-based: answer accuracy and a format reward for the think/answer tags.",
+     "correct": true,
+     "why": "Correct. No neural reward model, to avoid reward hacking at scale."
+    },
+    {
+     "text": "Its average response length grew steadily during RL without any reward for length.",
+     "correct": true,
+     "why": "Correct. Reflection and re-checking raise accuracy, so they get reinforced, and they add tokens."
+    },
+    {
+     "text": "It used a process reward model to score each reasoning step.",
+     "correct": false,
+     "why": "R1 lists PRMs under unsuccessful attempts: steps are hard to define and label, and model-based PRMs invite reward hacking."
+    },
+    {
+     "text": "Its outputs were clean and readable, so DeepSeek-R1 added stages only to raise accuracy.",
+     "correct": false,
+     "why": "R1-Zero had poor readability and language mixing. The cold start and the language-consistency reward in R1 were added largely to fix that."
+    }
+   ],
+   "explanation": "R1-Zero: GRPO on V3-Base, accuracy + format rewards, 16 samples per question, AIME 2024 pass@1 from 15.6% to 71.0% (77.9% in the Nature version), response length growing with training and an 'aha moment'. Its weaknesses (readability, language mixing) motivated the R1 pipeline."
+  },
+  {
+   "id": "M17-q10",
+   "type": "order",
+   "difficulty": 1,
+   "ref": "The DeepSeek-R1 pipeline",
+   "prompt": "Put the stages of the DeepSeek-R1 pipeline in order, from base model to the released small models.",
+   "items": [
+    "Cold-start SFT of the base model on thousands of readable long-CoT examples",
+    "Reasoning-oriented RL with GRPO (accuracy, format and language-consistency rewards)",
+    "Rejection sampling from the RL checkpoint plus non-reasoning data, then SFT (~800k samples)",
+    "Second RL stage for all scenarios (rule rewards for reasoning, reward models for helpfulness and harmlessness)",
+    "Distillation: SFT of Qwen2.5 and Llama models on R1 outputs"
+   ],
+   "explanation": "Cold start gives RL a readable starting point; reasoning RL builds the skill; rejection sampling turns RL gains into clean SFT data (about 600k reasoning + 200k non-reasoning samples, 2 epochs from V3-Base); the second RL stage aligns for general use (preference rewards only in the last 400 of 1,700 steps to limit hacking); finally the finished R1 generates data to distill 1.5B-70B dense models."
+  },
+  {
+   "id": "M17-q11",
+   "type": "mcq",
+   "difficulty": 1,
+   "ref": "Process rewards and PRMs",
+   "prompt": "Process reward models beat outcome reward models at reranking solutions in 'Let's Verify Step by Step'. Why did DeepSeek-R1 still not use a PRM for RL training?",
+   "options": [
+    {
+     "text": "Steps are hard to define and label in free-form reasoning, and a model-based PRM invites reward hacking during long RL, for limited gain.",
+     "correct": true,
+     "why": "Correct. These are the reasons R1 lists in 'unsuccessful attempts'. With long CoT, a PRM can also penalize the wrong-then-corrected steps that self-reflection produces."
+    },
+    {
+     "text": "PRMs cannot be used with GRPO, which only accepts a single scalar reward per sequence.",
+     "correct": false,
+     "why": "DeepSeekMath defines a process-supervision version of GRPO: each token's advantage is the sum of normalized step rewards from its step onward."
+    },
+    {
+     "text": "PRMs are only useful for code, not math.",
+     "correct": false,
+     "why": "PRM800K and Math-Shepherd are both math. The issue is training-time robustness and labeling, not the domain."
+    },
+    {
+     "text": "Outcome rewards give denser feedback than process rewards.",
+     "correct": false,
+     "why": "Backwards: process rewards are denser (per step). Outcome rewards are sparse but much harder to game when checked by a program."
+    }
+   ],
+   "explanation": "PRMs are strong test-time verifiers (best-of-N, search). For RL at scale, a neural reward is something the policy can learn to exploit, and step boundaries/labels in long CoT are ill-defined. The 2025 recipes use outcome rewards from programs, plus rubrics or LLM judges where no program exists."
+  },
+  {
+   "id": "M17-q12",
+   "type": "numeric",
+   "difficulty": 2,
+   "ref": "Worked example: the cost of thinking",
+   "prompt": "A Qwen3-32B-shaped model: 64 layers, 64 query heads, 8 KV heads, head dimension 128, KV cache in BF16. How many GiB of KV cache does **one** sequence need when its prompt plus chain of thought reaches 16,384 tokens?",
+   "answer": 4.0,
+   "tolerance": 0.02,
+   "unit": "GiB",
+   "common_errors": [
+    {
+     "value": 2.0,
+     "why": "You forgot the factor 2: both K and V are cached."
+    },
+    {
+     "value": 32.0,
+     "why": "You used 64 query heads. With GQA only the 8 KV heads are cached."
+    },
+    {
+     "value": 4.295,
+     "why": "That is decimal GB ($10^9$ bytes). In GiB ($2^{30}$ bytes) it is exactly 4.0."
+    },
+    {
+     "value": 8.0,
+     "why": "You used 4 bytes per value (FP32). BF16 is 2 bytes."
+    }
+   ],
+   "explanation": "Per token: $2 \\times L \\times n_{kv} \\times d_{\\text{head}} \\times \\text{bytes} = 2 \\times 64 \\times 8 \\times 128 \\times 2 = 262{,}144$ bytes $= 0.25$ MiB. Times 16,384 tokens $= 4{,}294{,}967{,}296$ bytes $= 4.0$ GiB. Long thinking multiplies per-sequence memory, which cuts the number of concurrent sequences and the throughput of both serving and RL rollouts."
+  },
+  {
+   "id": "M17-q13",
+   "type": "numeric",
+   "difficulty": 3,
+   "ref": "Worked example: rollout budget for a 32B model",
+   "prompt": "One RL step for a 32B model: 256 prompts, group size $G = 8$, average completion length 4,000 tokens. Your inference engine sustains 2,000 output tokens/s per GPU. How many GPU-hours does the generation phase of **one step** take (ignore the long tail)?",
+   "answer": 1.1378,
+   "tolerance": 0.02,
+   "unit": "GPU-hours",
+   "common_errors": [
+    {
+     "value": 0.1422,
+     "why": "You forgot the group size: each prompt is sampled $G = 8$ times, so there are 2,048 completions, not 256."
+    },
+    {
+     "value": 68.27,
+     "why": "That is GPU-minutes. Divide by 60."
+    },
+    {
+     "value": 4096,
+     "why": "That is GPU-seconds. Divide by 3,600."
+    }
+   ],
+   "explanation": "Tokens per step $= 256 \\times 8 \\times 4{,}000 = 8{,}192{,}000$. At 2,000 tokens/s/GPU: $8{,}192{,}000 / 2{,}000 = 4{,}096$ GPU-seconds $= 1.14$ GPU-hours. On 16 GPUs that is about 4.3 minutes, before stragglers. For comparison, training on those tokens costs about $6N$ per token $= 6 \\times 32\\times10^9 \\times 8.19\\times10^6 \\approx 1.6\\times10^{18}$ FLOPs, about 1.1 H100 GPU-hours at 40% MFU. Generation is at least as expensive as training, and its long tail idles GPUs, which motivates asynchronous RL."
+  },
+  {
+   "id": "M17-q14",
+   "type": "mcq",
+   "difficulty": 1,
+   "ref": "Train-inference mismatch",
+   "prompt": "What is the train-inference mismatch in RL for LLMs?",
+   "options": [
+    {
+     "text": "The inference engine (e.g. vLLM) and the trainer (e.g. FSDP) compute different token probabilities for the same weights, so 'on-policy' samples are slightly off-policy.",
+     "correct": true,
+     "why": "Correct. Different kernels, precision and batch shapes cause it. Fixes: truncated importance sampling, FP32 LM head, keep routing / keep sampling mask."
+    },
+    {
+     "text": "The model is trained on short prompts but used on long prompts at inference.",
+     "correct": false,
+     "why": "That is a train/test distribution shift, a data problem. The mismatch here is numerical, between two implementations of the same policy."
+    },
+    {
+     "text": "The trainer uses an older copy of the weights than the inference engine.",
+     "correct": false,
+     "why": "In async RL the inference engine usually has the older weights (staleness). That is handled by off-policy corrections; the mismatch exists even with identical weights."
+    },
+    {
+     "text": "Training uses teacher forcing while inference samples tokens.",
+     "correct": false,
+     "why": "In RL the trainer scores exactly the tokens that were sampled, so teacher forcing is not the issue. The issue is that the two systems assign them different probabilities."
+    }
+   ],
+   "explanation": "RL losses assume $\\pi_{\\text{old}}$ in the ratio is the distribution that generated the samples. If the trainer recomputes $\\pi_{\\text{old}}$ with different numerics, the ratio is wrong. Truncated importance sampling multiplies by $\\min(\\pi_{\\text{train}}/\\pi_{\\text{infer}}, C)$; MiniMax-M1 fixed most of it by running the LM head in FP32; DeepSeek-V3.2 keeps the inference routing and sampling masks in training."
+  },
+  {
+   "id": "M17-q15",
+   "type": "multi",
+   "difficulty": 2,
+   "ref": "Multi-turn tool use as an MDP",
+   "prompt": "You are setting up agentic RL for a coding agent that runs shell commands in a container and is rewarded if hidden tests pass. Which choices are correct? Select all that apply.",
+   "options": [
+    {
+     "text": "Give tool outputs (command results, file contents) loss mask 0.",
+     "correct": true,
+     "why": "Correct. They are observations, not actions. Training on them teaches the model to predict or hallucinate tool output."
+    },
+    {
+     "text": "Make the test files read-only and keep the hidden tests out of the container.",
+     "correct": true,
+     "why": "Correct. Otherwise the agent can learn to edit or special-case the tests: reward hacking."
+    },
+    {
+     "text": "Use a group baseline over several full trajectories for the same task.",
+     "correct": true,
+     "why": "Correct. GRPO/RLOO-style baselines work at trajectory level for agents too."
+    },
+    {
+     "text": "Use a synchronous batch so every step waits for the slowest trajectory, because async RL cannot handle multi-turn data.",
+     "correct": false,
+     "why": "Async RL is the standard answer to long-tailed agent trajectories (partial rollouts, PipelineRL, slime, prime-rl). Waiting for the slowest trajectory wastes GPUs."
+    },
+    {
+     "text": "Reward the agent for the number of tool calls it makes, to encourage exploration.",
+     "correct": false,
+     "why": "This invites a classic hack: many useless calls. Reward the outcome; at most penalize malformed calls."
+    }
+   ],
+   "explanation": "Agentic RL keeps the RLVR idea (outcome reward from a checker) but the trajectory interleaves model tokens and environment tokens. Mask environment tokens, sandbox the environment and protect the checker, compare whole trajectories within a group, and use asynchronous rollout to absorb very uneven trajectory lengths."
+  },
+  {
+   "id": "M17-q16",
+   "type": "free",
+   "difficulty": 3,
+   "ref": "KL or no KL",
+   "prompt": "You are running GRPO-style RL on your 32B model. Phase A uses only math and code prompts with programmatic checkers. Phase B adds general chat prompts scored by an LLM judge with rubrics. For each phase, would you use a KL penalty to the reference model, and why? Mention one other control you would add in phase B.",
+   "reference_answer": "Phase A: little or no KL ($\\beta = 0$ or very small, e.g. 0.001 with periodic reference resets as in R1). The reward is a program that is hard to exploit, and long-CoT reasoning needs the policy to move far from the SFT model (responses get much longer), so a strong KL fights the behavior you want; DAPO removes it for this reason. Phase B: add a KL penalty (or keep a reference anchor), because an LLM judge is a learned model the policy can exploit (verbosity, flattery, rubric keyword stuffing); KL limits how far the policy can drift to exploit it. Other controls: limit the number of steps with model-based reward (R1 used preference rewards only in its last 400 steps), use rubrics with prescriptive anti-hacking items, a length penalty, a separate held-out judge for evaluation, and read samples.",
+   "rubric": [
+    "Phase A: recommends no KL or a very small one, and justifies it with the verifiable reward being hard to exploit and/or long CoT needing to move far from the reference.",
+    "Phase B: recommends a KL penalty (or equivalent anchoring) because the judge is a learned, exploitable reward.",
+    "Names at least one concrete reward-hacking mode of LLM judges (length, flattery, keyword stuffing, style).",
+    "Names at least one additional control for phase B (limited steps with judge reward, held-out evaluation judge, length penalty, prescriptive rubrics, sample reading)."
+   ],
+   "explanation": "The KL term exists to stop the policy exploiting an imperfect reward. With a program checker that risk is small and the KL mainly slows learning, so 2025 RLVR recipes (DAPO and many others) drop it or keep it tiny. As soon as a learned judge enters the reward, the classic RLHF over-optimization risk returns, and a KL anchor plus limits on judge-reward training are the standard defenses."
+  },
+  {
+   "id": "M17-q17",
+   "type": "free",
+   "difficulty": 2,
+   "ref": "Distillation versus RL for a 32B model",
+   "prompt": "You have a strong 32B base model and API access to a much stronger open reasoning model as a teacher. Sketch the post-training pipeline you would use to get the best reasoning model for a fixed compute budget, and justify the order of the steps with evidence from 2025 reports.",
+   "reference_answer": "1) SFT (distillation) on long-CoT traces from the teacher, filtered by a checker (rejection sampling): DeepSeek-R1-Distill-Qwen-32B reached 72.6% on AIME 2024 from SFT alone, versus 47.0% for R1-Zero-style RL on Qwen2.5-32B-Base after 10k+ steps; Qwen3 found on-policy distillation of an 8B model beat RL (74.4 vs 67.6 AIME'24) at about 1/10 of the GPU-hours. 2) Optionally on-policy distillation (student samples, teacher logits). 3) Then RLVR (GRPO/DAPO/CISPO-style) on math, code and instruction-following prompts filtered to intermediate pass rates, to go beyond the teacher and make answers reliable. 4) A general RL or preference stage (rubrics/judges) with a KL anchor and limited steps for helpfulness and safety, and a thinking-mode / budget control. Distill first because it is cheaper and sets a higher starting point; RL then sharpens and extends it.",
+   "rubric": [
+    "Puts distillation/SFT from the teacher (with filtering) before RL.",
+    "Cites concrete evidence: R1-Distill-Qwen-32B vs RL-from-base at 32B, and/or Qwen3's distillation vs RL cost comparison.",
+    "Includes an RLVR stage after distillation with difficulty-filtered prompts and a named GRPO-family algorithm.",
+    "Includes a general alignment stage or thinking-budget/mode control, with some care about reward hacking (KL, limited steps)."
+   ],
+   "explanation": "2025 evidence is consistent: for models at or below about 32B, distilling from a stronger reasoner is much cheaper than discovering reasoning by RL. RL is still worth running after distillation: it lifts pass@1, improves reliability, and is the only way past the teacher."
+  },
+  {
+   "id": "M17-q18",
+   "type": "free",
+   "difficulty": 3,
+   "ref": "Parallel versus sequential scaling",
+   "prompt": "After RLVR, your model's pass@1 on a math benchmark rose from 40% to 60%, but pass@256 fell slightly compared with the base model. A teammate concludes 'RL made the model worse at reasoning'. Explain what is happening, cite the relevant 2025 findings, and say what you would try if you need the model to solve problems it currently never solves.",
+   "reference_answer": "RLVR sharpens the output distribution toward solutions the base model could already sample: probability mass moves onto correct reasoning paths, so pass@1 (and majority vote) rise, but diversity shrinks (entropy collapse), so with hundreds of samples the base model covers a few problems the RL model no longer explores. This matches Yue et al. (2025) and DeepSeekMath's observation that RL improves Maj@K but not Pass@K. It is not 'worse at reasoning' for deployment, where pass@1 matters, but it shows RL did not expand coverage. To solve currently-unsolved problems: distill from a stronger teacher (Yue et al. find distillation can add new patterns), keep exploration alive during RL (Clip-Higher, CISPO, entropy monitoring, higher temperature), train longer on diverse tasks with KL control and reference resets (ProRL showed pass@k can then improve), and curriculum prompts of intermediate difficulty, since prompts with zero successes give no gradient.",
+   "rubric": [
+    "Explains sharpening: mass moves to already-reachable correct solutions; pass@1 up, diversity/coverage down.",
+    "Cites Yue et al. 2025 (base wins at large k) and/or DeepSeekMath Maj@K vs Pass@K.",
+    "Notes that prompts with zero successes give zero GRPO advantage, so RL cannot learn from them directly.",
+    "Proposes at least two concrete remedies (distillation from stronger teacher, entropy-preserving clipping/CISPO, ProRL-style prolonged diverse RL, curriculum)."
+   ],
+   "explanation": "pass@1 measures reliability; pass@k at large k measures coverage. Current RLVR mostly trades coverage for reliability. Expanding coverage needs new information (a teacher, more pretraining, better exploration or much longer and more diverse RL)."
+  }
+ ]
+}

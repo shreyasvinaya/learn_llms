@@ -1,0 +1,436 @@
+{
+  "lesson": "D02",
+  "questions": [
+    {
+      "id": "D02-q01",
+      "type": "mcq",
+      "difficulty": 1,
+      "prompt": "You are building the main English web corpus for a 32B model from Common Crawl. Which file type should you extract text from?",
+      "options": [
+        {
+          "text": "WARC, re-extracting text from the raw HTML with a good extractor",
+          "correct": true,
+          "why": "Right. WARC has the full HTML, so you control extraction and keep structure (code blocks, tables, math). FineWeb measured a better model from trafilatura-on-WARC than from WET."
+        },
+        {
+          "text": "WET, because it is already plain text and 8% of the size",
+          "correct": false,
+          "why": "Convenience is the trap. WET text keeps menus and boilerplate and loses structure; it is fine for quick experiments but measurably worse for the main corpus."
+        },
+        {
+          "text": "WAT, because it has the metadata and links",
+          "correct": false,
+          "why": "WAT holds JSON metadata (headers, meta tags, links), not the page text. It is useful for link graphs and URL analysis, not as a text source."
+        },
+        {
+          "text": "The CDXJ index, because it lists every URL",
+          "correct": false,
+          "why": "The index tells you where records are (file and byte offsets); it contains no page content. You use it to fetch specific WARC records, not as a corpus."
+        }
+      ],
+      "explanation": "Common Crawl publishes WARC (raw HTTP responses with HTML), WAT (metadata) and WET (Common Crawl's own text extraction). Every serious 2024-2026 corpus re-extracts from WARC because extraction quality measurably affects model quality.",
+      "ref": "WARC, WAT and WET"
+    },
+    {
+      "id": "D02-q02",
+      "type": "mcq",
+      "difficulty": 1,
+      "prompt": "What does the crawl ID `CC-MAIN-2025-51` tell you?",
+      "options": [
+        {
+          "text": "The crawl from 2025, ISO week 51 (December 2025)",
+          "correct": true,
+          "why": "Right. Crawl IDs are CC-MAIN-YEAR-WEEK; CC-MAIN-2025-51 was crawled 4-17 December 2025."
+        },
+        {
+          "text": "The 51st crawl ever made by Common Crawl",
+          "correct": false,
+          "why": "The number is the week of the year, not a running count. Common Crawl has released well over 51 crawls since 2008."
+        },
+        {
+          "text": "A crawl of 51 billion pages",
+          "correct": false,
+          "why": "Recent crawls hold about 2-3 billion pages each. Reading the suffix as a size confuses the naming scheme with the statistics in the release notes."
+        },
+        {
+          "text": "Version 51 of the Common Crawl text extractor",
+          "correct": false,
+          "why": "The ID names a crawl cycle, not software. The same crawl ID labels its WARC, WAT and WET files."
+        }
+      ],
+      "explanation": "Crawls are released roughly monthly as units named CC-MAIN-YYYY-WW. Files live under crawl-data/<CRAWL-ID>/segments/.../{warc,wat,wet}/ on s3://commoncrawl/ (us-east-1) or https://data.commoncrawl.org/.",
+      "ref": "Crawls, dumps and how to access them"
+    },
+    {
+      "id": "D02-q03",
+      "type": "numeric",
+      "difficulty": 2,
+      "prompt": "The WARC files of CC-MAIN-2025-51 total 79.09 TiB (compressed). How many **hours** does it take to download them at a sustained 10 Gbit/s? ($1 \\text{ TiB} = 2^{40}$ bytes.)",
+      "answer": 19.32,
+      "tolerance": 0.02,
+      "unit": "hours",
+      "common_errors": [
+        {
+          "value": 17.58,
+          "why": "You treated 1 TiB as 10^12 bytes (a TB). A TiB is 2^40 = 1.0995 x 10^12 bytes, about 10% more."
+        },
+        {
+          "value": 2.42,
+          "why": "You forgot to convert bytes to bits. The link speed is 10 Gbit/s, so multiply bytes by 8."
+        },
+        {
+          "value": 1159.5,
+          "why": "That is minutes. Divide by 60 again to get hours."
+        },
+        {
+          "value": 1.58,
+          "why": "That is the time for the WET files (6.48 TiB), not the WARC files."
+        }
+      ],
+      "explanation": "$79.09 \\times 2^{40} \\times 8 = 6.957 \\times 10^{14}$ bits. At $10^{10}$ bit/s that is $6.96 \\times 10^4$ s $= 19.3$ h. In practice you process in AWS us-east-1, next to the data, and use the index to fetch only what you need.",
+      "ref": "Worked example: sizing one crawl"
+    },
+    {
+      "id": "D02-q04",
+      "type": "numeric",
+      "difficulty": 1,
+      "prompt": "The February 2025 crawl had 2.6 billion pages and 402 TiB of uncompressed content. What is the average uncompressed size per page, in **KB** (1 KB = 1,000 bytes)?",
+      "answer": 170,
+      "tolerance": 0.02,
+      "unit": "KB",
+      "common_errors": [
+        {
+          "value": 154.6,
+          "why": "You treated 402 TiB as 402 x 10^12 bytes. A TiB is 2^40 bytes."
+        },
+        {
+          "value": 166,
+          "why": "You divided by 1,024 (KiB). The question asks for KB with 1 KB = 1,000 bytes."
+        },
+        {
+          "value": 1360,
+          "why": "You multiplied by 8 (bits). The question asks for bytes, in KB."
+        }
+      ],
+      "explanation": "$402 \\times 2^{40} = 4.42 \\times 10^{14}$ bytes; divided by $2.6 \\times 10^9$ pages gives about $1.70 \\times 10^5$ bytes $= 170$ KB per page. Most of that is HTML markup, scripts and headers; the visible text is a small fraction, which is why extraction and filtering shrink the data so much.",
+      "ref": "Worked example: sizing one crawl"
+    },
+    {
+      "id": "D02-q05",
+      "type": "numeric",
+      "difficulty": 3,
+      "prompt": "Your 32B model will train on 18T tokens. Your math pool has 0.2T unique tokens, and you do not want any source repeated more than 4 epochs. What is the **largest math mix weight, in percent**, you can use?",
+      "answer": 4.44,
+      "tolerance": 0.02,
+      "unit": "%",
+      "common_errors": [
+        {
+          "value": 1.11,
+          "why": "That is the weight for 1 epoch. The limit is 4 epochs, so you may train on 4 x 0.2T = 0.8T math tokens."
+        },
+        {
+          "value": 0.0444,
+          "why": "That is the weight as a fraction, not a percentage. Multiply by 100."
+        },
+        {
+          "value": 22.5,
+          "why": "You divided the budget by the allowed math tokens (18T / 0.8T). The weight is allowed tokens / budget."
+        }
+      ],
+      "explanation": "Allowed math tokens = $4 \\times 0.2\\text{T} = 0.8\\text{T}$. Weight = $0.8\\text{T} / 18\\text{T} = 0.0444 = 4.44\\%$. If you want more math, grow the pool (better PDF extraction, synthetic problems) or concentrate math in a late, shorter stage.",
+      "ref": "Worked example: a 15T-token inventory"
+    },
+    {
+      "id": "D02-q06",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "FineWeb is released under ODC-BY and DCLM-Baseline under CC-BY-4.0. What do these licenses give you?",
+      "options": [
+        {
+          "text": "Rights in the compilation (selection, metadata); each web page inside keeps its own copyright, and Common Crawl's terms still apply",
+          "correct": true,
+          "why": "Right. The dataset authors can only license what they own: their selection and annotations, not the underlying pages."
+        },
+        {
+          "text": "Full rights to every document inside, for any purpose",
+          "correct": false,
+          "why": "This is the most common misreading. The authors do not own the web pages, so they cannot license them. Only corpora like Common Pile, where every document is openly licensed or public domain, give rights in the content."
+        },
+        {
+          "text": "Nothing; these licenses do not apply to datasets",
+          "correct": false,
+          "why": "ODC-BY is written for databases and CC-BY-4.0 covers databases too. They do apply, but to the compilation, with an attribution requirement."
+        },
+        {
+          "text": "Permission to train, but only for non-commercial models",
+          "correct": false,
+          "why": "Neither ODC-BY nor CC-BY has a non-commercial clause; that is CC-BY-NC. The real limit is not commercial use but that the content's own copyright is untouched."
+        }
+      ],
+      "explanation": "Separate the license of the compilation from the rights in the content. Your legal basis for the content of web pages remains fair use (US) or the TDM exception with opt-outs honoured (EU), plus ToS and privacy rules.",
+      "ref": "What \"open\" means for a corpus"
+    },
+    {
+      "id": "D02-q07",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "What is the main engineering lesson of Bartz v. Anthropic (2025)?",
+      "options": [
+        {
+          "text": "How you acquire data matters: training on lawfully bought books was held fair use, but downloading pirated copies was not",
+          "correct": true,
+          "why": "Right. The court split acquisition from training. The piracy part led to a $1.5B settlement, approved in July 2026."
+        },
+        {
+          "text": "All training on copyrighted books is illegal in the US",
+          "correct": false,
+          "why": "The opposite holding on training: the court found training on lawfully acquired books 'exceedingly transformative' and fair use. The liability came from the pirated copies."
+        },
+        {
+          "text": "Any data is safe once it has been used for training, because training is transformative",
+          "correct": false,
+          "why": "Transformative training did not cure the pirated acquisition. Where the copies came from is judged on its own."
+        },
+        {
+          "text": "The case set binding nationwide precedent that training is fair use",
+          "correct": false,
+          "why": "It was a district-court ruling in one case, and the piracy claims ended in a settlement, which sets no precedent. Other courts (Kadrey, Thomson Reuters v. Ross) reasoned differently on different facts."
+        }
+      ],
+      "explanation": "Two separate questions: (1) is training on the work fair use, and (2) were the copies lawfully obtained? Shadow libraries fail the second regardless of the first. In your inventory, pirated sources are red tier.",
+      "ref": "United States: fair use"
+    },
+    {
+      "id": "D02-q08",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "Under Article 4 of the EU DSM Directive, a commercial lab may mine publicly accessible web content for training unless what?",
+      "options": [
+        {
+          "text": "The rights holder has expressly reserved the right, for online content in a machine-readable way (such as robots.txt or similar protocols)",
+          "correct": true,
+          "why": "Right. Article 4 is an opt-out regime. The AI Act requires GPAI providers to have a copyright policy that identifies and respects these reservations."
+        },
+        {
+          "text": "The lab has not obtained a license from every author first",
+          "correct": false,
+          "why": "That would be an opt-in regime. The point of the Article 4 exception is that you do not need individual licenses unless the rights holder has opted out."
+        },
+        {
+          "text": "The lab is not a research organization",
+          "correct": false,
+          "why": "That describes Article 3, the research-only exception without opt-out. Article 4 covers everyone, including commercial developers."
+        },
+        {
+          "text": "The model was trained outside the EU",
+          "correct": false,
+          "why": "Where you trained does not exempt you: the AI Act's copyright obligations apply to models placed on the EU market wherever they were trained."
+        }
+      ],
+      "explanation": "EU law: Article 3 (research, no opt-out) and Article 4 (anyone, with machine-readable opt-out). From 2 August 2025 the AI Act requires GPAI providers to respect these opt-outs and publish a training-content summary; the Code of Practice adds robots.txt compliance and exclusion of piracy sites.",
+      "ref": "European Union: TDM exceptions, opt-outs and the AI Act"
+    },
+    {
+      "id": "D02-q09",
+      "type": "multi",
+      "difficulty": 2,
+      "prompt": "Which statements about robots.txt and AI opt-outs are correct? Select all that apply.",
+      "options": [
+        {
+          "text": "A site that blocks CCBot today can still be present in older Common Crawl dumps",
+          "correct": true,
+          "why": "Right. robots.txt controls future crawls only; archived data is not removed. You decide whether to apply today's opt-outs to old crawls."
+        },
+        {
+          "text": "robots.txt is technically enforced, so a non-compliant crawler cannot fetch the pages",
+          "correct": false,
+          "why": "robots.txt is a voluntary convention (RFC 9309). Nothing technical stops a crawler that ignores it; enforcement comes from law, reputation and services like Cloudflare's bot blocking."
+        },
+        {
+          "text": "Within 2023-2024, about 28%+ of the most critical C4 source tokens became fully restricted",
+          "correct": true,
+          "why": "Right. The Consent in Crisis audit of 14,000 domains found 5%+ of all C4 tokens and 28%+ of critical-source tokens restricted in about a year."
+        },
+        {
+          "text": "Google-Extended lets a site opt out of Gemini training without leaving Google Search",
+          "correct": true,
+          "why": "Right. It is a separate control token so sites can separate search indexing from AI training."
+        },
+        {
+          "text": "If robots.txt allows crawling, the site's terms of service cannot restrict AI use",
+          "correct": false,
+          "why": "ToS are separate from robots.txt, and they often disagree: the same audit found 45% of C4 restricted by terms of service. Track both."
+        }
+      ],
+      "explanation": "robots.txt is voluntary, time-stamped and coarse. Opt-outs grew fast in 2023-2025 (Cloudflare blocked AI crawlers by default from July 2025). Apertus applied January 2025 opt-outs retroactively to all old crawl data, the strictest published practice.",
+      "ref": "robots.txt and AI opt-outs"
+    },
+    {
+      "id": "D02-q10",
+      "type": "mcq",
+      "difficulty": 3,
+      "prompt": "A colleague argues: 'GDPR does not apply to our model, because once training is done the personal data is gone and the weights are anonymous.' What does EDPB Opinion 28/2024 say?",
+      "options": [
+        {
+          "text": "Models trained on personal data are not automatically anonymous; anonymity is assessed case by case against a high bar",
+          "correct": true,
+          "why": "Right. If personal data can be extracted (for example by memorization or targeted prompts), the model may itself contain personal data, so GDPR duties can continue."
+        },
+        {
+          "text": "The colleague is right: weights are numbers, so they cannot contain personal data",
+          "correct": false,
+          "why": "Memorization shows models can reproduce training text, including names and contact details. The EDPB rejected an automatic 'weights are anonymous' rule."
+        },
+        {
+          "text": "GDPR forbids training on any web data that contains personal data",
+          "correct": false,
+          "why": "Too strong. The EDPB said legitimate interest can be a lawful basis if the three-step test (interest, necessity, balancing) is passed, with mitigations like minimization and redaction."
+        },
+        {
+          "text": "GDPR only applies to companies based in the EU",
+          "correct": false,
+          "why": "GDPR applies to processing EU residents' data, wherever the processor is. Italy's Garante fined US-based OpenAI EUR 15M in December 2024."
+        }
+      ],
+      "explanation": "Practical consequences: document a lawful basis and balancing test, minimize (exclude PII-heavy sites), redact PII, check memorization, and keep per-document provenance so you can find and remove a person's data from the corpus for future models.",
+      "ref": "Personal data and GDPR"
+    },
+    {
+      "id": "D02-q11",
+      "type": "order",
+      "difficulty": 2,
+      "prompt": "Order these corpora by their published token count, smallest first.",
+      "items": [
+        "FineWeb-Edu (1.3T tokens)",
+        "Dolma (3T tokens)",
+        "Nemotron-CC (6.3T tokens)",
+        "FineWeb (15T tokens)",
+        "RedPajama-v2 (30.4T deduplicated tokens)",
+        "DCLM-Pool (240T tokens)"
+      ],
+      "explanation": "FineWeb-Edu is a strict filter of FineWeb (1.3T). Dolma is a curated multi-source corpus (3T). Nemotron-CC keeps more of Common Crawl through quality buckets and rephrasing (6.3T, 4.4T real + 1.9T synthetic). FineWeb is lightly filtered English web from 96 crawls (15T). RedPajama-v2 is minimally filtered text from 84 crawls in 5 languages with quality signals (30.4T after dedup). DCLM-Pool is the raw 240T-token pool from which DCLM-Baseline (about 4T) is filtered. The ordering also tracks filtering strictness: the stricter the filter, the fewer tokens remain.",
+      "ref": "The lineage"
+    },
+    {
+      "id": "D02-q12",
+      "type": "mcq",
+      "difficulty": 1,
+      "prompt": "Which of these sources belongs in the red tier (do not use) of a source inventory?",
+      "options": [
+        {
+          "text": "A Books3-style dump of pirated in-copyright books",
+          "correct": true,
+          "why": "Right. Shadow-library books are the clearest legal risk in pretraining data: acquisition by piracy was the core liability in Bartz v. Anthropic."
+        },
+        {
+          "text": "Institutional Books 1.0 (public-domain volumes)",
+          "correct": false,
+          "why": "Public-domain books are green tier. Old age and OCR noise are quality issues, not legal ones."
+        },
+        {
+          "text": "US federal court opinions and agency reports",
+          "correct": false,
+          "why": "US federal government works are not protected by copyright (17 U.S.C. section 105): green tier."
+        },
+        {
+          "text": "Permissively licensed code from The Stack v2",
+          "correct": false,
+          "why": "MIT, Apache-2.0 and BSD code allows reuse with attribution: green to yellow tier, with opt-outs honoured."
+        }
+      ],
+      "explanation": "Green: public domain, permissive licenses, government works, licensed data. Yellow: general web under fair use/TDM with opt-outs honoured, share-alike, mixed licenses, redacted personal data. Red: pirated, circumvented, opted-out, ToS-forbidden or leaked data.",
+      "ref": "A practical risk tiering"
+    },
+    {
+      "id": "D02-q13",
+      "type": "mcq",
+      "difficulty": 1,
+      "prompt": "A teammate proposes: 'FineWeb (15T) + DCLM-Baseline (4T) + Nemotron-CC (6.3T) gives us 25T tokens of English web, more than enough.' What is wrong?",
+      "options": [
+        {
+          "text": "All three are built from Common Crawl and overlap heavily, so their union after dedup is far smaller than the sum",
+          "correct": true,
+          "why": "Right. The same popular pages appear in all three. You must dedup across corpora before counting unique tokens."
+        },
+        {
+          "text": "Nothing; different teams always produce disjoint data",
+          "correct": false,
+          "why": "Different filters on the same source give overlapping subsets. Assuming disjointness double-counts and hides repetition."
+        },
+        {
+          "text": "You cannot legally combine datasets with different licenses",
+          "correct": false,
+          "why": "Combining ODC-BY and CC-BY-4.0 compilations is usually fine with attribution. The real problem here is overlap, not license compatibility."
+        },
+        {
+          "text": "Token counts from different tokenizers can never be compared",
+          "correct": false,
+          "why": "Tokenizer differences change counts by maybe 10-20%, a minor correction. The factor-of-several error comes from overlap."
+        }
+      ],
+      "explanation": "Always count unique tokens after cross-corpus deduplication, re-tokenized with your own tokenizer. Otherwise you overestimate supply and silently repeat the same documents many times.",
+      "ref": "Worked example: a 15T-token inventory"
+    },
+    {
+      "id": "D02-q14",
+      "type": "mcq",
+      "difficulty": 3,
+      "prompt": "Your code crawl finds many GitHub repositories with no LICENSE file. How should you treat them?",
+      "options": [
+        {
+          "text": "As 'all rights reserved' by default; decide an explicit policy (include under fair use/TDM with opt-outs, or exclude) and record it in the data card",
+          "correct": true,
+          "why": "Right. Without a license, copyright law gives no reuse permission by default. Some corpora include such files (The Stack v2 includes unlicensed files) and some exclude them; either way the decision must be explicit."
+        },
+        {
+          "text": "As public domain, because the author did not claim any rights",
+          "correct": false,
+          "why": "Copyright arises automatically on creation; no notice or license file is needed. 'No license' means no permission granted, not public domain."
+        },
+        {
+          "text": "As MIT-licensed, because that is GitHub's default",
+          "correct": false,
+          "why": "GitHub has no default license. Its terms allow viewing and forking on GitHub, not general reuse."
+        },
+        {
+          "text": "As GPL, because open code on GitHub is copyleft by default",
+          "correct": false,
+          "why": "There is no copyleft default either. Inferring any license from the platform is the error; only the repository's actual license counts."
+        }
+      ],
+      "explanation": "Per-file and per-repo license detection (ScanCode, GitHub metadata) is standard. The Stack v2 keeps permissively licensed files and files with no license, excludes copyleft, and honours developer opt-outs. Whatever you choose, write it down.",
+      "ref": "Code"
+    },
+    {
+      "id": "D02-q15",
+      "type": "free",
+      "difficulty": 2,
+      "prompt": "Explain why a pretraining corpus needs per-document provenance and not only a dataset-level data card. List the fields you would store with every document and give two concrete situations where they are needed.",
+      "reference_answer": "A data card describes the dataset as a whole (sources, filters, statistics, risks), but legal and operational questions arrive at the document or domain level, and upstream license labels are often missing or wrong (the Data Provenance Initiative found 70%+ omission and 50%+ error rates). Per-document fields: a stable doc_id (hash of normalized text), source name, original URL, crawl ID (e.g. CC-MAIN-2025-51), WARC record ID, license (SPDX or a policy label like web fair-use/TDM), acquisition date, the date of the robots.txt snapshot checked, and the list of filters/scores it passed. Situations: (1) a publisher sends a takedown or opt-out request: you filter by URL/domain and remove all its documents before the next run; (2) a GDPR erasure request: you find documents containing the person's data via source and URL; (3) the EU training-content summary or an audit: you aggregate tokens by source and license; (4) a quality bug: you trace bad behaviour to a source or filter version. Stored as Parquet columns next to the text, it costs a few hundred bytes per document.",
+      "rubric": [
+        "Distinguishes dataset-level documentation from per-document provenance and says why the latter is needed (requests and audits target specific documents/domains; upstream labels are unreliable)",
+        "Lists at least five sensible fields, including URL or source ID, crawl/version ID, license, acquisition date and filter history",
+        "Gives at least two concrete situations (takedown/opt-out, GDPR erasure, EU training summary or audit, debugging a data issue)",
+        "Mentions that provenance must travel through every pipeline stage (stored alongside the text)"
+      ],
+      "explanation": "Provenance is cheap at write time and impossible to reconstruct later. The WARC-Record-ID and URL captured at extraction time are the anchor for everything else.",
+      "ref": "Provenance tracking"
+    },
+    {
+      "id": "D02-q16",
+      "type": "free",
+      "difficulty": 3,
+      "prompt": "You lead data for a 32B model that will be released with open weights in the EU and the US, trained on 15T tokens. Write the core of your source policy: which source categories you include and exclude, how you handle opt-outs, personal data and documentation, and one concrete supply problem your inventory reveals and how you fix it.",
+      "reference_answer": "Include: Common Crawl web (re-extracted from WARC), filtered and deduped (yellow tier); permissively licensed or unlicensed-by-policy code from The Stack v2 with developer opt-outs honoured; public-domain books (Institutional Books, Gutenberg) and licensed or purchased books only; openly licensed papers (arXiv where licensed, PMC OA) with good PDF/LaTeX extraction; Wikipedia and Stack Exchange under CC BY-SA with attribution recorded; government works; licensed data deals where affordable; in-house synthetic rephrasing from models whose terms allow it. Exclude: shadow libraries and pirated content, paywall-circumvented content, ToS-forbidden scrapes (e.g. YouTube transcripts, Reddit outside a license), leaked databases, people-search and other PII-heavy sites, and sites on EU piracy lists. Opt-outs: honour robots.txt for AI crawlers and other machine-readable reservations, applied retroactively to old crawls using a dated snapshot (as Apertus did), costing a few percent of tokens. Personal data: legitimate-interest assessment documented, URL-level exclusion of PII-heavy domains, regex/model PII redaction, memorization checks, and provenance to handle erasure for future versions. Documentation: data card per corpus version, per-document provenance in Parquet, and the EU AI Act public training-content summary and copyright policy. Supply problem: e.g. math at 7% of 15T with ~0.15T unique tokens is 7 epochs; fix by lowering early-stage weight, concentrating math in the final stage, and growing the pool with better PDF extraction and verified synthetic math, keeping every source under ~4 epochs; also dedup across overlapping CC-derived corpora before counting supply.",
+      "rubric": [
+        "Includes and excludes sensible categories, with pirated/shadow-library data and ToS-forbidden scrapes explicitly excluded",
+        "Describes an opt-out policy (robots.txt/machine-readable reservations, including a decision about old crawls) tied to EU Article 4 / AI Act",
+        "Covers personal data: lawful basis, minimization or exclusion of PII-heavy sources, redaction, and the erasure limitation",
+        "Covers documentation: data card, per-document provenance, and the EU training-content summary",
+        "Identifies a concrete supply issue with numbers (epochs above ~4 or cross-corpus overlap) and a credible fix"
+      ],
+      "explanation": "A good policy turns legal constraints into pipeline steps (URL filters, opt-out filters, PII redaction, provenance columns) and checks them against supply with the epoch arithmetic. Expect the web share to be yellow tier; the goal is to make it defensible, documented and opt-out aware, not zero-risk.",
+      "ref": "Building a source inventory for your own 30-40B model"
+    }
+  ]
+}

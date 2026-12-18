@@ -1,0 +1,502 @@
+{
+  "lesson": "M16",
+  "questions": [
+    {
+      "id": "M16-q01",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "What SFT cannot teach",
+      "prompt": "Why can preference data push a model past the quality of its human annotators, while SFT demonstrations usually cannot?",
+      "options": [
+        {
+          "text": "Preference data is always larger than SFT data, and more data always beats better data.",
+          "correct": false,
+          "why": "Size is not the reason, and preference sets are often smaller than SFT sets. The point is what kind of judgment the annotator has to make."
+        },
+        {
+          "text": "Judging which of two answers is better is easier than writing the best answer, so annotators can label quality they could not produce.",
+          "correct": true,
+          "why": "Correct. A rater who cannot write a great proof can often tell which of two proofs is correct. Comparisons can therefore steer the model above its demonstrators."
+        },
+        {
+          "text": "Preference tuning adds new knowledge that was not in pretraining.",
+          "correct": false,
+          "why": "Like SFT, preference tuning mainly reshapes how the model uses what it already knows. Facts not in pretraining are better added with CPT (M14) or retrieval."
+        },
+        {
+          "text": "Preference tuning uses a larger learning rate, so it moves the model further.",
+          "correct": false,
+          "why": "The opposite is usually true: DPO learning rates are typically 10× or more below SFT ones. Moving further is not the same as moving toward better behavior."
+        }
+      ],
+      "explanation": "SFT can only imitate demonstrations, so its quality is capped by the writer, and it has no negative signal. Preference data compares outputs (often the model's own), gives negative signal on the rejected answer, and needs only a judgment, which is easier than production."
+    },
+    {
+      "id": "M16-q02",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "The Bradley-Terry model",
+      "prompt": "A reward model gives two responses to the same prompt the scores 3.0 and 2.0. You then add 10 to every score the model gives for that prompt. Under Bradley-Terry, what happens to the predicted preference probability?",
+      "options": [
+        {
+          "text": "It rises toward 1, because both scores are now large.",
+          "correct": false,
+          "why": "This treats scores as absolute. Bradley-Terry uses only the difference $r_w - r_l$, which stays 1.0."
+        },
+        {
+          "text": "It stays at $\\sigma(1) \\approx 0.731$, because only the score difference matters.",
+          "correct": true,
+          "why": "Correct. $P = \\sigma(r_w - r_l)$, and a shift added to both scores cancels."
+        },
+        {
+          "text": "It drops to about 0.5, because large scores saturate the sigmoid.",
+          "correct": false,
+          "why": "The sigmoid is applied to the difference, not to each score separately, so the size of each score does not matter."
+        },
+        {
+          "text": "It becomes $\\sigma(13) / \\sigma(12)$.",
+          "correct": false,
+          "why": "This applies the sigmoid to each score and takes a ratio, which is not the Bradley-Terry formula. The model is $\\exp r_w / (\\exp r_w + \\exp r_l) = \\sigma(r_w - r_l)$."
+        }
+      ],
+      "explanation": "$P(y_w \\succ y_l) = \\frac{e^{r_w}}{e^{r_w} + e^{r_l}} = \\sigma(r_w - r_l)$. Adding a constant per prompt changes nothing. This shift invariance is also why the prompt-only term $\\beta \\log Z(x)$ cancels in the DPO derivation."
+    },
+    {
+      "id": "M16-q03",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "The KL-regularized objective",
+      "prompt": "In RLHF you maximize $\\mathbb{E}[r_\\phi(x,y)] - \\beta\\,\\mathbb{D}_{KL}(\\pi_\\theta \\Vert \\pi_{\\text{ref}})$. Which is the most important reason for the KL term?",
+      "options": [
+        {
+          "text": "It makes PPO converge faster by smoothing the gradient.",
+          "correct": false,
+          "why": "Speed is not the goal; the KL term often slows reward growth. Its job is to limit where the policy can go."
+        },
+        {
+          "text": "The reward model is only accurate near the distribution it was trained on, so the KL term keeps the policy where the reward can be trusted and stops it from exploiting RM errors.",
+          "correct": true,
+          "why": "Correct. Far from $\\pi_{\\text{ref}}$ the RM is extrapolating, and the policy finds outputs it overrates (reward hacking). The KL term also preserves fluency and stops collapse to one output."
+        },
+        {
+          "text": "It replaces the need for a value model.",
+          "correct": false,
+          "why": "PPO still uses a value model for advantages; the KL term enters as a per-token reward. Removing the value model is GRPO's idea (M17), and it is not related to the KL term."
+        },
+        {
+          "text": "It makes the reward model's scores comparable across prompts.",
+          "correct": false,
+          "why": "The KL term is about the policy's distribution, not about calibrating the RM. Reward normalization is a separate implementation detail."
+        }
+      ],
+      "explanation": "The KL penalty keeps $\\pi_\\theta$ near $\\pi_{\\text{ref}}$, where the reward model is accurate, which preserves the SFT model's abilities and prevents collapse. InstructGPT used $\\beta = 0.02$; Llama 2 used 0.01 for 7B/13B and 0.005 for 34B/70B."
+    },
+    {
+      "id": "M16-q04",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "The four models",
+      "prompt": "In RLHF with PPO, which model predicts the expected future reward at each token and is used as the baseline for advantages?",
+      "options": [
+        {
+          "text": "The reward model.",
+          "correct": false,
+          "why": "The reward model scores a finished response once. The per-token expectation of future reward is the value model's job, though the value model is often initialized from the RM."
+        },
+        {
+          "text": "The reference model.",
+          "correct": false,
+          "why": "The reference model is the frozen SFT copy; it only gives log-probs for the KL penalty."
+        },
+        {
+          "text": "The value model (critic).",
+          "correct": true,
+          "why": "Correct. $V_\\psi(s_t)$ estimates expected future reward; GAE uses it to compute $\\delta_t = r_t + \\gamma V(s_{t+1}) - V(s_t)$."
+        },
+        {
+          "text": "The policy model's own LM head.",
+          "correct": false,
+          "why": "The LM head outputs a distribution over next tokens, not a value estimate. A separate scalar head (critic) is needed."
+        }
+      ],
+      "explanation": "PPO for LLMs runs four models: policy (trained), reference (frozen, for KL), reward model (frozen, scores the response) and value model (trained, per-token baseline). The value model is the reason PPO needs two trained networks."
+    },
+    {
+      "id": "M16-q05",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "Deriving DPO from the KL-regularized objective",
+      "prompt": "In the DPO derivation, the reward is written as $r(x,y) = \\beta \\log \\frac{\\pi^*(y \\mid x)}{\\pi_{\\text{ref}}(y \\mid x)} + \\beta \\log Z(x)$. Why can DPO train without ever computing $Z(x)$?",
+      "options": [
+        {
+          "text": "Because $Z(x) = 1$ for any normalized policy.",
+          "correct": false,
+          "why": "$Z(x) = \\sum_y \\pi_{\\text{ref}}(y \\mid x) e^{r(x,y)/\\beta}$ is generally not 1; it depends on the reward. It is not computed because it cancels, not because it is trivial."
+        },
+        {
+          "text": "Because the Bradley-Terry model uses only the difference of rewards for the same prompt, and $\\beta \\log Z(x)$ is the same for both responses, so it cancels.",
+          "correct": true,
+          "why": "Correct. Both responses share prompt $x$, so the $\\beta \\log Z(x)$ terms are equal and subtract away."
+        },
+        {
+          "text": "Because DPO estimates $Z(x)$ by sampling from the policy during training.",
+          "correct": false,
+          "why": "DPO does no sampling at all; it trains on fixed pairs. Avoiding sampling and the partition function is its main advantage."
+        },
+        {
+          "text": "Because $Z(x)$ is absorbed into $\\beta$, which is tuned as a hyperparameter.",
+          "correct": false,
+          "why": "$\\beta$ is a fixed constant shared by all prompts, while $Z(x)$ differs per prompt. One constant cannot absorb a per-prompt quantity."
+        }
+      ],
+      "explanation": "Step 1: the KL-regularized optimum is $\\pi^* = \\pi_{\\text{ref}} e^{r/\\beta} / Z(x)$. Step 2: invert to express $r$ through $\\pi^*$. Step 3: plug into $\\sigma(r_w - r_l)$; the prompt-only term cancels. The intractable sum over all responses disappears, leaving a loss that needs only log-probs of the two responses."
+    },
+    {
+      "id": "M16-q06",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "The role of beta",
+      "prompt": "You raise DPO's $\\beta$ from 0.1 to 0.5 and keep everything else the same. What do you expect?",
+      "options": [
+        {
+          "text": "The policy moves further from the reference, because preferences are weighted 5× more.",
+          "correct": false,
+          "why": "This reads $\\beta$ as a preference strength. It is the KL coefficient: a larger $\\beta$ saturates the sigmoid with smaller log-ratio changes, so the loss vanishes sooner and the policy moves less."
+        },
+        {
+          "text": "The loss reaches near zero with smaller changes in log-ratios, so the policy stays closer to the reference.",
+          "correct": true,
+          "why": "Correct. With $h = \\beta \\times (\\text{log-ratio gap})$, a gap of 7 nats gives $h = 0.7$ at $\\beta = 0.1$ but $h = 3.5$ at $\\beta = 0.5$ (loss 0.03): the pair stops pushing."
+        },
+        {
+          "text": "Nothing, because $\\beta$ cancels in the gradient.",
+          "correct": false,
+          "why": "$\\beta$ multiplies the gradient and sets the per-example weight $\\sigma(\\hat{r}_l - \\hat{r}_w)$. It does not cancel."
+        },
+        {
+          "text": "The initial loss changes from 0.693 to a smaller value.",
+          "correct": false,
+          "why": "At initialization $\\pi_\\theta = \\pi_{\\text{ref}}$, so all log-ratios are 0 and $h = 0$ for any $\\beta$. The initial loss is always $\\ln 2 = 0.693$."
+        }
+      ],
+      "explanation": "$\\beta$ is the KL strength. Larger $\\beta$: stronger anchor, earlier saturation, smaller drift. Smaller $\\beta$: the policy must move further to reach the same margin. Typical values: 0.1 (DPO paper, Llama 3); length-normalized DPO uses larger values (Tülu 3: 5) because per-token log-ratios are small."
+    },
+    {
+      "id": "M16-q07",
+      "type": "mcq",
+      "difficulty": 3,
+      "ref": "The DPO loss and its gradient",
+      "prompt": "During DPO, the loss falls and reward accuracy rises to 85%, but you see that $\\log \\pi_\\theta(y_w \\mid x)$ for chosen responses has *decreased* by 15 nats on average. What is the best interpretation?",
+      "options": [
+        {
+          "text": "There is a sign bug: the loss must be increasing the rejected log-probs.",
+          "correct": false,
+          "why": "Rising reward accuracy shows the margin is growing in the right direction. A falling chosen log-prob is a known property of DPO, not by itself a sign bug."
+        },
+        {
+          "text": "This is likelihood displacement: DPO only raises the gap, so both log-probs can fall as long as the rejected one falls faster; probability mass moves to other responses. Consider an NLL term on chosen responses and check generations.",
+          "correct": true,
+          "why": "Correct. The loss depends on $(\\log\\pi_w - \\log\\pi_{\\text{ref},w}) - (\\log\\pi_l - \\log\\pi_{\\text{ref},l})$ only. Llama 3 adds an NLL term (0.2) on chosen responses; DPO-Positive and APO address the same issue."
+        },
+        {
+          "text": "The reference model is being updated by mistake.",
+          "correct": false,
+          "why": "A changing reference would shift the log-ratios, but the observation is about the policy's own log-prob, which DPO is free to lower. No reference update is needed to explain it."
+        },
+        {
+          "text": "It means $\\beta$ is too large.",
+          "correct": false,
+          "why": "Large $\\beta$ keeps the policy *closer* to the reference, which would make large drops in log-prob less likely, not more."
+        }
+      ],
+      "explanation": "The DPO gradient raises $\\log\\pi(y_w)$ and lowers $\\log\\pi(y_l)$ with the same weight, but in practice the shared structure of similar responses makes both fall. Razin et al. (2024) call this likelihood displacement; it can push probability onto responses in neither set. Monitor both log-probs, not only the loss."
+    },
+    {
+      "id": "M16-q08",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "KTO",
+      "prompt": "Your product logs thumbs-up and thumbs-down on single responses; you have almost no paired comparisons for the same prompt. Which method fits this data without inventing pairs?",
+      "options": [
+        {
+          "text": "DPO",
+          "correct": false,
+          "why": "DPO needs a chosen and a rejected response for the same prompt. Pairing random good and bad responses from different prompts breaks the derivation, which relies on a shared $x$."
+        },
+        {
+          "text": "SimPO",
+          "correct": false,
+          "why": "SimPO drops the reference model but still needs pairs for the same prompt to form its margin."
+        },
+        {
+          "text": "KTO",
+          "correct": true,
+          "why": "Correct. KTO scores each single response against a reference point $z_0$ and needs only a desirable/undesirable label."
+        },
+        {
+          "text": "IPO",
+          "correct": false,
+          "why": "IPO changes DPO's loss shape to a squared target, but it still uses paired comparisons."
+        }
+      ],
+      "explanation": "KTO (Ethayarajh et al. 2024) uses $v = \\lambda_D\\sigma(\\beta(\\hat r - z_0))$ for desirable and $\\lambda_U\\sigma(\\beta(z_0 - \\hat r))$ for undesirable responses, with $\\hat r = \\log \\pi_\\theta/\\pi_{\\text{ref}}$ and $z_0$ a batch estimate of the KL. The weights $\\lambda_D, \\lambda_U$ handle unbalanced labels."
+    },
+    {
+      "id": "M16-q09",
+      "type": "mcq",
+      "difficulty": 3,
+      "ref": "IPO",
+      "prompt": "What failure of DPO does IPO's loss $\\left(h - \\frac{1}{2\\tau}\\right)^2$ (with $h$ the log-ratio gap) address?",
+      "options": [
+        {
+          "text": "When a pair is always preferred the same way, the Bradley-Terry likelihood is maximized only as the gap goes to infinity, so DPO keeps pushing and the KL anchor stops working; IPO regresses to a finite target gap.",
+          "correct": true,
+          "why": "Correct. With deterministic preferences $\\log\\sigma(h)$ keeps improving as $h \\to \\infty$. The squared loss has its minimum at $h = 1/(2\\tau)$ and pushes back beyond it."
+        },
+        {
+          "text": "DPO needs a reward model, and IPO removes it.",
+          "correct": false,
+          "why": "DPO already has no explicit reward model; that is its main point. IPO keeps the reference model and pairs and changes only the loss shape."
+        },
+        {
+          "text": "DPO cannot use unpaired data; IPO can.",
+          "correct": false,
+          "why": "That describes KTO. IPO still uses paired preferences."
+        },
+        {
+          "text": "DPO is biased toward long responses; IPO normalizes by length.",
+          "correct": false,
+          "why": "Length normalization is SimPO's and length-normalized DPO's fix. IPO's change is a bounded target, not a per-token average."
+        }
+      ],
+      "explanation": "With finite data most pairs look deterministic ($P = 1$). DPO's sigmoid loss never stops rewarding a larger gap, which can overfit and drift far from the reference. IPO (Azar et al. 2023) turns the problem into regression to a finite gap $1/(2\\tau)$."
+    },
+    {
+      "id": "M16-q10",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "Reward over-optimization",
+      "prompt": "During PPO the training (proxy) reward rises steadily for 2,000 steps. Held-out human ratings rise until step 800, then fall. What is happening, and what is the right response?",
+      "options": [
+        {
+          "text": "The human raters are getting tired; trust the reward model and keep training.",
+          "correct": false,
+          "why": "This trusts the proxy over the target. Gao et al. (2022) showed exactly this pattern with a gold reward: the proxy keeps rising while true quality peaks and falls."
+        },
+        {
+          "text": "The learning rate is too low; increase it to reach the higher reward faster.",
+          "correct": false,
+          "why": "A higher learning rate would reach the over-optimized region faster. The problem is the proxy diverging from the target, not speed."
+        },
+        {
+          "text": "Reward over-optimization: the policy has moved far enough from the reference that it exploits RM errors. Stop near the peak (by KL or held-out eval), raise the KL coefficient, or improve and refresh the RM.",
+          "correct": true,
+          "why": "Correct. Goodhart's law: optimize a proxy hard and it stops tracking the target. A KL budget, early stopping on held-out evals, larger or ensembled RMs and on-policy RM refreshes are the standard fixes."
+        },
+        {
+          "text": "The value model has diverged; reinitialize it from the reward model.",
+          "correct": false,
+          "why": "A broken value model would show as unstable training reward, not a smooth rise. The divergence between proxy and true reward points at the reward model, not the critic."
+        }
+      ],
+      "explanation": "Gao et al. fit the gold reward as $d(\\alpha - \\beta \\log d)$ for RL, with $d = \\sqrt{\\mathbb{D}_{KL}}$: it rises, peaks and falls as the policy moves away from its start. Larger RMs push the peak out. Always early-stop on a held-out judge or human eval, not on the training reward."
+    },
+    {
+      "id": "M16-q11",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "RLAIF and Constitutional AI",
+      "prompt": "Which description matches Constitutional AI (Bai et al., 2022)?",
+      "options": [
+        {
+          "text": "Humans write a list of principles; the model critiques and revises its own harmful responses for SFT, and then an AI labels preference pairs by the principles for RL.",
+          "correct": true,
+          "why": "Correct. Stage 1 (SL-CAI): critique and revision. Stage 2 (RL-CAI): AI preference labels → preference model → RL."
+        },
+        {
+          "text": "A legal team reviews each training example for compliance before SFT.",
+          "correct": false,
+          "why": "The 'constitution' is a short list of natural-language principles used by the model itself, not a human review process."
+        },
+        {
+          "text": "The model is trained with DPO on human-labeled harmlessness pairs.",
+          "correct": false,
+          "why": "The point of Constitutional AI is to replace human harmlessness labels with AI labels guided by principles."
+        },
+        {
+          "text": "Hard-coded filters block outputs that match banned keywords.",
+          "correct": false,
+          "why": "Output filters are a deployment safeguard, not a training method. CAI changes the model's behavior through training."
+        }
+      ],
+      "explanation": "Constitutional AI uses written principles to drive (1) self-critique and revision for SFT and (2) AI preference labels for RL (RLAIF). Humans still write the principles. Kimi K2's rubric-based self-critique reward is a 2025 descendant of this idea."
+    },
+    {
+      "id": "M16-q12",
+      "type": "multi",
+      "difficulty": 2,
+      "ref": "Why on-policy data matters",
+      "prompt": "Which statements are good reasons that on-policy (online or iterative) preference data tends to beat a single pass of offline DPO on a public preference set? Select all that apply.",
+      "options": [
+        {
+          "text": "On-policy samples contain your own model's typical errors, so the gradient fixes the failures your model actually makes.",
+          "correct": true,
+          "why": "Correct. Offline pairs from other models rarely show your model's particular verbosity or hallucinations."
+        },
+        {
+          "text": "When both responses are very unlikely under the policy, DPO changes log-probs of text the model would never produce, which may not transfer to what it does produce.",
+          "correct": true,
+          "why": "Correct. Off-policy pairs can be uninformative for the current policy's behavior."
+        },
+        {
+          "text": "The RLHF objective takes its expectation over samples from the policy itself, so fixed data matches it only if it comes from near the optimal policy.",
+          "correct": true,
+          "why": "Correct. DPO recovers the RLHF optimum under assumptions about data coverage that offline data often violates."
+        },
+        {
+          "text": "On-policy data removes the need for any reward model or judge.",
+          "correct": false,
+          "why": "The opposite: on-policy data must be labeled, by humans, a reward model, an LLM judge or a verifier, every round."
+        },
+        {
+          "text": "Offline DPO cannot use a KL penalty.",
+          "correct": false,
+          "why": "Offline DPO has an implicit KL anchor through $\\beta$ and the reference model. The issue is data distribution, not a missing KL term."
+        }
+      ],
+      "explanation": "Online data targets the current model's mistakes and matches the on-policy objective. Iterative DPO (Llama 3's six rounds, Self-Rewarding LMs) gets most of the benefit while keeping each round offline. Xu et al. (2024) and Tang et al. (2024) document the online-offline gap."
+    },
+    {
+      "id": "M16-q13",
+      "type": "numeric",
+      "difficulty": 2,
+      "ref": "Worked example: one DPO step by hand",
+      "prompt": "One preference pair, $\\beta = 0.2$. Sequence log-probs: chosen policy $-80.0$, chosen reference $-84.0$; rejected policy $-95.0$, rejected reference $-94.0$. What is the DPO loss for this pair (natural log)?",
+      "answer": 0.3133,
+      "tolerance": 0.01,
+      "common_errors": [
+        {
+          "value": 0.00672,
+          "why": "You forgot to multiply by $\\beta$: you used $h = 5$ instead of $h = 0.2 \\times 5 = 1.0$."
+        },
+        {
+          "value": 1.3133,
+          "why": "You swapped chosen and rejected (sign error): $-\\log\\sigma(-1)$. The chosen log-ratio (+4) enters with a plus sign."
+        },
+        {
+          "value": 0.0486,
+          "why": "You ignored the reference model and used $\\beta(\\log\\pi_w - \\log\\pi_l) = 0.2 \\times 15 = 3$. DPO uses log-ratios against the reference."
+        },
+        {
+          "value": 0.6931,
+          "why": "That is the loss at initialization, when policy equals reference. Here the policy has already moved, so $h \\neq 0$."
+        }
+      ],
+      "explanation": "Chosen log-ratio $= -80 - (-84) = +4$; rejected log-ratio $= -95 - (-94) = -1$. Implicit rewards: $0.2 \\times 4 = 0.8$ and $0.2 \\times (-1) = -0.2$. Margin $h = 1.0$. Loss $= -\\log\\sigma(1.0) = \\log(1 + e^{-1}) = 0.313$."
+    },
+    {
+      "id": "M16-q14",
+      "type": "numeric",
+      "difficulty": 2,
+      "ref": "Advantages and GAE",
+      "prompt": "A 3-token response. $\\gamma = 1$, $\\lambda = 0.9$. Value estimates $V(s_0) = 0.2$, $V(s_1) = 0.3$, $V(s_2) = 0.5$, and $V(s_3) = 0$ (episode over). Rewards: $r_0 = 0$, $r_1 = 0$, $r_2 = 0.8$ (no KL term). Compute the GAE advantage $A_0$ of the first token.",
+      "answer": 0.523,
+      "tolerance": 0.01,
+      "common_errors": [
+        {
+          "value": 0.6,
+          "why": "You used $\\lambda = 1$ (return minus baseline: $0.8 - 0.2$). With $\\lambda = 0.9$ later TD errors are discounted by $0.9$ and $0.81$."
+        },
+        {
+          "value": 0.1,
+          "why": "You used only $\\delta_0$, which is $\\lambda = 0$. GAE with $\\lambda = 0.9$ adds the discounted later TD errors."
+        },
+        {
+          "value": 0.55,
+          "why": "You weighted $\\delta_2$ by $\\lambda$ instead of $\\lambda^2$. The weight on $\\delta_{t+l}$ is $(\\gamma\\lambda)^l$."
+        },
+        {
+          "value": 0.8,
+          "why": "You used the raw return without subtracting the baseline $V(s_0)$. An advantage measures better-than-expected, so the value estimate must be subtracted."
+        }
+      ],
+      "explanation": "$\\delta_2 = 0.8 + 0 - 0.5 = 0.3$; $\\delta_1 = 0 + 0.5 - 0.3 = 0.2$; $\\delta_0 = 0 + 0.3 - 0.2 = 0.1$. Backward recursion $A_t = \\delta_t + \\gamma\\lambda A_{t+1}$: $A_2 = 0.3$, $A_1 = 0.2 + 0.9 \\times 0.3 = 0.47$, $A_0 = 0.1 + 0.9 \\times 0.47 = 0.523$."
+    },
+    {
+      "id": "M16-q15",
+      "type": "numeric",
+      "difficulty": 3,
+      "ref": "Worked example: memory for PPO on a 32B model",
+      "prompt": "You run PPO on a 70B dense policy. Policy and value model are trained with mixed-precision AdamW (16 bytes/param); the value model is the same size as the policy. Reference and reward model are frozen 70B models in BF16. Ignoring activations, KV cache and the rollout engine, how many GB (1 GB = $10^9$ bytes) do weights and optimizer states take?",
+      "answer": 2520,
+      "tolerance": 0.02,
+      "unit": "GB",
+      "common_errors": [
+        {
+          "value": 1540,
+          "why": "You treated the value model as frozen (2 bytes/param). It is trained, so it needs gradients and Adam states too: 16 bytes/param."
+        },
+        {
+          "value": 4480,
+          "why": "You counted all four models at 16 bytes/param. Reference and reward models are frozen and need only BF16 weights (2 bytes/param)."
+        },
+        {
+          "value": 1260,
+          "why": "This is the DPO footprint (policy trained + reference frozen). PPO adds a trained value model and a frozen reward model."
+        },
+        {
+          "value": 2240,
+          "why": "You counted only the two trained models and forgot the frozen reference and reward models (2 × 140 GB)."
+        }
+      ],
+      "explanation": "Policy $70 \\times 10^9 \\times 16 = 1120$ GB; value 1120 GB; reference $70 \\times 10^9 \\times 2 = 140$ GB; reward 140 GB. Total 2,520 GB, before activations and the inference engine for rollouts. This is why GRPO (no value model) and DPO (no RM, no value, no rollouts) became popular."
+    },
+    {
+      "id": "M16-q16",
+      "type": "order",
+      "difficulty": 1,
+      "ref": "RLHF with PPO",
+      "prompt": "Put the steps of the classic InstructGPT-style RLHF pipeline in order.",
+      "items": [
+        "Fine-tune the base model on human demonstrations (SFT)",
+        "Sample several responses per prompt from the SFT model and have labelers rank them",
+        "Train a reward model on the comparisons with the Bradley-Terry loss",
+        "Optimize the policy with PPO against the reward model, with a KL penalty to the frozen SFT reference",
+        "Evaluate the final policy with held-out human raters or judges"
+      ],
+      "explanation": "SFT first gives a policy that produces reasonable responses and serves as the reference. Its samples are ranked to create comparisons near the policy's distribution, which trains the RM. PPO then optimizes against the RM with a KL penalty to the SFT model. Evaluation must use held-out raters, because the training reward can be over-optimized."
+    },
+    {
+      "id": "M16-q17",
+      "type": "free",
+      "difficulty": 3,
+      "ref": "Deriving DPO from the KL-regularized objective",
+      "prompt": "Sketch the derivation of the DPO loss from the KL-regularized RLHF objective. Name each step and say why the partition function does not need to be computed.",
+      "reference_answer": "Start with $\\max_\\pi \\mathbb{E}_{y\\sim\\pi}[r(x,y)] - \\beta\\,\\mathrm{KL}(\\pi\\Vert\\pi_{\\text{ref}})$. Rewrite it as $-\\beta\\,\\mathbb{E}_{y\\sim\\pi}[\\log \\frac{\\pi(y|x)}{\\pi_{\\text{ref}}(y|x)e^{r/\\beta}}]$. Define $Z(x) = \\sum_y \\pi_{\\text{ref}}(y|x)e^{r(x,y)/\\beta}$ and $\\pi^* = \\pi_{\\text{ref}}e^{r/\\beta}/Z$. The objective becomes $-\\beta\\,\\mathrm{KL}(\\pi\\Vert\\pi^*) + \\beta\\log Z(x)$, maximized at $\\pi = \\pi^*$ since $Z$ does not depend on $\\pi$. Invert: $r(x,y) = \\beta\\log\\frac{\\pi^*(y|x)}{\\pi_{\\text{ref}}(y|x)} + \\beta\\log Z(x)$. Plug into Bradley-Terry $P(y_w\\succ y_l) = \\sigma(r_w - r_l)$: both responses share $x$, so $\\beta\\log Z(x)$ cancels. Parameterize $\\pi^*$ with $\\pi_\\theta$ and maximize the log-likelihood of the observed preferences, giving $\\mathcal{L} = -\\mathbb{E}\\log\\sigma(\\beta\\log\\frac{\\pi_\\theta(y_w|x)}{\\pi_{\\text{ref}}(y_w|x)} - \\beta\\log\\frac{\\pi_\\theta(y_l|x)}{\\pi_{\\text{ref}}(y_l|x)})$. $Z(x)$, a sum over all possible responses, would be intractable, but it never appears because Bradley-Terry depends only on reward differences for the same prompt.",
+      "rubric": [
+        "States the KL-regularized objective with $\\beta$ and the reference policy",
+        "Derives or states the optimal policy $\\pi^* \\propto \\pi_{\\text{ref}}\\exp(r/\\beta)$ with partition function $Z(x)$",
+        "Inverts to express the reward as $\\beta\\log(\\pi^*/\\pi_{\\text{ref}}) + \\beta\\log Z(x)$",
+        "Explains that $\\beta\\log Z(x)$ cancels in the Bradley-Terry difference because both responses share the prompt",
+        "Writes the final DPO loss as a negative log-sigmoid of the difference of scaled log-ratios"
+      ],
+      "explanation": "The key insight is that the policy itself defines a reward (the implicit reward $\\beta\\log\\pi_\\theta/\\pi_{\\text{ref}}$) up to a prompt-only constant, and preference likelihoods ignore prompt-only constants."
+    },
+    {
+      "id": "M16-q18",
+      "type": "free",
+      "difficulty": 2,
+      "ref": "Iterative and online DPO",
+      "prompt": "You have a 32B SFT model and a moderate budget. Design its preference-tuning stage: where the pairs come from, which loss you use, which hyperparameters you watch, and how you guard against reward hacking.",
+      "reference_answer": "Use iterative, on-policy DPO. Each round: take a diverse prompt set (chat, instruction following, safety, some reasoning), sample several responses per prompt from the current policy (optionally plus responses from stronger and weaker models for contrast, as in Tülu 3 or OLMo 3's delta learning), and label pairs with a reward model or an LLM judge with a rubric; humans audit a sample. Train with DPO or length-normalized DPO from the current model as reference, $\\beta$ around 0.1 (or larger for length-normalized), learning rate well below SFT (e.g. $10^{-7}$ to $10^{-6}$ for full fine-tuning), one epoch, and optionally an NLL term on chosen responses to prevent likelihood displacement. Watch loss starting at 0.693, reward accuracy, implicit-reward margin, both chosen and rejected log-probs, response length and refusal rate. Run 2-4 rounds. Guard against hacking: evaluate with a different judge than the one used for labels, use length-controlled win rates, track length and sycophancy probes, read samples each round, and stop when held-out quality stops improving even if training metrics keep rising. If parts of the task are verifiable (math, code), hand them to RLVR afterwards (M17).",
+      "rubric": [
+        "Uses on-policy or iterative data from the current model (not only a static public set) and says how pairs are labeled",
+        "Chooses a loss (DPO or a justified variant) with a reference model and plausible beta and learning rate",
+        "Names monitoring signals beyond the loss (reward accuracy or margin, chosen/rejected log-probs, length)",
+        "Gives concrete defenses against reward hacking (held-out judge, length control, sample reading, early stopping)",
+        "Mentions multiple rounds or how this stage connects to later RL"
+      ],
+      "explanation": "Practice in 2024-2026 (Llama 3, Tülu 3, OLMo 3) converged on on-policy or contrastive pairs, DPO-family losses with careful monitoring, and early stopping on held-out evaluations, with verifiable domains moved to RL."
+    }
+  ]
+}

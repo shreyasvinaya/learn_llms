@@ -1,0 +1,494 @@
+{
+  "lesson": "M14",
+  "questions": [
+    {
+      "id": "M14-q01",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "Why the end of the LR schedule is special",
+      "prompt": "Why do labs put their scarcest, highest-quality data (curated math, textbooks, reasoning traces) into the final learning-rate decay rather than spreading it across all of pretraining?",
+      "options": [
+        {
+          "text": "Because high-quality data would cause loss spikes if it were used at the high learning rate of early pretraining",
+          "correct": false,
+          "why": "There is no evidence that clean data destabilizes training. Loss spikes come from optimization issues (M12), not data quality. The real reason is the outsized effect of the low-LR phase."
+        },
+        {
+          "text": "Low-LR updates are small and not overwritten, so data seen in the decay has a lasting effect",
+          "correct": true,
+          "why": "Right. The decay is where the loss drops sharply and the model settles; data seen there is 'locked in'. Because the phase is short (5-15% of steps), scarce data can be upsampled without many repeats."
+        },
+        {
+          "text": "Because the model cannot understand difficult text until it has seen most of the web data",
+          "correct": false,
+          "why": "This 'curriculum' intuition is appealing, but curricula by difficulty have shown weak effects in LLM pretraining. The benefit of mid-training is tied to the LR decay, not to reading order alone."
+        },
+        {
+          "text": "Because high-quality data is only available after the tokenizer has been trained on web data",
+          "correct": false,
+          "why": "The tokenizer is trained once, before pretraining, on a sample of the whole planned mix (M05). Data availability is not tied to training stage."
+        }
+      ],
+      "explanation": "During the decay (WSD cooldown or cosine tail) the noise in the weights shrinks and the loss drops; the data used there shapes the final model most. OLMo 2 puts 5-10% of FLOPs there; Llama 3 calls it annealing."
+    },
+    {
+      "id": "M14-q02",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "Measuring data value with micro-anneals",
+      "prompt": "Olmo 3's standard micro-anneal tests a candidate dataset by annealing a mid-run checkpoint on 5B candidate tokens + 5B web tokens. What is the 10B web-only anneal for?",
+      "options": [
+        {
+          "text": "It is the control: annealing on any data improves scores, so subtract that gain",
+          "correct": true,
+          "why": "Right. Without a matched baseline you would credit the dataset for the generic improvement that comes from simply decaying the LR on more tokens."
+        },
+        {
+          "text": "It warms up the optimizer state before the candidate data is introduced",
+          "correct": false,
+          "why": "Both anneals start from the same checkpoint with its optimizer state; there is no warm-up step between them. The web-only run is a comparison, not a preparation."
+        },
+        {
+          "text": "It replaces the candidate run when the candidate dataset is smaller than 5B tokens",
+          "correct": false,
+          "why": "If a candidate is small it is repeated or the anneal is shortened; the baseline is always run so the comparison is fair."
+        },
+        {
+          "text": "It measures forgetting of web knowledge caused by the candidate data",
+          "correct": false,
+          "why": "Forgetting would be measured on held-out general evals after the candidate anneal. The web-only anneal answers a different question: what gain is due to annealing itself?"
+        }
+      ],
+      "explanation": "Micro-anneal value = (score after candidate+web anneal) − (score after web-only anneal of equal size). Llama 3 did the same with 40B-token anneals of a 50%-trained 8B at 30% candidate weight."
+    },
+    {
+      "id": "M14-q03",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "Measuring data value with micro-anneals",
+      "prompt": "Llama 3 reports that annealing on high-quality math improved its 8B model's GSM8K and MATH validation scores by 24.0% and 6.4%, but gave negligible gains on the 405B model. What is the best lesson for a 32B project?",
+      "options": [
+        {
+          "text": "Annealing is useless for models above 8B and should be skipped",
+          "correct": false,
+          "why": "Llama 3 still annealed the 405B (with averaging) and OLMo 2/3 32B gain from mid-training. 'Negligible on one benchmark for 405B' is not 'useless at every scale and for every skill'."
+        },
+        {
+          "text": "The 405B model must have been contaminated, so its gains were hidden",
+          "correct": false,
+          "why": "Llama 3 explicitly excluded benchmark training sets from its annealing data and gives a capability explanation (strong in-context learning). Contamination would inflate scores, not hide gains."
+        },
+        {
+          "text": "Only data that is already in the eval format helps during annealing",
+          "correct": false,
+          "why": "The point of the experiment was the opposite: Llama 3 kept benchmark training sets out of annealing data to measure real generalization."
+        },
+        {
+          "text": "Annealing gains depend on scale: measure them at your own model size",
+          "correct": true,
+          "why": "Right. A larger model may already solve those problems from pretraining and in-context learning; a 32B model will likely sit between the two extremes, so measure."
+        }
+      ],
+      "explanation": "Data effects measured at one scale do not transfer blindly. Use micro-anneals at (or near) the target scale to decide what goes into the final mid-training mix."
+    },
+    {
+      "id": "M14-q04",
+      "type": "multi",
+      "difficulty": 2,
+      "ref": "What goes into a mid-training mix",
+      "prompt": "Which of these are standard practice for a 2025-style mid-training stage? Select all that apply.",
+      "options": [
+        {
+          "text": "Web data filtered much more aggressively than in pretraining (e.g. top few percent by a quality classifier)",
+          "correct": true,
+          "why": "Yes. OLMo 2 used the DCLM-Baseline top 7% (also requiring FineWeb-Edu ≥ 2) as its high-quality web."
+        },
+        {
+          "text": "Synthetic math and code, plus reasoning traces",
+          "correct": true,
+          "why": "Yes. Olmo 3's Dolmino Mix is about 20% synthetic math, 20% code and ~8% reasoning traces; Qwen3's S2 raises STEM/code/reasoning/synthetic data."
+        },
+        {
+          "text": "Decontaminating the mix against your evaluation benchmarks",
+          "correct": true,
+          "why": "Yes. Mid-training mixes are full of QA and math problems, the most likely place for benchmark leakage."
+        },
+        {
+          "text": "Raising the learning rate back to its peak so the new data is learned faster",
+          "correct": false,
+          "why": "Mid-training happens while the LR decays toward zero; that is what gives it its effect. Re-warming is a continual-pretraining tool for large distribution shifts, not part of a planned anneal."
+        },
+        {
+          "text": "Removing all general web data so the model focuses only on the new skills",
+          "correct": false,
+          "why": "Mid-training mixes keep a large general share (Olmo 3: 22.5% Common Crawl plus other general sources) to avoid an abrupt shift and forgetting."
+        }
+      ],
+      "explanation": "A mid-training mix = hard-filtered web + reference/STEM text + (synthetic) math and code + instruction/QA + reasoning traces, decontaminated, trained while the LR decays."
+    },
+    {
+      "id": "M14-q05",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "Why extend late",
+      "prompt": "Why do almost all labs pretrain at 4K-8K tokens and extend to 32K-128K only at the end?",
+      "options": [
+        {
+          "text": "RoPE cannot represent positions beyond 8K until its base is changed, so long training is impossible earlier",
+          "correct": false,
+          "why": "You could set a large RoPE base from the start (Llama 3 used 500,000 from the beginning). The reason is cost and data, not impossibility."
+        },
+        {
+          "text": "Attention cost grows with length, long documents are rare, and late adaptation is cheap",
+          "correct": true,
+          "why": "Right. For a 32B model, attention FLOPs go from ~7% of the matmul FLOPs at 4K to about 2× at 128K; training everything at 128K would roughly triple compute for little gain."
+        },
+        {
+          "text": "Long sequences cause the tokenizer to produce more tokens per word",
+          "correct": false,
+          "why": "Tokenization does not depend on sequence length; fertility is a property of the tokenizer and language."
+        },
+        {
+          "text": "Long-context training is only needed for chat models, so it belongs in post-training",
+          "correct": false,
+          "why": "Long context is a base-model capability that needs next-token training on long documents; most labs do it during pretraining stages (Llama 3, Qwen3, DeepSeek-V3, Olmo 3). Only some (GLM 4.5) extend after SFT."
+        }
+      ],
+      "explanation": "Cost (attention grows with s), data (few long documents), and efficiency (adaptation needs ~50-800B tokens) all favour a late extension stage."
+    },
+    {
+      "id": "M14-q06",
+      "type": "mcq",
+      "difficulty": 3,
+      "ref": "RoPE base changes and interpolation",
+      "prompt": "Qwen3 raises the RoPE base from 10,000 to 1,000,000 for its long-context stage (ABF). With head dimension 128, the slowest RoPE pair's wavelength goes from ~54K tokens to ~5M tokens. Why does this help a model trained at 4K go to 32K?",
+      "options": [
+        {
+          "text": "Long positions then map to angles close to those seen in 4K training",
+          "correct": true,
+          "why": "Right. At base 10,000 the slowest dimensions had barely moved during 4K training; at 30K positions they would reach angles never seen. A larger base keeps them in familiar territory, and a short training stage adapts the rest."
+        },
+        {
+          "text": "A larger base adds more learned position embeddings for the extra positions",
+          "correct": false,
+          "why": "RoPE has no learned position table; it is a fixed rotation. Changing the base changes the rotation speeds, not any table size."
+        },
+        {
+          "text": "A larger base makes attention cost linear instead of quadratic",
+          "correct": false,
+          "why": "RoPE only changes how q and k are rotated; the attention computation and its cost are unchanged. Cheaper attention is an architecture topic (M09)."
+        },
+        {
+          "text": "It removes the need for any training at the new length",
+          "correct": false,
+          "why": "ABF, position interpolation and YaRN all still need some training at the longer length; Qwen3 trains hundreds of billions of tokens at 32K."
+        }
+      ],
+      "explanation": "RoPE angle for pair $i$ at position $m$ is $m\\,b^{-2i/d}$. Raising $b$ slows every pair, so long positions map to angles similar to trained ones (the full math is in M08)."
+    },
+    {
+      "id": "M14-q07",
+      "type": "numeric",
+      "difficulty": 2,
+      "ref": "Data and recipe",
+      "prompt": "DeepSeek-V3's context extension used two YaRN phases of 1,000 steps each: phase 1 with batch size 1,920 sequences of 32K (32,768) tokens, phase 2 with 480 sequences of 128K (131,072) tokens. How many **billion** tokens did the extension use in total?",
+      "answer": 125.8,
+      "tolerance": 0.03,
+      "unit": "billion tokens",
+      "common_errors": [
+        {
+          "value": 62.9,
+          "why": "That is one phase only. Both phases use the same number of tokens per step (1,920 × 32K = 480 × 128K ≈ 63M), so add them."
+        },
+        {
+          "value": 0.126,
+          "why": "You computed tokens per step but forgot the 1,000 steps in each phase."
+        },
+        {
+          "value": 2.4,
+          "why": "You counted sequences, not tokens; multiply each phase's sequences by its sequence length."
+        }
+      ],
+      "explanation": "Each step is $1920 \\times 32{,}768 = 480 \\times 131{,}072 \\approx 62.9$M tokens (the same as DeepSeek-V3's pretraining batch). Two phases × 1,000 steps ≈ 126B tokens, under 1% of its 14.8T pretraining tokens."
+    },
+    {
+      "id": "M14-q08",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "Data and recipe",
+      "prompt": "Your long-context stage trains only on books and code repositories longer than 32K tokens. Long-context benchmarks improve, but MMLU and GSM8K drop. What is the most likely fix?",
+      "options": [
+        {
+          "text": "Raise the RoPE base further",
+          "correct": false,
+          "why": "The RoPE base affects how well long positions work. The regression here is on short tasks, caused by the narrow data distribution, not by positions."
+        },
+        {
+          "text": "Train longer on the same long-only data so the model recovers",
+          "correct": false,
+          "why": "More of the same narrow distribution usually increases the drift away from general skills. The cause is the mix, so fix the mix."
+        },
+        {
+          "text": "Mix in high-quality short-context data, as ProLong and Olmo 3 do",
+          "correct": true,
+          "why": "Right. ProLong found long data must be combined with high-quality short data (60% long / 40% short); Olmo 3 used 34% long / 66% mid-training data. Llama 3 required short-context scores to fully recover before moving on."
+        },
+        {
+          "text": "Drop document masking so the model sees more cross-document context",
+          "correct": false,
+          "why": "Cross-document attention adds noise, and it does not address the loss of short-context skills. Labs keep document masks."
+        }
+      ],
+      "explanation": "Long-context extension is a small continual-pretraining run with a big distribution shift; like any CPT it needs 'replay' of the general high-quality distribution to avoid forgetting."
+    },
+    {
+      "id": "M14-q09",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "LR re-warming and re-decaying",
+      "prompt": "You want to continually pretrain an open 32B base model, released only as its final checkpoint (LR already decayed to ~0), on 200B tokens of a new domain. Which LR plan matches the evidence from Ibrahim et al. (2024)?",
+      "options": [
+        {
+          "text": "Keep the final tiny LR for the whole run to avoid forgetting",
+          "correct": false,
+          "why": "At $\\eta_{\\min}$ the model barely adapts: you pay for 200B tokens and learn little. Forgetting is better controlled by replay and the re-warmed peak."
+        },
+        {
+          "text": "Re-warm, train, re-decay to ~0, with replay; lower the peak if forgetting is high",
+          "correct": true,
+          "why": "Right. Re-warming and re-decaying adapts far better per compute than staying at the final LR; the peak is the dial between adaptation and forgetting, and replay controls forgetting."
+        },
+        {
+          "text": "Use a constant high LR with no decay at the end",
+          "correct": false,
+          "why": "Without a final decay the model never settles; you lose the anneal effect that gives the last part of training its quality boost."
+        },
+        {
+          "text": "Re-warm to twice the original peak so the model escapes the old minimum quickly",
+          "correct": false,
+          "why": "Higher peaks increase forgetting and instability; Ibrahim et al. found lowering the peak reduces forgetting. Nothing suggests exceeding the original peak."
+        }
+      ],
+      "explanation": "Re-warm → stable → re-decay, with replay. If you control the original run, keep the pre-decay (WSD stable-phase) checkpoint and skip re-warming entirely, as DeepSeek-Coder-V2 effectively did."
+    },
+    {
+      "id": "M14-q10",
+      "type": "numeric",
+      "difficulty": 1,
+      "ref": "Worked example: a CPT plan for a 32B model",
+      "prompt": "You have 40B tokens of target-language data and want it to be 75% of the CPT mix, with 25% replay of the original pretraining distribution. How many **billion** tokens does the CPT run train on in total (one pass over the new data)?",
+      "answer": 53.33,
+      "tolerance": 0.02,
+      "unit": "billion tokens",
+      "common_errors": [
+        {
+          "value": 50,
+          "why": "You added 25% of 40B (10B) as replay. Replay must be 25% of the total, so total = 40B / 0.75."
+        },
+        {
+          "value": 40,
+          "why": "You forgot the replay tokens entirely; they are extra tokens on top of the 40B."
+        },
+        {
+          "value": 30,
+          "why": "You took 75% of 40B. The 40B is the 75% share; the total is larger, not smaller."
+        },
+        {
+          "value": 160,
+          "why": "You divided by the replay fraction (0.25) instead of the new-data fraction (0.75)."
+        }
+      ],
+      "explanation": "If new data is 75% of $D$: $0.75\\,D = 40$B, so $D = 53.3$B, of which 13.3B are replay."
+    },
+    {
+      "id": "M14-q11",
+      "type": "numeric",
+      "difficulty": 2,
+      "ref": "How to extend",
+      "prompt": "You add 20,000 tokens to the vocabulary of a model with $d_{model} = 5{,}120$ and **untied** input embedding and LM head. How many **million** new parameters does this add?",
+      "answer": 204.8,
+      "tolerance": 0.02,
+      "unit": "million parameters",
+      "common_errors": [
+        {
+          "value": 102.4,
+          "why": "You counted only the input embedding. With untied embeddings the LM head also gets one new row of size $d$ per token: $2 \\times 20{,}000 \\times 5{,}120$."
+        },
+        {
+          "value": 409.6,
+          "why": "That is the size in MB in BF16 (2 bytes per parameter), not the parameter count."
+        },
+        {
+          "value": 819.2,
+          "why": "That is the FP32 size in MB (4 bytes per parameter), not the parameter count."
+        }
+      ],
+      "explanation": "New rows: 20,000 in the embedding and 20,000 in the LM head, each of length 5,120: $2 \\times 20{,}000 \\times 5{,}120 = 204.8$M, about 0.6% of a 32B model."
+    },
+    {
+      "id": "M14-q12",
+      "type": "numeric",
+      "difficulty": 3,
+      "ref": "Worked example: a CPT plan for a 32B model",
+      "prompt": "The CPT run trains a model with $N' = 32.96 \\times 10^9$ parameters (after vocabulary extension) on $D = 53.3 \\times 10^9$ tokens. On H100s (989 TFLOP/s dense BF16) at 40% MFU, how many **thousand** GPU-hours does it need? Use $C = 6N'D$.",
+      "answer": 7.41,
+      "tolerance": 0.03,
+      "unit": "thousand GPU-hours",
+      "common_errors": [
+        {
+          "value": 5.55,
+          "why": "You used only the 40B new-language tokens. Replay tokens cost the same compute: use the full 53.3B."
+        },
+        {
+          "value": 2.47,
+          "why": "You used $2N'D$ (forward only). Training is forward + backward, $6N'D$."
+        },
+        {
+          "value": 2.96,
+          "why": "You assumed 100% MFU. Divide by $0.40 \\times 989$ TFLOP/s."
+        },
+        {
+          "value": 3.7,
+          "why": "You used the 1,979 TFLOP/s 'with sparsity' figure; dense BF16 is ~989 TFLOP/s."
+        }
+      ],
+      "explanation": "$C = 6 \\times 32.96\\times10^9 \\times 53.3\\times10^9 \\approx 1.05\\times10^{22}$ FLOPs. Per GPU: $0.4 \\times 989\\times10^{12} = 3.96\\times10^{14}$ FLOP/s. $1.05\\times10^{22}/3.96\\times10^{14} \\approx 2.67\\times10^7$ GPU-s ≈ 7.4K GPU-hours (≈29 h on 256 GPUs), about 0.36% of a 15T-token pretraining run."
+    },
+    {
+      "id": "M14-q13",
+      "type": "mcq",
+      "difficulty": 3,
+      "ref": "Catastrophic forgetting and the stability gap",
+      "prompt": "At 2% of a CPT run on medical text, both the general benchmarks AND the medical benchmarks are below the base model. A teammate wants to kill the run. What is the best response?",
+      "options": [
+        {
+          "text": "The data must be corrupted, because a correct run never gets worse on the target domain",
+          "correct": false,
+          "why": "A drop on the target domain early in CPT is part of the stability gap, not proof of bad data. Check data quality, but do not conclude from a 2% checkpoint."
+        },
+        {
+          "text": "Likely the stability gap: keep going and judge after recovery and the final decay",
+          "correct": true,
+          "why": "Right. Guo et al. (2024) observed exactly this in medical CPT: a temporary drop then recovery. Early checkpoints are not a verdict."
+        },
+        {
+          "text": "Switch to SFT on medical question-answer pairs, because CPT cannot teach a new domain",
+          "correct": false,
+          "why": "CPT is the right tool for adapting to a large domain corpus (Code Llama, DeepSeekMath). SFT on a few million examples would not teach the domain's distribution."
+        },
+        {
+          "text": "Freeze all layers except the last one to stop forgetting",
+          "correct": false,
+          "why": "Freezing almost everything stops forgetting by stopping learning, and still does not explain the dip. Replay, a lower peak LR and data choices are the standard levers."
+        }
+      ],
+      "explanation": "Stability gap: sharp early drop, then recovery (De Lange et al., 2022; Guo et al., 2024). Judge CPT after recovery and decay; shrink the gap with lower/gentler re-warm, replay, higher-quality data and a mix close to pretraining."
+    },
+    {
+      "id": "M14-q14",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "CPT vs SFT vs RAG",
+      "prompt": "A company wants its assistant to answer questions about internal policies that change every week and to cite the source document. Which approach fits best?",
+      "options": [
+        {
+          "text": "RAG over the policy documents (optionally plus SFT for grounded answers)",
+          "correct": true,
+          "why": "Right. Facts that change weekly and need citations belong in an index. Fine-tuning would freeze outdated facts into weights."
+        },
+        {
+          "text": "Continual pretraining on all the policy documents every week, so the weights stay current",
+          "correct": false,
+          "why": "CPT is for whole domains or languages with billions of tokens; a weekly CPT on a small corpus is expensive, learns facts slowly and still cannot cite sources."
+        },
+        {
+          "text": "SFT on question-answer pairs generated from the policies",
+          "correct": false,
+          "why": "Fine-tuning on new facts is learned slowly and raises hallucination (Gekhman et al., 2024), and the facts go stale every week."
+        },
+        {
+          "text": "Train a new base model from scratch on the company's documents",
+          "correct": false,
+          "why": "A small private corpus cannot pretrain a capable model, and it would not solve freshness. This mistakes 'domain-specific' for 'needs its own base model'."
+        }
+      ],
+      "explanation": "Behaviour → SFT; fresh, citable facts → RAG; whole new domain or language with ≥10B tokens → CPT. They combine, e.g. RAG + SFT for grounded answers."
+    },
+    {
+      "id": "M14-q15",
+      "type": "order",
+      "difficulty": 1,
+      "ref": "Qwen3 three-stage pretraining (Alibaba, 2025)",
+      "prompt": "Put Qwen3's training stages in order, from first to last.",
+      "items": [
+        "General stage (S1): 30T+ tokens at 4,096 context",
+        "Reasoning stage (S2): ~5T higher-quality STEM/code/reasoning tokens with faster LR decay",
+        "Long-context stage (S3): hundreds of billions of tokens at 32,768 context, RoPE base 10,000 → 1,000,000",
+        "Post-training: SFT and RL on the base model"
+      ],
+      "explanation": "Qwen3 builds general knowledge first (S1), then shifts the mix toward reasoning while the LR decays (S2, its mid-training), then extends context (S3), and only then post-trains. Note that labs differ on where long context goes: Llama 3.1 extended before its anneal, Qwen after."
+    },
+    {
+      "id": "M14-q16",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "How to extend",
+      "prompt": "When adding new tokens for a new language, why initialize each new embedding as the mean of the embeddings of the pieces the old tokenizer produced for that string, instead of randomly?",
+      "options": [
+        {
+          "text": "Random initialization would change the embeddings of the original tokens",
+          "correct": false,
+          "why": "New rows are appended; original rows are untouched either way (Chinese LLaMA appended rows explicitly so old embeddings stay the same). The issue is the quality of the new rows."
+        },
+        {
+          "text": "Because the mean makes the new token identical to the old token sequence, so no training is needed",
+          "correct": false,
+          "why": "A single vector cannot reproduce what a sequence of several tokens does through attention. The mean is a starting point; the new tokens still need billions of tokens of training."
+        },
+        {
+          "text": "The new token starts near what the model already computes for that text",
+          "correct": true,
+          "why": "Right. Random rows give arbitrary probabilities to the new tokens and large, noisy gradients into the body early in CPT. Mean-of-pieces (or WECHSEL/FOCUS) starts from meaningful vectors."
+        },
+        {
+          "text": "Because PyTorch cannot resize an embedding matrix that was randomly initialized",
+          "correct": false,
+          "why": "Resizing is just creating a bigger tensor and copying rows; it works with any initialization."
+        }
+      ],
+      "explanation": "Good init = smaller disturbance at the start of CPT. Chinese LLaMA additionally trained only embeddings and LM head first, with the body frozen, for the same reason."
+    },
+    {
+      "id": "M14-q17",
+      "type": "free",
+      "difficulty": 3,
+      "ref": "Worked example: a CPT plan for a 32B model",
+      "prompt": "You own a 32B base model pretrained on 15T tokens (WSD schedule, you kept the pre-decay checkpoint). A hospital network gives you 30B tokens of de-identified clinical notes and medical literature. Design the continual-pretraining plan: starting checkpoint and LR schedule, data mix and replay, rough token and GPU-hour budget, evaluation, and what you would do if general benchmarks drop too much.",
+      "reference_answer": "Start from the pre-decay (stable-phase) checkpoint at its stable LR, so no re-warm is needed and the final decay can be redone on the new mix; if only a decayed checkpoint existed, re-warm over ~1% of steps to a fraction (e.g. 30-60%) of the original peak. Mix: the 30B medical tokens, possibly 2-3 epochs of the highest-quality subset (Guo et al. found a high-quality subset over multiple epochs beats one noisy pass), plus replay of the original pretraining distribution at ~10-25% (medical English is a moderate shift; 5% for weak shifts, 25% for strong ones), plus some bridge data (general biomedical web, QA). E.g. 30B medical at 75% → 40B total for one epoch; with 2 epochs of a filtered subset maybe 60-80B tokens. Compute: 6 × 32.8e9 × 40e9 ≈ 7.9e21 FLOPs ≈ 5.5K H100-hours at 40% MFU (about a day on 256 GPUs). Schedule: stable LR for ~80-85% of tokens, then decay to ~0 on the best medical data plus replay; optionally average 2-3 anneals. No vocabulary extension needed (English). Evaluation at every checkpoint: medical benchmarks and held-out clinical perplexity (target), general benchmarks and held-out original-mix perplexity (forgetting), decontamination against medical evals; expect an early stability-gap dip and judge after the decay. If general scores drop too much: raise replay, lower the peak LR, shorten training, or interpolate weights with the base model; consider LoRA only if retention matters more than adaptation. Privacy: de-identification checks and no memorization of patient data (dedup, canary checks). Then SFT for clinical tasks and RAG for up-to-date guidelines.",
+      "rubric": [
+        "Chooses a sensible starting point and LR plan (pre-decay checkpoint without re-warm, or re-warm then re-decay) with a final decay/anneal",
+        "Includes replay of general/pretraining data with a justified fraction (roughly 5-25%) and mentions data quality or bridge data",
+        "Gives a token budget and a compute estimate using 6ND with MFU that is within about 2x of a correct value",
+        "Plans evaluation of both target-domain and general capabilities across checkpoints and mentions the stability gap or decontamination",
+        "Names concrete remedies for excessive forgetting (more replay, lower LR, weight averaging with the base, or PEFT)"
+      ],
+      "explanation": "A good CPT plan specifies: start checkpoint + LR shape, mix with replay, budget via 6ND, an anneal at the end, two-sided evaluation, and forgetting remedies. The lesson's worked example walks through the same steps for a new language."
+    },
+    {
+      "id": "M14-q18",
+      "type": "free",
+      "difficulty": 2,
+      "ref": "Case studies",
+      "prompt": "Compare the continual-pretraining recipes of Code Llama and DeepSeek-Coder-V2. What do their starting checkpoints and data mixes teach you about replay and LR schedules?",
+      "reference_answer": "Code Llama started from the final Llama 2 checkpoints (2T tokens, only 80B of code) and trained 500B tokens (1T for 70B) with 85% code, 8% natural language about code and 7% general natural language; it beat an identical model trained from scratch on the same mix, and a long-context fine-tuning stage (16K, RoPE base 10^6) extended context. DeepSeek-Coder-V2 started from an intermediate (non-decayed) DeepSeek-V2 checkpoint at 4.2T tokens and trained 6T more with 60% code, 10% math, 30% natural language, extending to 338 languages and 128K context. Lessons: (1) starting from a strong general model is much cheaper than training a domain model from scratch; (2) replay of general text is kept in both, and the larger the run and the broader the intended use (DeepSeek-Coder-V2 is also a general assistant), the larger the general share (7% vs 30%); (3) starting from a non-decayed checkpoint lets CPT continue smoothly without a disruptive re-warm (Ibrahim et al. cite this), while starting from a decayed checkpoint requires re-warming the LR; (4) both add a long-context step as part of domain adaptation.",
+      "rubric": [
+        "States Code Llama's start (final Llama 2) and mix (~85% code with ~15% natural language, ~7% general)",
+        "States DeepSeek-Coder-V2's start (intermediate DeepSeek-V2 checkpoint, 4.2T) and mix (60/10/30) with 6T tokens",
+        "Explains that replay of general text preserves language ability and that the fraction depends on shift and intended use",
+        "Explains the LR implication of starting from a non-decayed vs decayed checkpoint (no re-warm vs re-warm)",
+        "Mentions that CPT from a base beats training from scratch, or the long-context extension each did"
+      ],
+      "explanation": "Both are textbook CPT: strong general start, domain-heavy mix with general replay, and context extension. The difference in replay share and starting checkpoint shows the two main dials of CPT."
+    }
+  ]
+}

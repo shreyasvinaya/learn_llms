@@ -1,0 +1,381 @@
+# D06 · Code, Math and Multilingual Data
+
+> A 30-40B model that can code, do math and work outside English needs data that the generic web pipeline (D02-D05) mangles or ignores: code has licenses and repositories, math lives in LaTeX that HTML extractors destroy, and most languages are a rounding error in Common Crawl; this lesson shows how frontier teams build each source and how much of each to put in the mix.
+
+## Learning goals
+
+- You can describe how The Stack v2 was built: Software Heritage source, license classification, opt-outs, near-dedup, code-specific quality filters, and the extra sources (issues, PRs, notebooks).
+- You can explain repository-level ordering (random concatenation vs dependency-sorted) and why it matters for long-context code ability.
+- You can explain why math disappears in standard web extraction and how OpenWebMath, FineMath, MegaMath and Nemotron-CC-Math recover it, including math classifiers and DeepSeekMath's recall loop.
+- You can compute language sampling weights with temperature sampling $q_i \propto p_i^{\alpha}$, compute the resulting epochs per language, and explain how UniMax caps them.
+- You can explain the curse of multilinguality and how FineWeb2 adapts filtering per language.
+- You can choose code and math shares for a 30-40B model from published mixes (Llama 3, SmolLM3, OLMo 3) and the evidence that code helps reasoning.
+
+## Watch first
+
+- [Stanford CS25: V4 I Behind the Scenes of LLM Pre-training: StarCoder Use Case](https://www.youtube.com/watch?v=jm2hyJLFfN8) — Loubna Ben Allal (Hugging Face), ~62 min. Watch the StarCoder part: how The Stack was sourced, license and opt-out handling, PII redaction and how a code model's data differs from a general model's.
+- [[GRPO Explained] DeepSeekMath: Pushing the Limits of Mathematical Reasoning in Open Language Models](https://www.youtube.com/watch?v=bAWV_yrqx4w) — Yannic Kilcher, ~69 min. Watch the first part on the iterative fastText recall loop that built the 120B-token DeepSeekMath Corpus from Common Crawl; skip GRPO for now (see P-stream lessons).
+- [Smol Training Playbook](https://www.youtube.com/watch?v=y9zOZHXo0eE) — Loubna Ben Allal at GPU MODE, ~86 min. Watch for how SmolLM3's web / code / math / multilingual shares were chosen with ablations and changed across training stages.
+- [Stanford CS336 Language Modeling from Scratch | Spring 2025 | Lecture 13: Data 1](https://www.youtube.com/watch?v=WePxmeXU1xg) — Stanford Online (Percy Liang), ~79 min. Watch the tour of data sources: GitHub and The Stack, arXiv, Stack Exchange and books, with their licensing issues.
+
+## Why these domains need their own pipelines
+
+The web pipeline from D02-D05 was tuned on English prose. Apply it to the three domains in this lesson and each one breaks in its own way:
+
+- **Code**: HTML extractors and prose heuristics are the wrong tools. Code comes from version control, has licenses attached, is organized in repositories (files depend on each other), and has quality signals that prose does not (auto-generated files, minified code, data blobs).
+- **Math**: the useful part of a math page is its notation, and notation is rendered by MathJax, KaTeX, MathML or images. A text extractor keeps the words and drops or garbles the equations. Prose filters then delete what is left: FineWeb's C4-style filter removed lines containing `{`, which removes most LaTeX.
+- **Multilingual**: language ID, stop-word lists, heuristic thresholds and quality classifiers were all calibrated on English. Applied unchanged to Thai or Swahili, they keep junk or delete everything. And the volume is skewed: English dominates Common Crawl, so you must decide how much to upsample the rest.
+
+The payoff for doing this right is large. Code and math data improve not only coding and math scores but general reasoning (see the last section), and a multilingual mix is the difference between a model for 1 language and one for 100+.
+
+## Code data
+
+### Where code comes from: The Stack v2
+
+**The Stack v2** (Lozhkov et al., 2024, BigCode) is the reference open code corpus and the data behind StarCoder2. Its construction is a template for any code pipeline:
+
+1. **Source**: the **Software Heritage** archive (a nonprofit archive of public version-control history), graph version of 2023-09-06. For each repository, take the latest revision of the main branch; deduplicate repositories by directory content hash.
+2. **Language detection**: `go-enry` (based on GitHub's `linguist`) found 658 languages; after manual review 619 were kept, and 130 of about 1,000 inspected file extensions were excluded.
+3. **Size**: The Stack v2 (deduplicated) is about 6.5 TB in 784M files. The training sets are much smaller: `the-stack-v2-train-smol` is 525.5B tokens (for the 3B and 7B models) and `the-stack-v2-train-full` is 775.5B tokens (for the 15B model). With extra sources, StarCoder2-15B saw about 913B unique tokens and trained for over 4T tokens.
+
+### License filtering and opt-outs
+
+Code is copyrighted, and its license says what others may do with it. The Stack v2 classified each file:
+
+- Repository-level licenses come from GitHub metadata (GHArchive). About 97% of repositories had none, so **ScanCode** (a license-detection tool) scanned files for license text and propagated detected licenses to files under the same path.
+- Each file is labeled **permissive** (MIT, Apache-2.0, BSD and similar), **non-permissive** (copyleft such as GPL, or commercial), or **no license**.
+- **Permissive and unlicensed files are kept; non-permissive files are dropped.** Keeping unlicensed code is a judgment call (legally, no license means all rights reserved), which BigCode balanced with an opt-out process.
+- **Opt-outs**: developers could ask to be removed ("Am I in The Stack?"). By the November 2023 cutoff, 1,561 repositories from 91 users and organizations were removed.
+
+For your own model, decide the license policy with legal counsel before building the dataset; it is very expensive to change after training. The common open-model choice in 2024-2025 is permissive-plus-unlicensed with honored opt-outs.
+
+### Near-dedup and quality signals for code
+
+Code is heavily duplicated: forks, vendored libraries, copied snippets, generated boilerplate. The Stack v2 follows the SantaCoder recipe: **MinHash with LSH on 5-grams, Jaccard threshold 0.7** (D04), and among near-duplicates keeps the file from the repository with more stars and forks.
+
+Then code-specific heuristics remove files that are not useful code:
+
+- **Long lines**: average line length above 100 characters or any line above 1,000 (minified JavaScript, embedded data). Markup and data formats get exceptions.
+- **Low alphabetic fraction**: fewer than 25% alphabetic characters (binary-like data, number tables).
+- **Encoded blobs**: long base64, hex or Unicode-escape sequences.
+- **Auto-generated files**: detected by markers such as "auto-generated" and "do not edit" in headers.
+- **Huge files**: more than 100k lines.
+- **Data-file caps**: JSON, YAML and plain text kept only up to 512 lines; HTML kept only if visible text is at least 100 characters and 20% of the file.
+
+DeepSeek-Coder (2024) used almost the same rules and reported that rule-based filtering alone cut its raw data to 32.8% of the original size. These rules do not measure *quality*. For that, the 2024-2025 move is the same as for web text (D05): an LLM grades a sample and a small classifier scores everything. **Stack-Edu** (SmolLM2, 2025) trained per-language StarEncoder classifiers on Llama-3-70B-Instruct grades of educational value (0-5), applied them to the 15 largest languages of StarCoder2's data (about 450B tokens) with threshold 3, and kept about **125B tokens**. SmolLM3 and OLMo 3 both train on Stack-Edu.
+
+Finally, **PII and secrets**: code contains API keys, passwords and emails. StarCoder2 used **StarPII**, an NER model trained to find names, emails, keys, passwords, IPs and usernames in code, issues and PRs. See D05 for PII in general.
+
+### Repo-level ordering
+
+A model trained on isolated files learns to write a function. A model trained on whole repositories learns to use the function defined in `utils.py` while writing `main.py`, which is what real code completion and agentic coding need. Two recipes:
+
+- **Random concatenation (StarCoder2)**: each training example is a whole repository with files in random order; the repository name and file paths are prepended with 50% probability.
+- **Dependency order (DeepSeek-Coder)**: parse imports (`import` in Python, `#include` in C, `using` in C#) with regular expressions, build a file dependency graph, and topologically sort it so that each file comes after the files it depends on. Cycles are handled by repeatedly picking the node with the fewest remaining incoming edges. Each file's path is added as a comment and the sorted files are concatenated. Near-dedup then runs at the *repository* level, so repository structure is not broken by removing single files.
+
+Dependency order matches how a model will see context at inference (definitions before uses). Random order is simpler and still teaches cross-file reference, because causal attention lets later files see earlier ones. Both need long training sequences or a long-context stage (M08) to fit real repositories. **Fill-in-the-middle** (FIM, used at a 50% rate by both StarCoder2 and DeepSeek-Coder) is a separate data transformation for editor-style completion.
+
+```python
+import re
+from graphlib import TopologicalSorter
+
+def repo_order(files: dict[str, str]) -> list[str]:
+    """Order Python files so imported modules come before importers (cycles fall back to path order)."""
+    mods = {p.removesuffix(".py").replace("/", "."): p for p in files}
+    deps = {p: set() for p in files}
+    for p, src in files.items():
+        for m in re.findall(r"^\s*(?:from|import)\s+([\w.]+)", src, re.M):
+            if m in mods and mods[m] != p:
+                deps[p].add(mods[m])
+    try:
+        return list(TopologicalSorter(deps).static_order())
+    except Exception:  # graphlib.CycleError
+        return sorted(files)
+
+files = {"pkg/utils.py": "def f(): ...", "pkg/main.py": "from pkg.utils import f\nf()"}
+sample = "".join(f"# {p}\n{files[p]}\n" for p in repo_order(files))  # utils.py first
+```
+
+### Notebooks, PRs, issues and other code-adjacent text
+
+Code alone teaches syntax. Code-adjacent text teaches *why*: what a bug is, how a change is reviewed, how data is explored. The Stack v2 / StarCoder2 data adds:
+
+- **GitHub issues**: conversations from GHArchive, filtered to threads with at least two users (plus some single-user threads), usernames replaced by per-thread participant IDs.
+- **Pull requests**: from about 300M PRs, a filtered 3.3M PRs (67.3 GB) with the base code, the diff, title, description and review comments: a direct signal for "edit this code to do X".
+- **Jupyter notebooks**: 4M converted to plain scripts (markdown cells as comments) and 4.6M in a structured format that keeps cell order and outputs. **Kaggle notebooks**: 3.6M, cut to 580k after cleaning and dedup.
+- **Documentation and Q&A**: package and library docs, 3,541 free programming textbooks, and StackOverflow (11.4M questions, over 10B tokens).
+- **Compiler IR**: about 4M LLVM intermediate-representation compilation units, to tie source to lower-level code.
+
+SmolLM3 (2025) used The Stack v2 for 16 languages plus StarCoder2 PRs, Jupyter and Kaggle notebooks, GitHub issues and StackExchange in its code share.
+
+### Worked example: a code token budget
+
+You train a 32B model on 15T tokens with 15% code: $0.15 \times 15\text{T} = 2.25\text{T}$ code tokens.
+
+- Against `the-stack-v2-train-full` (775.5B tokens): $2.25\text{T} / 0.7755\text{T} \approx 2.9$ epochs.
+- Against StarCoder2-15B's 913B unique tokens (code plus extra sources): $\approx 2.5$ epochs.
+- If you insisted on Stack-Edu only (125B tokens): $2.25\text{T} / 0.125\text{T} = 18$ epochs. Too many.
+
+So a realistic plan uses the full filtered Stack v2 (about 3 epochs, acceptable; see D07 on repetition) early, and shifts weight toward Stack-Edu and other high-quality code in the final, shorter annealing stage, where 1T tokens at 20% code is 200B tokens, only 1.6 epochs of Stack-Edu.
+
+## Math data
+
+### Why math is hard to extract from HTML
+
+On a math web page, the equations are rendered client-side or by plugins. The raw HTML may contain:
+
+- MathJax delimiters in the page text (dollar signs, or a backslash followed by a parenthesis or bracket),
+- `<script type="math/tex">` blocks,
+- `<math>` MathML trees, sometimes with a LaTeX `<annotation>`,
+- KaTeX-rendered spans with the source in an attribute,
+- equations as images, with LaTeX in the `alt` text or in the image URL (codecogs).
+
+A generic extractor such as Trafilatura drops scripts and images and flattens MathML to a jumble of symbols. Then prose filters delete what survives: lines with many symbols, curly braces or few dictionary words look like junk. The result is that standard web corpora contain far less usable math than Common Crawl does. Every math dataset below starts by **re-extracting** pages with a math-aware extractor.
+
+### OpenWebMath: the reference pipeline
+
+**OpenWebMath** (Paster et al., 2023) set the template. From Common Crawl it built **14.7B tokens** (6.3M documents):
+
+1. **Prefilter** for math markers: MathJax, `<math>` tags or "mathjax" text; else the top 100 LaTeX symbols; else a math classifier score above 0.8.
+2. **Extract** with a modified Resiliparse extractor that converts every format above (MathJax, alttext, codecogs URLs, WordPress plugins, MathML annotations, MathML to LaTeX) into inline LaTeX.
+3. **Filter**: English only (fastText language ID); **MathScore** (a fastText classifier trained to predict whether a page contains LaTeX, with the LaTeX removed from its input) above 0.17 if LaTeX was found and above 0.8 otherwise; and a **KenLM model trained on ProofPile** (math papers and proofs) that removes pages with perplexity above 15,000.
+4. **Dedup** with SimHash (threshold 0.7), plus manual review of top domains.
+
+A 1.4B model trained on 14.7B OpenWebMath tokens beat the same model trained on 14.7B tokens of The Pile on math perplexity and on MATH Algebra-Easy (5.6% vs 2.8%).
+
+### FineMath, MegaMath and Nemotron-CC-Math
+
+The 2025 datasets scale the same idea with better recall and LLM-graded quality:
+
+| Dataset | Year | Size | Key idea |
+|---|---|---|---|
+| OpenWebMath | 2023 | 14.7B tokens | Math-aware extraction + MathScore + ProofPile KenLM |
+| DeepSeekMath Corpus | 2024 | 120B tokens (35.5M pages) | Iterative fastText recall loop over all of Common Crawl (not released) |
+| FineMath (SmolLM2) | 2025 | 34B (FineMath-3+), 9.6B (FineMath-4+) | LLM-graded classifiers, domain recall, re-extraction with the OWM pipeline |
+| MegaMath | 2025 | 371.6B tokens | Web (279B) + math code from Stack v2 (28.1B) + synthetic (64.5B) |
+| Nemotron-CC-Math | 2025 | 133B (3+), 52B (4+) | Layout-aware rendering with `lynx` + LLM cleanup into LaTeX |
+
+**FineMath** (Allal et al., SmolLM2 paper, 2025) trained a FineWeb-Edu-style classifier on Llama-3.1-70B-Instruct grades on a 3-point math scale to find math *domains*, kept domains with at least 10 high-scoring pages, re-extracted those domains' pages (7.1B pages, 6.5T tokens) with the OpenWebMath pipeline to keep LaTeX, then selected pages with a second classifier on a 5-point scale aimed at reasoning and middle- to high-school math. In annealing ablations, FineMath-4+ roughly doubled GSM8K and gave about 6x MATH scores relative to InfiMM-WebMath.
+
+**MegaMath** (Zhou et al., 2025) used a two-stage extraction: fast Resiliparse with MathML/KaTeX-to-LaTeX conversion on all candidates, then the slower Trafilatura on survivors; a fastText math classifier seeded from OpenWebMath and refined with Llama-3.1-70B annotations; MinHash LSH dedup ($r = 11$, $b = 10$, Jaccard 0.75). It adds math-related code and synthetic Q&A and interleaved text-code data.
+
+**Nemotron-CC-Math** (NVIDIA, 2025) renders each page to text with the `lynx` text browser (so equations appear as they would on screen) and then uses an LLM to clean the output and rewrite notation into LaTeX. Its 4+ subset (52B tokens) is 5.5x larger than FineMath-4+ and beat MegaMath, FineMath and OpenWebMath in 8B-model pretraining.
+
+### Math classifiers and recall loops (DeepSeekMath)
+
+Math pages are a tiny fraction of the web, so **recall** (finding them at all) is as hard as precision. DeepSeekMath (Shao et al., 2024) used an iterative loop:
+
+1. **Seed**: 500k OpenWebMath pages as positives, 500k random Common Crawl pages as negatives; train a fastText classifier (dimension 256, word n-grams up to 3, 3 epochs).
+2. **Score** all of Common Crawl (40B HTML pages after URL dedup and near-dedup) and keep the top-ranked pages (first iteration: top 40B tokens).
+3. **Discover domains**: group pages by domain; a domain where more than 10% of pages were collected (e.g. mathoverflow.net) is math-related. Humans annotate which URL paths in those domains are math (e.g. `mathoverflow.net/questions`).
+4. **Expand the seed** with uncollected pages from those URLs, retrain, rescore.
+
+After 4 iterations (98% of the fourth round's data had already been found in the third), the corpus was **35.5M pages, 120B tokens**. A DeepSeekMath-Base 7B trained on it was the strongest open math base model of early 2024. The general lesson: a classifier trained only on one existing dataset finds pages that look like that dataset; the domain-expansion step finds the rest.
+
+Two more details matter for any math set:
+
+- **Decontamination**: math benchmarks (GSM8K, MATH) are posted all over the web. DeepSeekMath removed any text with a 10-gram exact match to benchmark questions or answers (see D09).
+- **arXiv alone is not enough**: DeepSeekMath found that training on arXiv-only corpora gave no notable gains on GSM8K, MATH and MMLU-STEM at their scale. Web math (worked problems, Q&A, lecture notes) teaches problem solving; papers teach research prose.
+
+### Worked example: is there enough math?
+
+In SmolLM3's final decay stage (10T to 11.1T tokens), 13% of tokens were math. For a 32B model with a 1T-token annealing stage at 13% math, you need $0.13 \times 1\text{T} = 130\text{B}$ math tokens.
+
+- FineMath-4+ alone (9.6B tokens): $130 / 9.6 \approx 13.5$ epochs. Far too many.
+- FineMath-3+ (34B): $\approx 3.8$ epochs. At the edge.
+- MegaMath (371.6B): $\approx 0.35$ epochs. Comfortable, but its average quality is lower.
+
+The usual answer is a blend: the best sets (FineMath-4+, Nemotron-CC-Math-4+) at 2-4 epochs, larger sets for the rest, and synthetic math (rephrased into "learning-note" style, as Kimi K2 did; see D08) to stretch the top tier.
+
+## Multilingual data
+
+### FineWeb2: one pipeline adapted per language
+
+**FineWeb2** (Penedo et al., 2025) reprocessed 96 Common Crawl snapshots (2013 to April 2024) into about **20 TB of text, 5B documents, 1,868 language-script pairs** (a language written in two scripts, like Serbian in Latin and Cyrillic, counts twice). The main lesson is that every English-tuned step needs per-language adaptation:
+
+- **Language ID**: **GlotLID** (1,880 language labels, separate labels per script, plus labels for noise) instead of fastText's 176-language model. The confidence threshold is set per language from that language's score distribution: $\max\{0.3, \min\{0.9, \text{median} - \sigma\}\}$, where $\sigma$ is the standard deviation of the scores.
+- **Heuristic thresholds** (from FineWeb and Gopher filters) set per language from reference statistics computed on that language's Wikipedia (or a GlotLID corpus when no Wikipedia exists), instead of English constants.
+- **Stop words**: each kept document needs at least 2 stop words from its language's list, which catches mislabeled text.
+- **Dedup**: MinHash globally *per language* (not per snapshot, unlike English FineWeb; see D04).
+- **Rehydration**: after global dedup, upsample documents by how many duplicates they had, weighting cluster sizes whose members were rarely removed by the filters (a proxy for quality) up to 10x. The authors report a clear gain at low cost.
+
+Pipeline choices were made on 9 "canary" languages (Arabic, Chinese, French, Hindi, Russian, Swahili, Telugu, Thai, Turkish) and validated on 5 unseen ones; FineWeb2 beat prior multilingual datasets on 11 of 14 languages.
+
+Model-based quality filtering also needs adaptation. Llama 3 used a multilingual Llama 2-based classifier to rank non-English documents; Qwen3's annotation system labels data across its 119 languages. A practical recipe is to train an LLM-graded classifier on a multilingual embedding model and set thresholds as per-language percentiles, never as one global score, for the same reason CCNet set perplexity terciles per language (D05).
+
+Two related points belong elsewhere: tokenizer fertility (tokens per word, much higher for under-served scripts with an English-centric vocabulary) is covered in M05, and parallel data (translations) is a mixing choice (D07).
+
+### Sampling temperature
+
+Let language $i$ have $n_i$ tokens and natural share $p_i = n_i / \sum_j n_j$. Sampling in proportion to $p_i$ means low-resource languages are almost never seen. Sampling uniformly means a 5B-token language is repeated dozens of times while English is barely touched. **Temperature sampling** interpolates:
+
+$$q_i = \frac{p_i^{\alpha}}{\sum_j p_j^{\alpha}}, \qquad 0 < \alpha \le 1,$$
+
+where $q_i$ is the share of training tokens drawn from language $i$. $\alpha = 1$ is proportional sampling; $\alpha \to 0$ approaches uniform. It is called "temperature" because $\alpha = 1/T$. Published values: $\alpha = 0.7$ (mBERT), $\alpha = 0.3$ (XLM-R and mT5).
+
+The quantity that matters for overfitting is **epochs per language**: $e_i = q_i B / n_i$ for a budget of $B$ tokens.
+
+Worked example, a toy five-language corpus and $B = 1\text{T}$ tokens:
+
+| Language | $n_i$ | $p_i$ | $q_i$ at $\alpha = 1$ | $q_i$ at $\alpha = 0.7$ | $q_i$ at $\alpha = 0.3$ | epochs at $\alpha = 0.3$ |
+|---|---|---|---|---|---|---|
+| English | 10T | 79.7% | 79.7% | 67.7% | 42.9% | 0.04 |
+| Chinese | 2T | 15.9% | 15.9% | 22.0% | 26.5% | 0.13 |
+| French | 500B | 4.0% | 4.0% | 8.3% | 17.5% | 0.35 |
+| Hindi | 50B | 0.40% | 0.40% | 1.66% | 8.8% | 1.75 |
+| Swahili | 5B | 0.040% | 0.040% | 0.33% | 4.4% | 8.8 |
+
+At $\alpha = 0.3$, Swahili gets $0.044 \times 1\text{T} = 44\text{B}$ tokens from a 5B-token corpus: about 8.8 epochs. With a bigger budget it gets worse. Temperature sampling has no notion of "how much data actually exists".
+
+```python
+def temperature_weights(tokens: dict[str, float], alpha: float) -> dict[str, float]:
+    p = {k: v / sum(tokens.values()) for k, v in tokens.items()}
+    z = sum(x ** alpha for x in p.values())
+    return {k: x ** alpha / z for k, x in p.items()}
+
+def epochs(tokens: dict[str, float], q: dict[str, float], budget: float) -> dict[str, float]:
+    return {k: q[k] * budget / tokens[k] for k in tokens}
+```
+
+### UniMax: cap the epochs
+
+**UniMax** (Chung et al., 2023) fixes this directly. Given a budget $B$ and a maximum number of epochs $N$ per language:
+
+1. Sort languages from smallest to largest.
+2. For each language in turn, offer it an equal share of the remaining budget. If that share exceeds $N$ epochs of its data, give it exactly $N n_i$ tokens instead.
+3. Pass the unused budget on to the remaining (larger) languages.
+
+With the table's corpus, $B = 1\text{T}$ and $N = 4$: Swahili gets $4 \times 5\text{B} = 20\text{B}$ (4 epochs), Hindi gets $4 \times 50\text{B} = 200\text{B}$ (4 epochs), and French, Chinese and English share the remaining 780B equally, 260B each. Every language is as close to uniform as the repetition cap allows. UniMax beat temperature sampling in its umT5 experiments, with the gap holding as models grew. Gemma 3 (2025) reports handling language imbalance "using a strategy inspired by" UniMax.
+
+### The curse of multilinguality
+
+A model of fixed size has fixed capacity. Adding languages helps some and hurts others:
+
+- **Conneau et al. (XLM-R, 2019)** named the **curse of multilinguality**: for a fixed-size model, adding more languages first improves low-resource languages through transfer, then degrades performance across languages as capacity is spread thinner.
+- **Chang et al. (2023)** trained over 10,000 small models (up to 45M parameters) on over 250 languages. Moderate multilingual data helped low-resource languages, about as much as adding up to 33% more data in that language, mostly from *syntactically similar* languages. High-resource languages always got slightly worse. At larger data sizes, adding multilingual data hurt both.
+
+For a 30-40B model, capacity is much larger than in those studies, so the curse is milder: Llama 4 (2025) pretrained on 200 languages, over 100 of them with more than 1B tokens each, with 10x more multilingual tokens than Llama 3; Qwen3 covers 119 languages in 36T tokens. Still, every multilingual token is a token not spent on English, code or math. Typical budgets in 2024-2025: Llama 3's final mix had **8% multilingual** tokens; SmolLM3 kept **12% multilingual web** in every stage for 5 European languages besides English. Choose the language list from your product needs, then give each language enough tokens (UniMax-style) without exceeding about 4 epochs.
+
+## Scientific papers and structured data
+
+### arXiv and LaTeX sources
+
+arXiv offers LaTeX source for most papers, which is cleaner than any PDF. The standard cleaning (LLaMA 1, 2023, following Minerva) is: remove everything before the first section and the bibliography, remove comments, and inline-expand user-defined macros (`\newcommand`, `\def`) so the model sees standard LaTeX rather than one author's shorthand. LLaMA 1 used arXiv as 2.5% of its mix. RedPajama and Proof-Pile-2 ship processed arXiv, and OLMo 3 draws on a 21.4B-token arXiv LaTeX pool.
+
+Papers are dense in knowledge and notation but narrow in register. DeepSeekMath found arXiv-only training did not help math benchmarks at small scale. They are best treated as one ingredient among many, with a modest weight.
+
+### PDFs and OCR
+
+Most scientific and technical text, textbooks and reports exist only as PDFs, which store glyph positions, not reading order. Three generations of tools:
+
+- **Text-layer extraction** (`pdftotext`, PyMuPDF): fast, but breaks on columns, tables, equations and scanned pages.
+- **Layout models** (Docling): detect blocks, reading order and tables, then extract text; CPU-friendly.
+- **VLM-based OCR**: a vision-language model reads the page image and writes linearized text with Markdown tables and LaTeX equations. **olmOCR** (Ai2, 2025) is a fine-tuned 7B VLM that converts a million pages for about 176 USD; Qwen3 used Qwen2.5-VL to read "PDF-like documents" and Qwen2.5 to clean the result, adding trillions of tokens.
+
+Recent large PDF corpora:
+
+- **olmOCR science PDFs** (OLMo 3, 2025): 238M crawled PDFs, 160M after extraction; about 972B tokens in the pool and **805B tokens (13.6%)** of the 5.9T-token Dolma 3 Mix. It replaced OLMo's earlier peS2o (Semantic Scholar papers) source.
+- **FinePDFs** (Hugging Face, 2025): about **3T tokens, 475M documents, 1,733 language-script pairs** from PDFs in 105 Common Crawl snapshots, extracted with Docling or RolmOCR (a VLM) depending on whether a PDF needs OCR. Its card reports results near state-of-the-art HTML mixtures and a significant gain when mixed with them.
+
+VLM OCR has a specific failure: on near-empty pages it can **hallucinate** plausible text. FinePDFs detected and discarded such pages with a VLM check. Treat OCR output as a source that needs its own quality and repetition filters (headers, footers, page numbers).
+
+### Structured and semi-structured data
+
+"Structured data" in pretraining means text with an explicit format: tables, JSON/YAML/CSV, knowledge-base entries, chemical formulas, protein sequences. Practice:
+
+- **Cap raw data dumps.** Large data files teach little per token. The Stack v2 keeps JSON, YAML and plain-text data files only up to 512 lines.
+- **Keep structure in a learnable format.** Tables are best kept as Markdown or HTML tables (what OCR tools emit) rather than flattened text.
+- **Mark special modalities.** Galactica (Meta, 2022) trained on 106B tokens from 48M papers, textbooks, lecture notes, compounds and proteins, and wrapped special content in tokens: `[START_REF]...[END_REF]` for citations, `[START_SMILES]...[END_SMILES]` for molecule strings (with character-level tokenization) and `<work>` for step-by-step reasoning. It did well on scientific QA and equation benchmarks for its time. The lesson that survives: give the model unambiguous boundaries for non-prose content.
+- **Q&A sites** (StackExchange, StackOverflow) are semi-structured and very valuable: question, answers, votes. Keep the accepted or highest-voted answers attached to their question.
+
+## How much code and math in the mix
+
+### Evidence that code and math help reasoning
+
+- **"To Code, or Not To Code" (Aryabumi et al., Cohere, 2024)**: ablations at 470M-2.8B parameters. Compared with text-only pretraining, adding code gave relative gains of **8.2% in natural-language reasoning, 4.2% in world knowledge, 6.6% in generative win-rate**, and 12x in code performance. Code quality and keeping code in the cooldown both mattered.
+- **DeepSeekMath (2024)**: at 1.3B, training on 400B code tokens and then 150B math tokens beat 150B math tokens alone: MATH went from 13.1% to 15.3% without tools, and GSM8K with Python from 11.4% to 17.4%.
+- **Annealing results**: FineMath and Nemotron-CC-Math gains were measured by adding math in a late stage, where small high-quality sets have outsized effect (D07).
+
+The intuition: code is text with exact semantics. Every token must be consistent with definitions far away, variables have scope, and a program is a chain of steps where one mistake breaks the result. That is the structure of multi-step reasoning, and code provides it at a scale no human-written reasoning text does. Math web text adds worked solutions in a format very close to what reasoning RL later rewards (P-stream lessons).
+
+### Real mixes
+
+| Model | Code share | Math share | Notes |
+|---|---|---|---|
+| Llama 3 (2024), final pretraining mix | 17% | 25% "math and reasoning" | 50% general knowledge, 8% multilingual |
+| SmolLM2 (2025) | 10% → 24% | 0% → 14% | 4 stages over 11T tokens; math added from stage 2 |
+| SmolLM3 (2025) | 12% → 15% → 24% | 3% → 10% → 13% | 3 stages over 11.1T tokens; 12% multilingual web throughout |
+| OLMo 3 Dolma 3 Mix (2025) | 6.9% (Stack-Edu) | 2.6% (FineMath-3+) + 0.9% arXiv | plus 13.6% science PDFs; more code/math in midtraining |
+| Qwen3 (2025) | not given | not given | stage 2 (about 5T tokens) "increasing the proportion of STEM, coding, reasoning, and synthetic data" |
+| DeepSeek-V3 (2024) | not given | not given | 14.8T tokens; "enhancing the ratio of mathematical and programming samples" vs V2 |
+| DeepSeek-Coder (2024), a code model | 87% | — | plus 10% code-related English, 3% Chinese |
+
+The pattern: general models in 2024-2025 put roughly **10-20% code and 3-10% math** in the main phase and **raise both to 20-25% code and 10-15% math** in the final annealing stage, where the highest-quality sets (Stack-Edu, FineMath-4+) are spent.
+
+### Worked example: a 32B model on 15T tokens
+
+A defensible starting point, to be tuned with proxy ablations (D07):
+
+- **Main phase, 13.5T tokens**: 15% code, 6% math, 10% multilingual, rest English web, PDFs and reference text. Code: $0.15 \times 13.5\text{T} \approx 2.0\text{T}$ tokens, about 2.6 epochs of `the-stack-v2-train-full`. Math: $0.06 \times 13.5\text{T} = 810\text{B}$; drawn from MegaMath-scale web math (371.6B) plus math code and synthetic math, about 2 epochs.
+- **Annealing, 1.5T tokens**: 25% code (375B, mostly Stack-Edu at about 3 epochs, plus PRs and notebooks), 15% math (225B, top-tier math at 2-4 epochs plus synthetic), the rest highest-quality web.
+- **Checks**: no source above about 4 epochs; decontaminate code and math against HumanEval, MBPP, GSM8K and MATH (D09); keep enough English prose that knowledge benchmarks do not drop.
+
+## How frontier labs do it
+
+- **StarCoder2 / The Stack v2 (BigCode, 2024)**: Software Heritage source, ScanCode license labels, permissive + unlicensed kept, opt-outs honored, MinHash near-dedup, StarPII redaction, repository-level random concatenation, PRs, issues and notebooks; 913B unique tokens for the 15B model.
+- **DeepSeek-Coder (2024)**: 87 programming languages, dependency-sorted repository samples, repository-level dedup, 2T tokens of which 87% code.
+- **DeepSeekMath (2024)**: 4-iteration fastText recall loop over Common Crawl → 120B math tokens; showed code-then-math pretraining helps.
+- **SmolLM2/SmolLM3 (Hugging Face, 2025)**: Stack-Edu, FineMath and InfiWebMath; stage-wise shares rising to 24% code and 13-14% math in the decay stage; SmolLM3 adds MegaMath and 12% multilingual web.
+- **OLMo 3 (Ai2, 2025)**: Stack-Edu (rebalanced), FineMath-3+, arXiv LaTeX and 805B tokens of olmOCR-extracted science PDFs in a 5.9T-token mix.
+- **Qwen3 (Alibaba, 2025)**: 36T tokens, 119 languages, VLM-OCR of PDFs, trillions of synthetic tokens from Qwen2.5-Math and Qwen2.5-Coder; a reasoning stage with more STEM and code.
+- **Llama 3 (2024) / Llama 4 (2025)**: Llama 3 used dedicated classifiers and HTML extraction for code and math pages, with a 17% code / 25% math-and-reasoning final mix; Llama 4 used over 30T tokens and 200 languages.
+- **Gemma 3 (Google, 2025)**: more multilingual data than Gemma 2, monolingual and parallel, balanced with a UniMax-inspired strategy; 262k-entry tokenizer for better non-English coverage.
+- **Kimi K2 (Moonshot, 2025)**: rewrote high-quality math documents into "learning-note" style and translated high-quality math from other languages into English to stretch scarce math data.
+- **Nemotron (NVIDIA, 2025)**: Nemotron-CC-Math via `lynx` rendering plus LLM cleanup, 133B tokens.
+
+## Common mistakes and misconceptions
+
+- "Run code through the same web pipeline as prose." → Code needs its own source (repositories), license handling, code-specific heuristics (line length, alphabetic fraction, generated files), secrets redaction and repository-level packing.
+- "Unlicensed code on GitHub is free to use." → No license means all rights reserved. Datasets that include it rely on a policy decision plus opt-outs; decide yours with legal advice before training.
+- "Math is rare on the web, so there is little to gain." → Most of it is destroyed by extraction and prose filters; math-aware re-extraction (OpenWebMath, FineMath, Nemotron-CC-Math) recovers tens to hundreds of billions of tokens.
+- "arXiv is the best math data." → Worked problems and Q&A teach problem solving; arXiv-only training did not improve math benchmarks in DeepSeekMath's tests. Use papers as one ingredient.
+- "Temperature sampling with a small $\alpha$ is fair to low-resource languages." → It ignores how much data exists and can repeat a small language 10+ times. Compute epochs per language and cap them (UniMax).
+- "More languages are free for a big model." → Capacity and tokens are shared; high-resource languages lose a little and the budget for code and math shrinks. Pick languages deliberately.
+- "Code data only matters for coding." → Code improves natural-language reasoning and knowledge benchmarks too (8.2% and 4.2% relative in Cohere's ablations); keep it in every stage.
+- "Use the same English quality threshold for every language." → Scores and heuristics must be calibrated per language (per-language percentiles, FineWeb2-style thresholds).
+
+## Read more
+
+- [StarCoder 2 and The Stack v2: The Next Generation (Lozhkov et al., 2024)](https://arxiv.org/abs/2402.19173) — the full code pipeline: licenses, filters, PRs, notebooks, repository packing.
+- [DeepSeek-Coder (Guo et al., 2024)](https://arxiv.org/abs/2401.14196) — dependency-sorted repository samples and repository-level dedup.
+- [OpenWebMath (Paster et al., 2023)](https://arxiv.org/abs/2310.06786) — the reference math-aware extraction and filtering pipeline.
+- [DeepSeekMath (Shao et al., 2024)](https://arxiv.org/abs/2402.03300) — the iterative recall loop, code-helps-math and arXiv findings (Sections 2 and 5).
+- [SmolLM2: When Smol Goes Big (Allal et al., 2025)](https://arxiv.org/abs/2502.02737) — FineMath and Stack-Edu construction and stage-wise mixes.
+- [MegaMath (Zhou et al., 2025)](https://arxiv.org/abs/2504.02807) — 371B-token open math corpus with extraction ablations.
+- [Nemotron-CC-Math (NVIDIA, 2025)](https://arxiv.org/abs/2508.15096) — `lynx` rendering plus LLM cleanup for math extraction.
+- [FineWeb2: One Pipeline to Scale Them All (Penedo et al., 2025)](https://arxiv.org/abs/2506.20920) — per-language adaptation of every filtering step and rehydration.
+- [UniMax (Chung et al., 2023)](https://arxiv.org/abs/2304.09151) — epoch-capped language sampling; compare with temperature sampling.
+- [When Is Multilinguality a Curse? (Chang et al., 2023)](https://arxiv.org/abs/2311.09205) — 10,000-model study of when other languages help or hurt.
+- [To Code, or Not To Code? (Aryabumi et al., 2024)](https://arxiv.org/abs/2408.10914) — controlled evidence that code helps non-code tasks.
+- [olmOCR (Poznanski et al., 2025)](https://arxiv.org/abs/2502.18443) — VLM-based PDF linearization at 176 USD per million pages.
+
+## Key terms
+
+- **The Stack v2** — BigCode's open code corpus built from Software Heritage; training data for StarCoder2.
+- **Software Heritage** — nonprofit archive of public source code and version-control history.
+- **Permissive license** — license allowing reuse with few conditions (MIT, Apache-2.0, BSD).
+- **Opt-out** — process for authors to have their code removed from a dataset.
+- **Repository-level packing** — concatenating all files of a repository into one training sample.
+- **Topological sort** — ordering files so each comes after the files it depends on.
+- **Fill-in-the-middle (FIM)** — training transformation that moves a middle span to the end so the model learns infilling.
+- **Stack-Edu** — 125B-token subset of StarCoder2 data selected by LLM-graded educational-value classifiers.
+- **Math-aware extraction** — HTML-to-text conversion that turns MathJax, MathML, KaTeX and image alt text into LaTeX.
+- **MathScore** — OpenWebMath's fastText classifier predicting whether a page contains math.
+- **Recall loop** — iterating classifier training, scoring, domain discovery and seed expansion to find a rare domain on the web.
+- **GlotLID** — language identifier covering about 1,880 language labels, used by FineWeb2.
+- **Language-script pair** — a language in one writing system, e.g. Serbian in Cyrillic.
+- **Temperature sampling** — sampling language $i$ with probability proportional to $p_i^{\alpha}$.
+- **UniMax** — language sampling that allocates the budget as uniformly as possible with at most $N$ epochs per language.
+- **Curse of multilinguality** — for a fixed model size, adding languages eventually lowers per-language performance.
+- **Rehydration** — FineWeb2's upsampling of deduplicated documents based on their original duplicate counts.
+- **VLM OCR** — converting page images to text with a vision-language model.

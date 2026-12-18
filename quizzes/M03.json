@@ -1,0 +1,503 @@
+{
+  "lesson": "M03",
+  "questions": [
+    {
+      "id": "M03-q01",
+      "type": "mcq",
+      "difficulty": 1,
+      "prompt": "In a computational graph a node computes $c = a \\cdot b$ with $a = 2$ and $b = 5$. During backward the node receives the adjoint $\\bar c = 3$. What adjoint does it send to $a$?",
+      "options": [
+        {
+          "text": "15",
+          "correct": true,
+          "why": "Multiply routes the adjoint times the *other* input: $\\bar a = \\bar c \\cdot \\partial c/\\partial a = 3 \\cdot b = 15$."
+        },
+        {
+          "text": "6",
+          "correct": false,
+          "why": "This multiplies by $a$ itself. The local derivative of $a \\cdot b$ with respect to $a$ is $b$, not $a$: the other input is swapped in."
+        },
+        {
+          "text": "3",
+          "correct": false,
+          "why": "Passing the adjoint through unchanged is the rule for addition, not multiplication. For $c = a + b$ you would get 3; for $c = ab$ you must scale by $b$."
+        },
+        {
+          "text": "30",
+          "correct": false,
+          "why": "This multiplies by both inputs ($3 \\cdot 2 \\cdot 5$). Only the partial derivative $\\partial c / \\partial a = b$ enters; $a$ does not appear in its own gradient for a product."
+        }
+      ],
+      "explanation": "Chain rule at one node: adjoint of input = adjoint of output × local derivative. For $c = ab$, $\\partial c/\\partial a = b = 5$, so $\\bar a = 3 \\times 5 = 15$ and $\\bar b = 3 \\times 2 = 6$. This is also why $b$ must be saved from the forward pass: backward needs it.",
+      "ref": "A scalar example by hand"
+    },
+    {
+      "id": "M03-q02",
+      "type": "mcq",
+      "difficulty": 1,
+      "prompt": "Why does every LLM training framework use reverse-mode rather than forward-mode automatic differentiation?",
+      "options": [
+        {
+          "text": "Training maps billions of parameters to one scalar loss; reverse mode gets the gradient with respect to all inputs in one backward pass, while forward mode needs one pass per input direction.",
+          "correct": true,
+          "why": "Correct. Full-Jacobian cost is (passes) × (cost per pass); passes = number of outputs for reverse mode (1) and number of inputs for forward mode (N ≈ 3.3e10 for a 32B model)."
+        },
+        {
+          "text": "Reverse mode uses less memory than forward mode, because it does not store intermediate values.",
+          "correct": false,
+          "why": "It is the opposite. Reverse mode must keep forward values (saved tensors) until backward reaches them; that is where activation memory comes from. Forward mode carries tangents along and stores nothing extra."
+        },
+        {
+          "text": "Forward mode cannot handle nonlinear functions such as ReLU or softmax.",
+          "correct": false,
+          "why": "Forward mode handles any differentiable primitive; it just pushes JVPs instead of VJPs. The choice is about the shape of the problem (many inputs, one output), not about which functions are supported."
+        },
+        {
+          "text": "Reverse mode is exact while forward mode is a finite-difference approximation.",
+          "correct": false,
+          "why": "Both modes are exact automatic differentiation. Finite differences are a third, approximate method used only for checking gradients (gradcheck)."
+        }
+      ],
+      "explanation": "$\\nabla L^\\top = 1 \\cdot J_K \\cdots J_1$. Reverse mode multiplies from the left, starting from the 1×1 adjoint of the scalar loss, so one pass yields all $N$ partial derivatives. Forward mode multiplies from the right and needs $N$ passes. The price of reverse mode is storing forward intermediates.",
+      "ref": "Forward mode vs reverse mode"
+    },
+    {
+      "id": "M03-q03",
+      "type": "numeric",
+      "difficulty": 2,
+      "prompt": "Use the lesson's 2-layer MLP: $x = [1, 2]$, $W_1 = \\begin{bmatrix}0.5 & -0.5 \\\\ 0.25 & 1.0\\end{bmatrix}$, $b_1 = [0, -1]$, $h = \\mathrm{ReLU}(W_1 x + b_1)$, $\\hat y = w_2^\\top h + b_2$ with $w_2 = [1, 2]$, $b_2 = 0.5$, and $L = \\tfrac12(\\hat y - y)^2$. Change only the target to $y = 4$. What is $\\partial L / \\partial (W_1)_{2,2}$ (row 2, column 2)?",
+      "answer": -4.0,
+      "tolerance": 0.01,
+      "common_errors": [
+        {
+          "value": 4.0,
+          "why": "Sign slip: $\\partial L/\\partial \\hat y = \\hat y - y = 3 - 4 = -1$, not $y - \\hat y$. The prediction is too low, so the gradient is negative."
+        },
+        {
+          "value": -2.0,
+          "why": "That is $\\bar z_{1,2} = -2$ (which is also $\\partial L/\\partial b_{1,2}$). For the weight you still multiply by the input it touches: $\\bar W_{2,2} = \\bar z_{1,2} \\cdot x_2 = -2 \\cdot 2$."
+        },
+        {
+          "value": -1.0,
+          "why": "You stopped at $\\partial L/\\partial \\hat y$. Continue through $w_{2,2} = 2$ (to get $\\bar h_2$) and then $x_2 = 2$ (to get the weight gradient)."
+        },
+        {
+          "value": 0.0,
+          "why": "Hidden unit 2 is active ($z_{1,2} = 1.25 > 0$), so ReLU passes its gradient. Only unit 1 ($z_{1,1} = -0.5$) is blocked."
+        }
+      ],
+      "explanation": "Forward is unchanged: $z_1 = [-0.5, 1.25]$, $h = [0, 1.25]$, $\\hat y = 3$. Backward: $\\bar{\\hat y} = 3 - 4 = -1$; $\\bar h = -1 \\cdot w_2 = [-1, -2]$; $\\bar z_1 = \\bar h \\odot [0, 1] = [0, -2]$; $\\bar W_1 = \\bar z_1 x^\\top$, so entry (2,2) is $-2 \\cdot 2 = -4$. All gradients simply flip sign compared with $y = 2$, because every gradient is proportional to the error.",
+      "ref": "The worked example"
+    },
+    {
+      "id": "M03-q04",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "A PyTorch `nn.Linear` stores $W \\in \\mathbb{R}^{d_\\text{out} \\times d_\\text{in}}$ and computes $Y = X W^\\top + b$ for $X \\in \\mathbb{R}^{B \\times d_\\text{in}}$. Given $\\bar Y \\in \\mathbb{R}^{B \\times d_\\text{out}}$, what is $\\bar W$?",
+      "options": [
+        {
+          "text": "$\\bar Y^\\top X$",
+          "correct": true,
+          "why": "Shape $d_\\text{out} \\times d_\\text{in}$ matches $W$, and it sums the per-example outer products $\\bar Y_i X_i^\\top$ over the batch."
+        },
+        {
+          "text": "$X^\\top \\bar Y$",
+          "correct": false,
+          "why": "This is the right formula for the math convention $Y = XW$ with $W \\in \\mathbb{R}^{d_\\text{in} \\times d_\\text{out}}$. With PyTorch's transposed storage it has shape $d_\\text{in} \\times d_\\text{out}$, the transpose of what you need. Always check shapes against the stored weight."
+        },
+        {
+          "text": "$\\bar Y W$",
+          "correct": false,
+          "why": "That is $\\bar X$, the gradient for the layer's input (shape $B \\times d_\\text{in}$), not the weight gradient."
+        },
+        {
+          "text": "$\\bar Y^\\top X / B$",
+          "correct": false,
+          "why": "Autograd does not divide by the batch size by itself. If the loss is a mean over the batch, the $1/B$ is already inside $\\bar Y$; adding it again would double-count it."
+        }
+      ],
+      "explanation": "$Y_{ij} = \\sum_k X_{ik} W_{jk} + b_j \\Rightarrow \\bar W_{jk} = \\sum_i \\bar Y_{ij} X_{ik} = (\\bar Y^\\top X)_{jk}$. Companion rules: $\\bar X = \\bar Y W$ and $\\bar b = \\sum_i \\bar Y_{i,:}$. Shape-matching is the fastest way to recover these under any layout convention.",
+      "ref": "Matrix gradient rules for a linear layer"
+    },
+    {
+      "id": "M03-q05",
+      "type": "mcq",
+      "difficulty": 1,
+      "prompt": "A training loop calls `loss.backward()` and `optimizer.step()` every iteration but never calls `optimizer.zero_grad()`. What happens?",
+      "options": [
+        {
+          "text": "Each step uses the sum of the current gradient and all previous gradients, because backward adds into `.grad`.",
+          "correct": true,
+          "why": "Correct. Backward accumulates into leaf `.grad`. Without zeroing, the effective gradient grows step after step and training diverges or behaves strangely."
+        },
+        {
+          "text": "Nothing; each `backward()` call overwrites `.grad` with the new gradient.",
+          "correct": false,
+          "why": "This is the common assumption, but autograd accumulates on purpose so that gradient accumulation over micro-batches works. Overwriting never happens on its own."
+        },
+        {
+          "text": "PyTorch raises an error on the second `backward()` call.",
+          "correct": false,
+          "why": "That error ('backward through the graph a second time') comes from calling backward twice on the *same* graph. Here each iteration builds a new graph, so no error is raised; the bug is silent."
+        },
+        {
+          "text": "The optimizer averages the old and new gradients, which acts like momentum.",
+          "correct": false,
+          "why": "There is no averaging; it is a plain sum with weight 1 on every past step. Momentum is an explicit optimizer state with decay (M02), not a side effect of stale `.grad`."
+        }
+      ],
+      "explanation": "`.grad` accumulates. This is what lets you run k micro-batches, call backward on each (scaling each loss by 1/k), and step once, the standard way to reach a large global batch. The cost is that you must clear `.grad` (zero_grad, which sets it to None by default) between optimizer steps.",
+      "ref": "Gradient accumulation and zero_grad"
+    },
+    {
+      "id": "M03-q06",
+      "type": "mcq",
+      "difficulty": 3,
+      "prompt": "You compute `loss_a` and `loss_b` from the same forward pass and call `loss_a.backward()` then `loss_b.backward()`. The second call fails with 'Trying to backward through the graph a second time'. What is the cleanest fix?",
+      "options": [
+        {
+          "text": "Call `(loss_a + loss_b).backward()` once.",
+          "correct": true,
+          "why": "Gradients are linear, so one backward through the sum gives the same accumulated `.grad` as two separate calls. It also traverses the shared part of the graph once instead of twice."
+        },
+        {
+          "text": "Wrap the second call in `torch.no_grad()`.",
+          "correct": false,
+          "why": "`no_grad` stops graph *recording* in the forward pass; it does nothing to bring back saved tensors that the first backward already freed, and the second backward would still fail."
+        },
+        {
+          "text": "Call `loss_b.detach().backward()`.",
+          "correct": false,
+          "why": "Detaching cuts the tensor from the graph, so there is nothing to backpropagate through (it fails because the detached tensor does not require grad). Detach is for treating a value as a constant."
+        },
+        {
+          "text": "Set `create_graph=True` on the second call.",
+          "correct": false,
+          "why": "`create_graph` records the backward ops so you can take higher-order derivatives. The problem is that the first call freed the saved tensors; that needs `retain_graph=True` on the *first* call, or summing the losses."
+        }
+      ],
+      "explanation": "By default backward frees saved tensors as it goes, to release memory early. Two options work: `loss_a.backward(retain_graph=True)` then `loss_b.backward()`, or backward once on the sum. The sum is cheaper and is what most training code does with auxiliary losses (for example an MoE load-balancing loss).",
+      "ref": "retain_graph and higher-order gradients"
+    },
+    {
+      "id": "M03-q07",
+      "type": "multi",
+      "difficulty": 1,
+      "prompt": "Select every statement that is true in PyTorch.",
+      "options": [
+        {
+          "text": "`model.eval()` switches dropout and BatchNorm to inference behavior but does not stop autograd from recording the graph.",
+          "correct": true,
+          "why": "Correct. eval() is about module behavior. Gradient tracking is controlled separately by no_grad / inference_mode."
+        },
+        {
+          "text": "Inside `torch.no_grad()`, operations record no graph and save no tensors for backward, which saves memory during evaluation.",
+          "correct": true,
+          "why": "Correct. This is why evaluation under no_grad uses far less memory than a training forward pass."
+        },
+        {
+          "text": "Tensors created inside `torch.inference_mode()` can later be used in a computation that you backpropagate through.",
+          "correct": false,
+          "why": "Inference tensors can never enter autograd later; that restriction is what makes inference_mode faster than no_grad. Use no_grad if you might need those tensors in a graph."
+        },
+        {
+          "text": "`t.detach()` copies the data of `t` into new memory.",
+          "correct": false,
+          "why": "detach returns a view that shares storage with t; only the graph link is cut. In-place edits on the detached tensor change t too."
+        },
+        {
+          "text": "Detaching a frozen reference model's log-probs makes the loss treat them as constants, so no gradient flows into that model.",
+          "correct": true,
+          "why": "Correct. This is exactly how DPO-style losses (M16) use a reference model."
+        }
+      ],
+      "explanation": "Three separate switches: eval() changes layer behavior; no_grad/inference_mode stop graph recording (inference_mode is stricter and faster); detach cuts one tensor out of the graph while sharing its memory.",
+      "ref": "no_grad, inference_mode and detach"
+    },
+    {
+      "id": "M03-q08",
+      "type": "numeric",
+      "difficulty": 2,
+      "prompt": "Use Korthikanti et al.'s activation count with FlashAttention (so the $5as/h$ term is gone): $34\\,s\\,b\\,h$ bytes per layer. For a model with $h = 5120$ and $L = 64$ layers, one sequence ($b = 1$) of $s = 8192$ tokens, no recomputation and no parallelism, how many GB (1 GB = $10^9$ bytes) of activations are stored?",
+      "answer": 91.27,
+      "tolerance": 0.02,
+      "unit": "GB",
+      "common_errors": [
+        {
+          "value": 1.426,
+          "why": "That is one layer. Multiply by all L = 64 layers: every layer's activations are alive at the end of the forward pass."
+        },
+        {
+          "value": 85.0,
+          "why": "That is GiB (2^30 bytes). The question asks for GB = 10^9 bytes."
+        },
+        {
+          "value": 45.63,
+          "why": "You used s = 4096 (the lesson's example). Activation memory is linear in sequence length, so 8192 tokens doubles it."
+        },
+        {
+          "value": 5.369,
+          "why": "That is 2sbhL, the memory with full recomputation (only layer inputs saved). The question asks for no recomputation."
+        }
+      ],
+      "explanation": "$34 \\times 8192 \\times 5120 \\times 64 = 9.13 \\times 10^{10}$ bytes ≈ 91.3 GB, more than an 80 GB H100 holds, for a single sequence. The coefficient 34 already includes the 2 bytes per 16-bit element. This is why long-context training needs recomputation and sequence/context parallelism (M13).",
+      "ref": "Worked example: Qwen3-32B at 4k context"
+    },
+    {
+      "id": "M03-q09",
+      "type": "numeric",
+      "difficulty": 3,
+      "prompt": "Qwen3-32B has $h = 5120$ and $L = 64$. With full activation recomputation and one checkpoint per layer, you save only each layer's bf16 input. For one sequence of $s = 32{,}768$ tokens, how many GB ($10^9$ bytes) do those checkpoints take (ignore the one layer being recomputed and the logits)?",
+      "answer": 21.47,
+      "tolerance": 0.02,
+      "unit": "GB",
+      "common_errors": [
+        {
+          "value": 10.74,
+          "why": "You counted elements, not bytes. bf16 is 2 bytes per element."
+        },
+        {
+          "value": 0.3355,
+          "why": "That is one layer's checkpoint. There is one checkpoint per layer, so multiply by L = 64."
+        },
+        {
+          "value": 20.0,
+          "why": "That is GiB (2^30 bytes); the question asks for GB (10^9 bytes)."
+        },
+        {
+          "value": 171.8,
+          "why": "You multiplied by 16 bytes or similar. Only the layer input (h elements per token) at 2 bytes is saved; the other activations are recomputed."
+        }
+      ],
+      "explanation": "$2\\ \\text{bytes} \\times s \\times h \\times L = 2 \\times 32768 \\times 5120 \\times 64 = 2.147 \\times 10^{10}$ bytes ≈ 21.5 GB. Even with full recomputation, 32k-token sequences need sequence/context parallelism to split this across GPUs (M13). Without recomputation the lesson's count (≈ 14.8 MB per token) would give about 485 GB.",
+      "ref": "Gradient checkpointing"
+    },
+    {
+      "id": "M03-q10",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "A training step costs about 1 forward + 2 forward-equivalents of backward. Roughly how much extra compute does full activation recomputation (one checkpoint per layer) add per step?",
+      "options": [
+        {
+          "text": "About 33%: one extra forward on top of 3 forward-equivalents.",
+          "correct": true,
+          "why": "Correct. Each segment's forward is re-run once during backward, so the step goes from about 3 to about 4 forward-equivalents."
+        },
+        {
+          "text": "About 100%: the whole step runs twice.",
+          "correct": false,
+          "why": "Only the forward is repeated, not the backward. The backward (2 of the 3 units) runs once."
+        },
+        {
+          "text": "About 200%: backward has to be recomputed for every layer.",
+          "correct": false,
+          "why": "Recomputation regenerates forward activations; it never repeats the backward. The VJPs run once each."
+        },
+        {
+          "text": "0%: the recomputed values come from a cache, so it is free.",
+          "correct": false,
+          "why": "Checkpointing is a pure compute-for-memory trade. Nothing is cached except the checkpoints; everything else is recomputed, which costs one extra forward."
+        }
+      ],
+      "explanation": "Full recomputation: 1 (forward) + 1 (recompute) + 2 (backward) = 4 vs 3, so about +33% FLOPs. Selective recomputation recomputes only cheap, memory-heavy ops (softmax, norms, activations) and costs a few percent.",
+      "ref": "Gradient checkpointing"
+    },
+    {
+      "id": "M03-q11",
+      "type": "mcq",
+      "difficulty": 1,
+      "prompt": "You double the training sequence length of a dense model and keep the number of sequences per micro-batch fixed. With FlashAttention, what happens to memory?",
+      "options": [
+        {
+          "text": "Activation memory roughly doubles; parameter, gradient and optimizer-state memory stay the same.",
+          "correct": true,
+          "why": "Correct. Activations scale with tokens in flight × layers × width; the other three scale only with parameter count."
+        },
+        {
+          "text": "Everything doubles, because the model processes twice as much data.",
+          "correct": false,
+          "why": "Weights, gradients and optimizer states depend on the number of parameters, which does not change with sequence length."
+        },
+        {
+          "text": "Activation memory grows 4×, because attention is quadratic in sequence length.",
+          "correct": false,
+          "why": "Attention *compute* is quadratic, but FlashAttention never stores the s × s score matrix. The saved tensors (Q, K, V, outputs, MLP intermediates) are linear in s."
+        },
+        {
+          "text": "Nothing changes, because activations are freed after each layer.",
+          "correct": false,
+          "why": "Activations are kept from the forward pass until backward reaches each layer; they are not freed layer by layer in training. That is the whole problem."
+        }
+      ],
+      "explanation": "Memory ≈ fixed per-parameter terms (≈ 16 bytes/param for mixed-precision Adam, shardable) + activations ∝ s·b·h·L. Long context makes the activation term dominate.",
+      "ref": "Why activations dominate"
+    },
+    {
+      "id": "M03-q12",
+      "type": "mcq",
+      "difficulty": 3,
+      "prompt": "Why does a residual connection $h_\\ell = h_{\\ell-1} + F_\\ell(h_{\\ell-1})$ fix vanishing gradients in a 64-layer stack, even if each $\\partial F_\\ell / \\partial h$ is small?",
+      "options": [
+        {
+          "text": "The layer Jacobian is $I + J_{F_\\ell}$, so the product over layers always contains the identity term: the loss gradient reaches every layer through a path that is never scaled down.",
+          "correct": true,
+          "why": "Correct. In graph terms, the add node copies the adjoint unchanged into the skip branch at every layer."
+        },
+        {
+          "text": "The residual doubles the gradient at each layer, which cancels the shrinkage from $J_{F_\\ell}$.",
+          "correct": false,
+          "why": "Addition copies the adjoint to both branches; it does not double the signal on any path. Doubling would cause exploding gradients ($2^{64}$)."
+        },
+        {
+          "text": "Residuals make the network shallower, so there are fewer Jacobians to multiply.",
+          "correct": false,
+          "why": "All 64 layers are still in the computation and all of them get gradients. The effect is that one path of the expanded product skips the small Jacobians, not that layers disappear."
+        },
+        {
+          "text": "Residuals normalize activations to unit variance at each layer.",
+          "correct": false,
+          "why": "That is the job of normalization layers. Residual streams actually *grow* in variance with depth, which is why output projections get a scaled init."
+        }
+      ],
+      "explanation": "$\\prod_\\ell (I + J_{F_\\ell})^\\top \\bar h_L = \\bar h_L + \\sum_\\ell J_{F_\\ell}^\\top \\bar h_L + \\dots$. The first term is the full-strength loss gradient delivered to every layer. Combined with pre-norm (which keeps the skip path free of norms) this is what makes deep transformers trainable.",
+      "ref": "Residual connections"
+    },
+    {
+      "id": "M03-q13",
+      "type": "numeric",
+      "difficulty": 2,
+      "prompt": "Megatron-LM style init uses $\\sigma = 0.02$ for most weights and $\\sigma / \\sqrt{2L}$ for the output projection of each attention and MLP sub-block. For a model with $L = 80$ layers, what std do those output projections get?",
+      "answer": 0.001581,
+      "tolerance": 0.02,
+      "common_errors": [
+        {
+          "value": 0.002236,
+          "why": "You used $\\sqrt{L}$. There are two residual sub-blocks per layer (attention and MLP), so $2L = 160$ residual additions."
+        },
+        {
+          "value": 0.000125,
+          "why": "You divided by $2L$ instead of $\\sqrt{2L}$. The scaling is on the standard deviation so that the *variance* each block adds is $\\propto 1/(2L)$."
+        },
+        {
+          "value": 0.02,
+          "why": "That is the base std. The output projections are scaled down so the residual stream's variance stays $O(1)$ after summing $2L$ blocks."
+        }
+      ],
+      "explanation": "$0.02/\\sqrt{160} = 0.02/12.65 \\approx 0.00158$. Each block adds variance $\\propto \\sigma^2/(2L)$, and $2L$ blocks sum to $\\propto \\sigma^2$, independent of depth. GPT-2's $1/\\sqrt{N}$ with $N$ = number of residual layers is the same idea.",
+      "ref": "Initialization for transformers"
+    },
+    {
+      "id": "M03-q14",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "He (Kaiming) init uses $\\mathrm{Var}(W) = 2/n_\\text{in}$ for ReLU networks instead of LeCun's $1/n_\\text{in}$. Where does the factor 2 come from?",
+      "options": [
+        {
+          "text": "ReLU zeros the negative half of a symmetric input, so $\\mathbb{E}[\\mathrm{ReLU}(z)^2] = \\tfrac12\\mathrm{Var}(z)$; doubling the weight variance restores the signal scale.",
+          "correct": true,
+          "why": "Correct. Each layer multiplies the second moment by $n_\\text{in}\\sigma^2 \\cdot \\tfrac12$; setting $\\sigma^2 = 2/n_\\text{in}$ makes the factor 1."
+        },
+        {
+          "text": "It averages the forward and backward fan-in, like Xavier.",
+          "correct": false,
+          "why": "Xavier's $2/(n_\\text{in}+n_\\text{out})$ averages fan-in and fan-out; the 2 there comes from that average. He's 2 comes from the ReLU halving the second moment."
+        },
+        {
+          "text": "It compensates for the two matmuls in the backward pass.",
+          "correct": false,
+          "why": "Backward FLOPs are unrelated to init variance. Init is chosen to keep activation and gradient variance constant across layers."
+        },
+        {
+          "text": "It accounts for the residual connection adding a second branch.",
+          "correct": false,
+          "why": "He init was derived for plain ReLU nets (2015). Residual depth is handled by scaling output projections (σ/√(2L)), a different fix."
+        }
+      ],
+      "explanation": "$\\mathrm{Var}(y) = n_\\text{in}\\sigma^2\\,\\mathbb{E}[x^2]$, and after ReLU $\\mathbb{E}[x^2] = \\tfrac12 \\mathrm{Var}(z)$. Constant scale needs $n_\\text{in}\\sigma^2/2 = 1$. For $n_\\text{in} = 5120$ that is $\\sigma \\approx 0.0198$, close to the common LLM default of 0.02.",
+      "ref": "Xavier and He initialization"
+    },
+    {
+      "id": "M03-q15",
+      "type": "multi",
+      "difficulty": 3,
+      "prompt": "Select every statement about initialization and recomputation in recent frontier and open models that the lesson's sources support.",
+      "options": [
+        {
+          "text": "DeepSeek-V3 reports initializing all learnable parameters with standard deviation 0.006.",
+          "correct": true,
+          "why": "Stated in the DeepSeek-V3 technical report, section 4.2."
+        },
+        {
+          "text": "OLMo 2 switched from a depth-scaled init to N(0, 0.02) for every parameter and reports fewer loss spikes.",
+          "correct": true,
+          "why": "Stated in the OLMo 2 paper (section 3.2), together with reordered norms and QK-norm."
+        },
+        {
+          "text": "`initializer_range = 0.02` in a Hugging Face config proves the lab pretrained with std 0.02.",
+          "correct": false,
+          "why": "That field only controls how the library initializes new weights. It is a library default and does not record the lab's actual pretraining init."
+        },
+        {
+          "text": "DeepSeek-V3 recomputes RMSNorm operations and MLA up-projections during backpropagation to avoid storing their outputs.",
+          "correct": true,
+          "why": "Stated in section 3.2.3 of the DeepSeek-V3 report."
+        },
+        {
+          "text": "Frontier labs avoid activation recomputation because 33% extra compute is never worth it.",
+          "correct": false,
+          "why": "Recomputation (often selective, costing a few percent) is standard practice in Megatron-LM, TorchTitan and DeepSeek-V3. Memory, not compute, is usually the binding limit for long sequences."
+        }
+      ],
+      "explanation": "Init scales differ a lot between labs (0.006 vs 0.02, scaled vs unscaled), which is why you validate the combination of init, norm placement and LR at small scale. Recomputation is universal; the open question is only which ops to recompute.",
+      "ref": "How frontier labs do it"
+    },
+    {
+      "id": "M03-q16",
+      "type": "order",
+      "difficulty": 2,
+      "prompt": "Put the events of one PyTorch training step in the correct order.",
+      "items": [
+        "optimizer.zero_grad() clears the .grad of every parameter",
+        "The forward pass runs; each op creates a grad_fn node and saves the tensors its VJP needs",
+        "loss.backward() seeds the loss adjoint with 1",
+        "The engine visits grad_fn nodes in reverse topological order, calling each VJP and summing adjoints at fan-in",
+        "Leaf parameters receive their gradients in .grad and saved tensors are freed",
+        "optimizer.step() updates the parameters from .grad"
+      ],
+      "explanation": "Zeroing first avoids accumulating stale gradients. The forward builds the graph dynamically and stores saved tensors. backward() starts from dL/dL = 1, walks the graph in reverse topological order, accumulates into leaf .grad, and frees saved tensors (unless retain_graph=True). Only then does the optimizer read .grad.",
+      "ref": "Tensors, requires_grad and grad_fn"
+    },
+    {
+      "id": "M03-q17",
+      "type": "free",
+      "difficulty": 3,
+      "prompt": "You train a Qwen3-32B-shaped dense model (h = 5120, L = 64, SwiGLU MLP of width 25,600, GQA). Weights, gradients and optimizer state are fully sharded with FSDP across 64 GPUs, yet a single 16k-token sequence per GPU runs out of 80 GB memory. Explain where the memory goes, and propose at least two fixes with their costs.",
+      "reference_answer": "With FSDP, per-GPU parameter, gradient and optimizer memory is about 16 bytes × 32.8B / 64 ≈ 8 GB, so it is not the problem. Activations are: reverse mode must keep every tensor a VJP needs until backward reaches it. Counting norm inputs and outputs, Q/K/V, attention output, and the three SwiGLU intermediates gives about 115,712 bf16 elements per token per layer, ≈ 231 KB, so ≈ 14.8 MB per token over 64 layers and ≈ 243 GB for 16,384 tokens. Logits (16k × 152k fp32 ≈ 10 GB) add more. Fixes: (1) full activation recomputation per layer saves only layer inputs, 2 bytes × 16,384 × 5,120 × 64 ≈ 10.7 GB, costing one extra forward (≈ +33% compute); (2) selective recomputation saves matmul outputs and recomputes norms, activations and attention internals, recovering much of the memory for a few percent of compute; (3) sequence/context parallelism or tensor parallelism splits the activations across GPUs at the cost of extra communication; (4) a fused cross-entropy that never materializes full logits; (5) CPU offload of activations, which costs PCIe bandwidth. FlashAttention is required so that no s × s score matrix is stored.",
+      "rubric": [
+        "Identifies activations (saved forward tensors), not sharded weights/optimizer state, as the dominant term, and says why reverse mode must store them",
+        "Gives a numeric estimate of activation memory in the right range (on the order of 100-250 GB for 16k tokens) with a sensible per-token-per-layer accounting",
+        "Proposes activation recomputation (full or selective) and states its compute cost (about one extra forward, ≈ 33%, for full; a few percent for selective)",
+        "Proposes at least one more fix (sequence/context/tensor parallelism, fused cross-entropy, CPU offload, smaller micro-batch) with its cost",
+        "Mentions that FlashAttention avoids storing the quadratic attention matrix"
+      ],
+      "explanation": "The point is to reason from 'backward needs forward values' to a concrete memory count and then trade memory for compute or communication. Numbers: ≈ 14.8 MB/token without recomputation, 2·h·L = 655 KB/token of checkpoints with full recomputation.",
+      "ref": "Activation memory and gradient checkpointing"
+    },
+    {
+      "id": "M03-q18",
+      "type": "free",
+      "difficulty": 2,
+      "prompt": "Explain why gradients vanish or explode in a deep plain (non-residual) network, and how a modern transformer avoids this. Cover initialization, residual connections, and why the residual stream still needs care at init.",
+      "reference_answer": "Backprop multiplies the gradient by the transposed Jacobian of every layer, so its size behaves like a product of L per-layer gains: below 1 it shrinks exponentially (0.9^64 ≈ 0.001), above 1 it grows (1.1^64 ≈ 445). Causes are saturating activations (tanh, sigmoid derivatives near 0) and badly scaled weights, since a linear layer multiplies variance by n_in·Var(W). Xavier (2/(n_in+n_out)) and He (2/n_in, the 2 for ReLU halving the second moment) init keep per-layer gain near 1. Transformers add residual connections: each layer's Jacobian is I + J_F, so there is always an identity path from the loss to every layer, and pre-norm keeps that path free of norms. But the residual stream sums 2L sub-block outputs, so its variance grows with depth at init; labs counter this with small init and scaled init of output projections (σ/√(2L), GPT-2's 1/√N) so each block starts near zero and the net starts near the identity. Some labs (OLMo 2) instead use plain N(0, 0.02) init with reordered norms and QK-norm; the combination is validated empirically.",
+      "rubric": [
+        "Explains the gradient as a product of per-layer Jacobians, giving exponential shrinkage or growth with depth",
+        "Names at least one cause: saturating activations or weight variance that is too large or too small",
+        "States the Xavier and/or He variance rule and what it preserves (activation/gradient variance)",
+        "Explains that the residual Jacobian I + J_F gives an identity gradient path to every layer",
+        "Notes that the residual stream variance grows with the number of blocks and that scaled output-projection init (or small init) addresses it"
+      ],
+      "explanation": "Vanishing/exploding is a statement about products of many Jacobians. Init keeps each factor near 1; residuals add an identity path so the product never collapses; scaled output init stops the sum of 2L blocks from blowing up the stream.",
+      "ref": "Vanishing and exploding gradients"
+    }
+  ]
+}

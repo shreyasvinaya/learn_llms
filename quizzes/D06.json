@@ -1,0 +1,460 @@
+{
+  "lesson": "D06",
+  "questions": [
+    {
+      "id": "D06-q01",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "License filtering and opt-outs",
+      "prompt": "The Stack v2 labels every file as permissive, non-permissive or no-license. Which files does it keep for training?",
+      "options": [
+        {
+          "text": "Only permissively licensed files (MIT, Apache-2.0, BSD).",
+          "correct": false,
+          "why": "This is the stricter policy many people assume. The Stack v2 also keeps files with no detected license, and handles the risk with an opt-out process."
+        },
+        {
+          "text": "Permissive and no-license files; non-permissive (copyleft or commercial) files are dropped, and opt-out requests are honored.",
+          "correct": true,
+          "why": "Correct. About 97% of repositories had no repository-level license, so ScanCode file-level detection decided the label; 1,561 repositories were removed by opt-out."
+        },
+        {
+          "text": "All public files, because anything on GitHub is public and free to use.",
+          "correct": false,
+          "why": "Public is not the same as licensed for reuse. Copyleft and commercial licenses were excluded, and no license legally means all rights reserved."
+        },
+        {
+          "text": "Permissive and copyleft files, because GPL allows redistribution.",
+          "correct": false,
+          "why": "GPL allows redistribution under conditions (share-alike), which is why The Stack v2 treats it as non-permissive and drops it."
+        }
+      ],
+      "explanation": "The Stack v2 classifies licenses with GHArchive repository metadata and ScanCode, keeps permissive and unlicensed files, drops non-permissive ones, and removes opted-out repositories. Decide your own license policy with legal counsel before building the dataset."
+    },
+    {
+      "id": "D06-q02",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "Why math is hard to extract from HTML",
+      "prompt": "FineMath's authors re-extracted math pages from raw Common Crawl instead of starting from FineWeb text. What was the main problem with FineWeb for math?",
+      "options": [
+        {
+          "text": "FineWeb's language filter removed math because equations are not English.",
+          "correct": false,
+          "why": "Language ID works on the surrounding prose, which is usually English. The losses came from extraction and from a specific prose filter."
+        },
+        {
+          "text": "Common Crawl stores math pages as images, so text-based datasets never contain them.",
+          "correct": false,
+          "why": "Most math on the web is in MathJax, KaTeX or MathML markup inside the HTML, which a math-aware extractor can turn into LaTeX. Only some formulas are images."
+        },
+        {
+          "text": "FineWeb's extraction dropped or garbled rendered equations, and its C4-style filter removed lines containing '{', which removes most LaTeX.",
+          "correct": true,
+          "why": "Correct. Generic extractors lose MathJax/MathML, and prose filters treat braces and symbol-heavy lines as junk."
+        },
+        {
+          "text": "FineWeb deduplicated math pages too aggressively because many pages share the same formulas.",
+          "correct": false,
+          "why": "Shared formulas are short and do not make whole pages near-duplicates under 5-gram MinHash. The loss was in extraction and filtering."
+        }
+      ],
+      "explanation": "Math lives in markup that generic extractors strip, and prose heuristics then delete what remains. Every modern math corpus (OpenWebMath, FineMath, MegaMath, Nemotron-CC-Math) starts with math-aware re-extraction that converts markup to LaTeX."
+    },
+    {
+      "id": "D06-q03",
+      "type": "numeric",
+      "difficulty": 1,
+      "ref": "Sampling temperature",
+      "prompt": "Two languages: A has 9T tokens and B has 1T tokens. With temperature sampling $q_i \\propto p_i^{\\alpha}$ and $\\alpha = 0.5$, what fraction of training tokens comes from language B?",
+      "answer": 0.25,
+      "tolerance": 0.02,
+      "common_errors": [
+        {
+          "value": 0.1,
+          "why": "That is proportional sampling ($\\alpha = 1$): $p_B = 1/10$. With $\\alpha = 0.5$ you raise each share to the power 0.5 before normalizing."
+        },
+        {
+          "value": 0.316,
+          "why": "You computed $\\sqrt{0.1}$ but forgot to normalize. Divide by $\\sqrt{0.1} + \\sqrt{0.9} \\approx 1.265$."
+        },
+        {
+          "value": 0.5,
+          "why": "That is uniform sampling ($\\alpha \\to 0$). At $\\alpha = 0.5$ the larger language still gets more."
+        }
+      ],
+      "explanation": "$p_A = 0.9$, $p_B = 0.1$. $\\sqrt{0.9} \\approx 0.949$ and $\\sqrt{0.1} \\approx 0.316$. $q_B = 0.316 / (0.949 + 0.316) = 0.25$. Lowering $\\alpha$ moves the mix from proportional (0.1) toward uniform (0.5)."
+    },
+    {
+      "id": "D06-q04",
+      "type": "numeric",
+      "difficulty": 2,
+      "ref": "Sampling temperature",
+      "prompt": "With $\\alpha = 0.3$ in the lesson's five-language example, Swahili gets $q = 4.4\\%$ of a 1T-token budget. Swahili has 5B tokens. How many epochs over Swahili data is that?",
+      "answer": 8.8,
+      "tolerance": 0.03,
+      "unit": "epochs",
+      "common_errors": [
+        {
+          "value": 44,
+          "why": "That is the number of Swahili tokens sampled, in billions (0.044 x 1T = 44B). Divide by the 5B available to get epochs."
+        },
+        {
+          "value": 0.114,
+          "why": "You inverted the ratio (5B / 44B). Epochs are tokens sampled divided by tokens available."
+        },
+        {
+          "value": 0.88,
+          "why": "Off by a factor of 10: check that 4.4% of 1T is 44B, not 4.4B."
+        }
+      ],
+      "explanation": "$e = qB/n = 0.044 \\times 10^{12} / (5 \\times 10^9) = 8.8$ epochs. Temperature sampling ignores how much data a language has, so small $\\alpha$ over-repeats the tail; this is what UniMax's epoch cap fixes."
+    },
+    {
+      "id": "D06-q05",
+      "type": "numeric",
+      "difficulty": 3,
+      "ref": "UniMax: cap the epochs",
+      "prompt": "UniMax with budget $B = 1\\text{T}$ tokens and cap $N = 4$ epochs. Languages: Swahili 5B, Hindi 50B, French 500B, Chinese 2T, English 10T tokens. How many tokens (in billions) does French get?",
+      "answer": 260,
+      "tolerance": 0.02,
+      "unit": "B tokens",
+      "common_errors": [
+        {
+          "value": 200,
+          "why": "That is the first equal split (1T / 5) without redistribution. Swahili can only take 20B (4 x 5B), so its unused 180B is passed on, and the remaining languages are re-split."
+        },
+        {
+          "value": 2000,
+          "why": "That is 4 epochs of French (4 x 500B). The cap is a maximum, not an allocation; French gets an equal share of what is left, which is smaller."
+        },
+        {
+          "value": 245,
+          "why": "You redistributed Swahili's leftover but not Hindi's correctly. After Swahili (20B), Hindi's equal share 245B exceeds its cap of 200B, so Hindi gets 200B and the last 780B is split three ways."
+        }
+      ],
+      "explanation": "Smallest first. Swahili: equal share 200B > cap 20B, give 20B; remaining 980B. Hindi: share 245B > cap 200B, give 200B; remaining 780B. French: share 260B < cap 2T, give 260B. Chinese and English then get 260B each. Allocation is as uniform as the repetition cap allows."
+    },
+    {
+      "id": "D06-q06",
+      "type": "numeric",
+      "difficulty": 2,
+      "ref": "Worked example: a code token budget",
+      "prompt": "A 32B model trains on 15T tokens with 15% code, all drawn from `the-stack-v2-train-full` (775.5B tokens). How many epochs over that code set is this?",
+      "answer": 2.9,
+      "tolerance": 0.03,
+      "unit": "epochs",
+      "common_errors": [
+        {
+          "value": 19.3,
+          "why": "You divided the full 15T budget by 775.5B. Only 15% of the budget (2.25T) is code."
+        },
+        {
+          "value": 0.345,
+          "why": "You inverted the ratio (775.5B / 2.25T). Epochs are tokens consumed divided by tokens available."
+        },
+        {
+          "value": 18,
+          "why": "That is the epoch count if all code came from Stack-Edu (125B tokens), not from the full Stack v2 training set."
+        }
+      ],
+      "explanation": "$0.15 \\times 15\\text{T} = 2.25\\text{T}$ code tokens; $2.25\\text{T} / 0.7755\\text{T} \\approx 2.9$ epochs. That is acceptable (below about 4). Using only Stack-Edu would mean 18 epochs, so high-quality subsets are best spent in the shorter annealing stage."
+    },
+    {
+      "id": "D06-q07",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "Repo-level ordering",
+      "prompt": "DeepSeek-Coder topologically sorts files by their import dependencies before concatenating a repository into one sample. What does this buy compared with training on isolated files?",
+      "options": [
+        {
+          "text": "It reduces the total number of tokens, because imported code is removed from the importing file.",
+          "correct": false,
+          "why": "Nothing is removed; files are only reordered and concatenated. Token count is unchanged (apart from path comments)."
+        },
+        {
+          "text": "It lets bidirectional attention see future files, which helps infilling.",
+          "correct": false,
+          "why": "Decoder-only models use causal attention. The point of the ordering is that definitions come *before* uses, so causal attention can see them."
+        },
+        {
+          "text": "It removes the need for near-deduplication, because sorted repositories are unique.",
+          "correct": false,
+          "why": "DeepSeek-Coder still near-deduplicates, at the repository level. Forks and vendored code would otherwise repeat."
+        },
+        {
+          "text": "The model learns to use definitions from other files of the same project, because each file appears after the files it imports, as in real completion context.",
+          "correct": true,
+          "why": "Correct. Cross-file context is what real code completion and agentic coding need; dependency order puts definitions first so causal attention can use them."
+        }
+      ],
+      "explanation": "Isolated files teach single-function generation. Repository-level samples teach cross-file use. Dependency order (DeepSeek-Coder) matches inference context; random order (StarCoder2) is simpler and still exposes cross-file references. Both need long sequences."
+    },
+    {
+      "id": "D06-q08",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "Math classifiers and recall loops (DeepSeekMath)",
+      "prompt": "DeepSeekMath trained a fastText classifier on OpenWebMath positives, scored Common Crawl, then added a domain-discovery step (domains with more than 10% of pages collected were reviewed, and their math URLs added to the seed). Why was that step needed?",
+      "options": [
+        {
+          "text": "A classifier trained on one dataset mostly finds pages that look like that dataset; domain expansion adds math pages in other styles, so the next classifier has better recall.",
+          "correct": true,
+          "why": "Correct. The seed defines what the classifier can recognize; expanding the seed from discovered domains widens it over 4 iterations to 120B tokens."
+        },
+        {
+          "text": "fastText cannot run on more than one domain at a time.",
+          "correct": false,
+          "why": "fastText scores any text; the classifier was run over 40B pages. The issue is what it was trained to recognize, not a technical limit."
+        },
+        {
+          "text": "To remove math pages that contain benchmark questions.",
+          "correct": false,
+          "why": "That is decontamination, done separately with 10-gram exact matching. Domain discovery adds pages; it does not remove them."
+        },
+        {
+          "text": "To lower the precision of the classifier so more non-math text is included for diversity.",
+          "correct": false,
+          "why": "The goal is to find more *math* (recall), not to include non-math text. Humans annotated which URL paths in discovered domains were math."
+        }
+      ],
+      "explanation": "Rare domains need recall loops: seed, train, score, discover related domains, expand the seed, retrain. DeepSeekMath stopped after the fourth iteration when 98% of new data had already been found."
+    },
+    {
+      "id": "D06-q09",
+      "type": "mcq",
+      "difficulty": 3,
+      "ref": "The curse of multilinguality",
+      "prompt": "Chang et al. (2023) trained over 10,000 small models on 250+ languages. Which conclusion is consistent with their results and with the curse of multilinguality?",
+      "options": [
+        {
+          "text": "Adding other languages always helps every language, because more total data is better.",
+          "correct": false,
+          "why": "High-resource languages consistently got worse with multilingual data, and at larger data sizes all languages got worse. Capacity is shared."
+        },
+        {
+          "text": "Moderate multilingual data helps low-resource languages (about as much as up to 33% more own-language data, mostly from syntactically similar languages), while high-resource languages lose a little.",
+          "correct": true,
+          "why": "Correct. Transfer helps the small languages; capacity sharing costs the large ones. This is why language choice should be deliberate."
+        },
+        {
+          "text": "Shared vocabulary is the main reason multilingual data helps.",
+          "correct": false,
+          "why": "They found syntactic similarity mattered most and shared vocabulary had only a marginal additional effect."
+        },
+        {
+          "text": "The curse disappears completely above 1B parameters, so a 32B model can add languages for free.",
+          "correct": false,
+          "why": "Larger models suffer less, but tokens are still shared: each multilingual token is one not spent on English, code or math."
+        }
+      ],
+      "explanation": "For a fixed model, adding languages first helps low-resource ones through transfer, then spreads capacity thin. Large 2025 models (Llama 4: 200 languages; Qwen3: 119) reduce the curse with capacity and data, but the token budget is still a trade-off."
+    },
+    {
+      "id": "D06-q10",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "FineWeb2: one pipeline adapted per language",
+      "prompt": "Why does FineWeb2 set language-ID confidence thresholds and heuristic filter thresholds separately for each language?",
+      "options": [
+        {
+          "text": "Score and statistic distributions differ across languages (word lengths, stop-word rates, classifier confidence), so English constants keep junk in some languages and delete good text in others.",
+          "correct": true,
+          "why": "Correct. Thresholds are set from each language's own distribution, e.g. language-ID confidence $\\max\\{0.3, \\min\\{0.9, \\text{median} - \\sigma\\}\\}$."
+        },
+        {
+          "text": "To make every language end up with the same number of tokens.",
+          "correct": false,
+          "why": "Filtering does not equalize sizes; Swahili still has far fewer tokens than French. Equalizing exposure is a sampling question (temperature, UniMax)."
+        },
+        {
+          "text": "Because GlotLID outputs scores only for low-resource languages.",
+          "correct": false,
+          "why": "GlotLID scores all of its about 1,880 labels. The thresholds differ because the score distributions differ."
+        },
+        {
+          "text": "Because legal requirements differ by country.",
+          "correct": false,
+          "why": "Thresholds are statistical, not legal. Legal and licensing issues are handled separately."
+        }
+      ],
+      "explanation": "Any filter calibrated on English is miscalibrated for other languages. FineWeb2 derives each threshold from per-language reference statistics (Wikipedia or a GlotLID corpus) and tests on canary languages before applying it to about 1,900."
+    },
+    {
+      "id": "D06-q11",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "PDFs and OCR",
+      "prompt": "What failure mode specific to VLM-based OCR did the FinePDFs team have to filter out?",
+      "options": [
+        {
+          "text": "The VLM refuses to read scientific notation.",
+          "correct": false,
+          "why": "VLM OCR tools such as olmOCR are trained to output equations as LaTeX; refusing notation was not the issue."
+        },
+        {
+          "text": "The VLM outputs text in the wrong language.",
+          "correct": false,
+          "why": "Code-switching is a property of the PDFs themselves (e.g. bilingual manuals), handled with per-page language labels, not a VLM error."
+        },
+        {
+          "text": "The VLM is too slow to use at all, so only the text layer was used.",
+          "correct": false,
+          "why": "FinePDFs did use a VLM (RolmOCR) for PDFs that needed OCR, and Docling for the rest."
+        },
+        {
+          "text": "On pages with little or no text, the VLM can hallucinate plausible content, so such pages were detected and discarded.",
+          "correct": true,
+          "why": "Correct. A generative OCR model fills empty input with likely text; you must filter for it."
+        }
+      ],
+      "explanation": "VLM OCR produces clean, linearized text with tables and LaTeX, but it is generative and can invent text on blank or image-only pages. Treat OCR output as its own source with dedicated checks (hallucination, repetition, headers and footers)."
+    },
+    {
+      "id": "D06-q12",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "Evidence that code and math help reasoning",
+      "prompt": "Cohere's 'To Code, or Not To Code?' ablations (470M-2.8B parameters) compared text-only pretraining with pretraining that includes code. What did they find on non-code tasks?",
+      "options": [
+        {
+          "text": "Code hurt natural-language tasks, because it took tokens away from text.",
+          "correct": false,
+          "why": "This is the intuitive 'tokens are zero-sum' view, but the measured effect was positive: about 8.2% relative on natural-language reasoning."
+        },
+        {
+          "text": "Code improved natural-language reasoning (about 8.2% relative) and world knowledge (about 4.2% relative), not only code tasks.",
+          "correct": true,
+          "why": "Correct. Code transferred to general reasoning, and keeping high-quality code in the cooldown helped further."
+        },
+        {
+          "text": "Code had no effect on non-code tasks; it only helped code benchmarks.",
+          "correct": false,
+          "why": "Code benchmarks improved most (12x), but non-code reasoning and knowledge improved too."
+        },
+        {
+          "text": "Code only helped when it was more than 50% of the data.",
+          "correct": false,
+          "why": "No such threshold was reported; general models get gains with 10-25% code."
+        }
+      ],
+      "explanation": "Code is text with exact semantics and long-range consistency, which looks a lot like multi-step reasoning. DeepSeekMath found a similar effect for math (code-then-math beat math alone). This is why general models keep 10-25% code in every stage."
+    },
+    {
+      "id": "D06-q13",
+      "type": "multi",
+      "difficulty": 2,
+      "ref": "Near-dedup and quality signals for code",
+      "prompt": "Which of these are filters The Stack v2 / DeepSeek-Coder actually apply to code files? Select all that apply.",
+      "options": [
+        {
+          "text": "Remove files whose average line length is above 100 characters or whose longest line is above 1,000.",
+          "correct": true,
+          "why": "Correct. This catches minified code and embedded data."
+        },
+        {
+          "text": "Remove files with fewer than 25% alphabetic characters.",
+          "correct": true,
+          "why": "Correct. Low alphabetic fraction signals number tables, binary-like content or encoded data."
+        },
+        {
+          "text": "Remove files that do not compile with the default compiler.",
+          "correct": false,
+          "why": "The Stack v2 does not require compilation (many files depend on the rest of their repository). DeepSeek-Coder used a compiler as one signal among others, but not as a hard rule for The Stack v2."
+        },
+        {
+          "text": "Remove files with long base64, hex or Unicode-escape sequences, and auto-generated files.",
+          "correct": true,
+          "why": "Correct. Encoded blobs and generated code teach little and repeat a lot."
+        },
+        {
+          "text": "Keep only files from repositories with at least 100 stars.",
+          "correct": false,
+          "why": "Stars are used only to choose *which* near-duplicate to keep, not as a hard filter, which would discard most useful code."
+        },
+        {
+          "text": "Near-deduplicate with MinHash LSH on 5-grams at Jaccard 0.7.",
+          "correct": true,
+          "why": "Correct. Code is heavily duplicated through forks and copies; this is the SantaCoder/StarCoder2 setting."
+        }
+      ],
+      "explanation": "Code heuristics target non-code content (minified, encoded, generated, data files) and duplication. They do not measure quality; for that, 2025 pipelines add LLM-graded classifiers such as Stack-Edu."
+    },
+    {
+      "id": "D06-q14",
+      "type": "order",
+      "difficulty": 2,
+      "ref": "OpenWebMath: the reference pipeline",
+      "prompt": "Put the OpenWebMath pipeline steps in order.",
+      "items": [
+        "Prefilter Common Crawl pages for math markers (MathJax, <math> tags, common LaTeX symbols, or a high MathScore).",
+        "Extract text with a math-aware extractor that converts MathJax, MathML and image alt text into inline LaTeX.",
+        "Keep English pages by fastText language ID.",
+        "Filter by MathScore (fastText math classifier) and by perplexity under a KenLM model trained on ProofPile.",
+        "Deduplicate with SimHash and review top domains manually."
+      ],
+      "explanation": "Cheap prefiltering first (most pages are not math), then the expensive math-aware extraction on candidates, then language and quality filters on the extracted text, then dedup and manual domain review. Result: 14.7B tokens."
+    },
+    {
+      "id": "D06-q15",
+      "type": "free",
+      "difficulty": 3,
+      "ref": "Worked example: a 32B model on 15T tokens",
+      "prompt": "Propose code and math shares for a general-purpose 32B model trained on 15T tokens, for both the main phase and the final annealing stage. Name the datasets you would draw from, and show with numbers that no source is repeated too often.",
+      "reference_answer": "Main phase (about 13.5T tokens): 15% code and about 6% math. Code: 0.15 x 13.5T = 2.0T tokens from the full filtered Stack v2 training set (775.5B tokens) plus PRs, issues, notebooks and StackOverflow, about 2.6 epochs of the core code. Math: 0.06 x 13.5T = 810B tokens from large web math sets (MegaMath 371.6B, Nemotron-CC-Math-3+ 133B, FineMath-3+ 34B) plus math code and synthetic math, about 2 epochs on average. Annealing (about 1.5T tokens): raise code to 25% (375B) and math to 15% (225B). Code comes mostly from Stack-Edu (125B, about 3 epochs) plus PRs and notebooks; math from FineMath-4+ (9.6B) and Nemotron-CC-Math-4+ (52B) at a few epochs each, topped up with larger sets and synthetic rewrites. Without the larger sets, FineMath-4+ alone would need 225/9.6 = 23 epochs, which is far too many. Justification: published mixes (Llama 3 17% code / 25% math-and-reasoning; SmolLM3 12% to 24% code and 3% to 13% math; SmolLM2 up to 24% code and 14% math) and evidence that code improves reasoning (about 8% relative in Cohere's study) and that code-then-math helps math. Checks: every source at or below about 4 epochs, decontamination against HumanEval, MBPP, GSM8K and MATH, and proxy ablations to tune the shares while watching English knowledge benchmarks.",
+      "rubric": [
+        "Gives separate shares for main phase and annealing, with code and math increasing in annealing (roughly 10-20% code and 3-10% math, rising to 20-25% and 10-15%).",
+        "Names concrete datasets for code (e.g. Stack v2, Stack-Edu, PRs/notebooks) and math (e.g. FineMath, MegaMath, Nemotron-CC-Math).",
+        "Computes epochs for at least one code and one math source and keeps them at or below about 4, recognizing small top-tier sets cannot cover the budget alone.",
+        "Justifies the shares with published mixes or with evidence that code and math help reasoning.",
+        "Mentions decontamination or proxy ablations as part of the plan."
+      ],
+      "explanation": "The constraint is unique high-quality tokens: large code and math sets carry the main phase at 2-3 epochs, and small top-tier sets are spent in the annealing stage where they have the largest effect."
+    },
+    {
+      "id": "D06-q16",
+      "type": "free",
+      "difficulty": 2,
+      "ref": "UniMax: cap the epochs",
+      "prompt": "Compare temperature sampling and UniMax for choosing per-language sampling weights. Explain the failure mode of temperature sampling with a small alpha and how UniMax avoids it.",
+      "reference_answer": "Temperature sampling sets $q_i \\propto p_i^{\\alpha}$: alpha = 1 is proportional to data size, smaller alpha flattens toward uniform (mT5 and XLM-R used 0.3). It only looks at relative sizes, not at the absolute amount of data or the budget, so with a small alpha and a large budget the smallest languages are repeated many times: in the lesson's example, Swahili (5B tokens) gets 4.4% of a 1T budget, which is 8.8 epochs, and more if the budget grows; this overfits and wastes tokens. UniMax instead takes the budget B and a maximum epoch count N: languages are processed from smallest to largest, each is offered an equal share of the remaining budget, and if that exceeds N epochs it gets exactly N times its data, with the leftover passed to larger languages. The result is as uniform as possible without any language exceeding N epochs (e.g. N = 4 gives Swahili 20B, Hindi 200B and 260B each to the three largest). UniMax beat temperature sampling in umT5 experiments, and Gemma 3 used a UniMax-inspired strategy.",
+      "rubric": [
+        "States the temperature formula and the meaning of alpha (1 = proportional, toward 0 = uniform).",
+        "Identifies the failure: temperature sampling ignores absolute data size and budget, so small languages get many epochs (with a number or clear example).",
+        "Describes UniMax correctly: budget plus per-language epoch cap, equal allocation of the remaining budget, smallest languages first, leftover redistributed.",
+        "Notes UniMax's evidence or adoption (umT5 results or Gemma 3)."
+      ],
+      "explanation": "The quantity that matters for overfitting is epochs per language, $e_i = q_i B / n_i$. Temperature sampling does not control it; UniMax caps it directly."
+    },
+    {
+      "id": "D06-q17",
+      "type": "mcq",
+      "difficulty": 3,
+      "ref": "Worked example: is there enough math?",
+      "prompt": "Your 1T-token annealing stage should be 13% math (130B tokens). You want the best quality, so you propose using only FineMath-4+ (9.6B tokens). What is wrong with this plan, and what is the better plan?",
+      "options": [
+        {
+          "text": "Nothing is wrong: annealing data is meant to be repeated, so 13 epochs of the best data is ideal.",
+          "correct": false,
+          "why": "Annealing does favor quality, but about 13.5 epochs is far past the roughly 4-epoch point where repeats stop helping, and it invites memorization of specific pages."
+        },
+        {
+          "text": "It needs about 13.5 epochs of FineMath-4+; blend top-tier sets (FineMath-4+, Nemotron-CC-Math-4+) at a few epochs with larger math sets and synthetic rewrites.",
+          "correct": true,
+          "why": "Correct. 130 / 9.6 is about 13.5 epochs; blending keeps each source near or below 4 epochs while keeping quality high."
+        },
+        {
+          "text": "The plan is wrong because math should never exceed 5% of any stage.",
+          "correct": false,
+          "why": "Published annealing stages use 13-15% math (SmolLM2, SmolLM3). The problem is the source size, not the share."
+        },
+        {
+          "text": "The plan is wrong because FineMath-4+ is lower quality than MegaMath, so use MegaMath only.",
+          "correct": false,
+          "why": "FineMath-4+ is one of the highest-quality open math sets; MegaMath is larger but lower on average. The fix is a blend, not a swap."
+        }
+      ],
+      "explanation": "$130\\text{B} / 9.6\\text{B} \\approx 13.5$ epochs. Using FineMath-3+ (34B) is about 3.8 epochs; MegaMath (371.6B) about 0.35. The usual answer mixes tiers and adds synthetic math to stretch the top tier."
+    }
+  ]
+}
