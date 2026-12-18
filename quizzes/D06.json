@@ -49,7 +49,7 @@
           "why": "Most math on the web is in MathJax, KaTeX or MathML markup inside the HTML, which a math-aware extractor can turn into LaTeX. Only some formulas are images."
         },
         {
-          "text": "FineWeb's extraction dropped or garbled rendered equations, and its C4-style filter removed lines containing '{', which removes most LaTeX.",
+          "text": "FineWeb's extraction dropped or garbled rendered equations, and its C4 filter dropped pages containing '{', which removes most pages with LaTeX.",
           "correct": true,
           "why": "Correct. Generic extractors lose MathJax/MathML, and prose filters treat braces and symbol-heavy lines as junk."
         },
@@ -248,7 +248,7 @@
           "why": "Larger models suffer less, but tokens are still shared: each multilingual token is one not spent on English, code or math."
         }
       ],
-      "explanation": "For a fixed model, adding languages first helps low-resource ones through transfer, then spreads capacity thin. Large 2025 models (Llama 4: 200 languages; Qwen3: 119) reduce the curse with capacity and data, but the token budget is still a trade-off."
+      "explanation": "For a fixed model, adding languages first helps low-resource ones through transfer, then spreads capacity thin. Large 2025 models (Llama 4: 200 languages; Qwen3: 119; Qwen3.5: 201) reduce the curse with capacity and data, but the token budget is still a trade-off."
     },
     {
       "id": "D06-q10",
@@ -295,7 +295,7 @@
         {
           "text": "The VLM outputs text in the wrong language.",
           "correct": false,
-          "why": "Code-switching is a property of the PDFs themselves (e.g. bilingual manuals), handled with per-page language labels, not a VLM error."
+          "why": "Language mix-ups are handled by language ID on the extracted text, as for any source. The VLM-specific failure FinePDFs reported is inventing text on near-empty pages."
         },
         {
           "text": "The VLM is too slow to use at all, so only the text layer was used.",
@@ -455,6 +455,36 @@
         }
       ],
       "explanation": "$130\\text{B} / 9.6\\text{B} \\approx 13.5$ epochs. Using FineMath-3+ (34B) is about 3.8 epochs; MegaMath (371.6B) about 0.35. The usual answer mixes tiers and adds synthetic math to stretch the top tier."
+    },
+    {
+      "id": "D06-q18",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "Machine-translated pretraining data",
+      "prompt": "Your 32B model must be strong in Finnish and Norwegian, but native high-quality web text in those languages is scarce. MultiSynt/MT (2026) translated 100B high-quality English Nemotron-CC tokens into 36 languages. Which plan best matches its evidence?",
+      "options": [
+        {
+          "text": "Replace native Finnish and Norwegian data with translations, since translated high-quality text is better per token.",
+          "correct": false,
+          "why": "Translation matched a native baseline with fewer tokens, but idiomatic and culturally grounded Norwegian tasks still favored native data. Dropping native text loses exactly that."
+        },
+        {
+          "text": "Add translated high-quality text to raise the floor, keep native text in the mix, and check culture-specific tasks and translation quality with more than multiple-choice benchmarks.",
+          "correct": true,
+          "why": "Correct. MultiSynt/MT matched the native HPLT 2.0 baseline with about 72% fewer tokens, but culture-specific tasks favored native data, and multiple-choice benchmarks missed translation-quality differences that an LLM judge caught."
+        },
+        {
+          "text": "Avoid translations: translated text is always worse than native web text, so it can only hurt.",
+          "correct": false,
+          "why": "The evidence says otherwise: at a matched 100B-token budget translated data beat the native baseline by about 15% relative in its tested languages."
+        },
+        {
+          "text": "Raise these languages' sampling temperature exponent to 1 so they get more tokens without translation.",
+          "correct": false,
+          "why": "$\\alpha = 1$ is proportional sampling, which gives small languages the *least* weight. And no sampling rule creates data that does not exist; it only repeats it."
+        }
+      ],
+      "explanation": "Translation is a 2026 tool for mid- and low-resource languages: high-quality English content in the target language raises general ability at low token cost. It does not carry local culture and idiom, so keep native text and evaluate on native, culture-specific tasks."
     }
   ]
 }

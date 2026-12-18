@@ -207,6 +207,17 @@ def test_top_p_rowwise_and_values_unchanged():
     assert torch.equal(out[keep], logits[keep])
 
 
+def test_top_p_boundary_mass_exactly_p():
+    # four equal logits: probs are exactly 0.25, so the top 2 reach mass 0.5 = p exactly
+    out = impl.top_p_filter(torch.zeros(3, 4), 0.5)
+    assert (out > NEG_INF).sum(-1).tolist() == [2, 2, 2], "smallest set with mass >= p"
+
+
+def test_min_p_boundary_keeps_tokens_at_threshold():
+    # equal logits: every prob equals p * max_prob when p = 1, so all are kept (strict <)
+    assert kept(impl.min_p_filter(torch.zeros(4), 1.0)) == [0, 1, 2, 3]
+
+
 def test_min_p_hand_computed():
     assert kept(impl.min_p_filter(LOGITS, 0.25)) == [1, 2, 3]  # threshold 0.125
     assert kept(impl.min_p_filter(LOGITS, 0.7)) == [1]  # threshold 0.35
@@ -235,8 +246,9 @@ def test_sample_empirical_distribution():
     g = torch.Generator().manual_seed(0)
     n = 40_000
     logits = LOGITS.expand(n, 4)
-    # temperature 2 then top-p 0.85: probs ∝ sqrt(PROBS); keep tokens 1, 3, 2
-    ids = impl.sample(logits, temperature=2.0, top_p=0.85, generator=g)
+    # temperature 2 then top-p 0.75: probs ∝ sqrt(PROBS) = [.12, .38, .21, .29]; keep 1, 3, 2.
+    # Top-p before temperature would keep only 1, 3 (mass above token 2 is 0.8 >= 0.75).
+    ids = impl.sample(logits, temperature=2.0, top_p=0.75, generator=g)
     freq = torch.bincount(ids, minlength=4).float() / n
     target = PROBS.sqrt()
     target[0] = 0

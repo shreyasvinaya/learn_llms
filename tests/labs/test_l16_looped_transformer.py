@@ -167,3 +167,25 @@ def test_training_and_variable_loops_at_inference() -> None:
     # Trained with random r, the state settles: many more loops than seen on average
     # neither help nor hurt much.
     assert abs(ev[32] - ev[8]) < 0.05 and abs(ev[16] - ev[8]) < 0.05
+
+
+def test_train_samples_loops_and_truncates(monkeypatch: pytest.MonkeyPatch) -> None:
+    sampled: list[int] = []
+    calls: list[tuple[object, object]] = []
+    real_sample, real_forward = impl.sample_num_loops, impl.LoopedLM.forward
+
+    def spy_sample(*a: object, **kw: object) -> int:
+        sampled.append(real_sample(*a, **kw))
+        return sampled[-1]
+
+    def spy_forward(self: object, idx: torch.Tensor, *a: object, **kw: object) -> object:
+        names = ("num_loops", "backprop_depth", "targets")
+        bound = dict(zip(names, a, strict=False)) | kw
+        calls.append((bound.get("num_loops"), bound.get("backprop_depth")))
+        return real_forward(self, idx, *a, **kw)
+
+    monkeypatch.setattr(impl, "sample_num_loops", spy_sample)
+    monkeypatch.setattr(impl.LoopedLM, "forward", spy_forward)
+    impl.train(impl.LoopConfig(), steps=6, backprop_depth=3, seed=0)
+    assert len(sampled) == 6
+    assert calls == [(r, 3) for r in sampled]

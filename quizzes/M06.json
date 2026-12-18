@@ -307,7 +307,7 @@
           "why": "This is the picture at about 32k context (34 GFLOP causal, ~69 GFLOP if you ignore the mask), not 4k. Attention FLOPs per token grow linearly with context."
         },
         {
-          "text": "About 17.6 PFLOP, dominating everything.",
+          "text": "About 17.6 TFLOP, dominating everything.",
           "correct": false,
           "why": "That is the attention cost of the whole 4k-token sequence ($\\propto T^2$), not per token. Per token, attention costs $\\approx 4 T h d_{\\text{head}}$ per layer (halved for causal), linear in $T$."
         },
@@ -377,7 +377,7 @@
           "why": "Attention kernels subtract the row maximum before exponentiating, so there is no overflow. The failure is semantic: the heads lose the token they dump attention on."
         }
       ],
-      "explanation": "Softmax forces weights to sum to 1, so heads with nothing to read dump weight on early tokens (sinks). If those keys disappear, the weight is redistributed onto real tokens and hidden states drift out of distribution. Keeping a few initial tokens plus a recent window fixes it; newer models build in a learned sink bias (gpt-oss) or an output gate (Qwen3-Next)."
+      "explanation": "Softmax forces weights to sum to 1, so heads with nothing to read dump weight on early tokens (sinks). If those keys disappear, the weight is redistributed onto real tokens and hidden states drift out of distribution. Keeping a few initial tokens plus a recent window fixes it; newer models build in a learned sink logit (gpt-oss, DeepSeek-V4) or an output gate (Qwen3-Next, Qwen3.5, Qwen4) so that heads do not depend on the first token."
     },
     {
       "id": "M06-q14",
@@ -409,6 +409,64 @@
         "Notes that learned projections make the score matrix asymmetric and role-specific"
       ],
       "explanation": "Separate projections give each token three different 'faces'. That is the essence of the soft-lookup view."
+    },
+    {
+      "id": "M06-q16",
+      "type": "numeric",
+      "difficulty": 2,
+      "ref": "Attention sinks",
+      "prompt": "One head of a model with a learned sink logit (as in gpt-oss and DeepSeek-V4) sees three real keys with scaled scores $3, 1, 0$. Its learned sink logit is $z'_h = 1$. The weights are $\\alpha_{ij} = e^{s_{ij}} / (\\sum_k e^{s_{ik}} + e^{z'_h})$. What is the total attention weight on the three real keys?",
+      "answer": 0.8975,
+      "tolerance": 0.01,
+      "common_errors": [
+        {
+          "value": 1.0,
+          "why": "You ignored the sink term. With $e^{z'_h}$ in the denominator, the weights on real keys sum to less than 1; that is the whole point of the sink logit."
+        },
+        {
+          "value": 0.8,
+          "why": "You used the raw scores instead of their exponentials: $(3+1+0)/(3+1+0+1)$. The softmax exponentiates every score, including the sink logit."
+        },
+        {
+          "value": 0.75,
+          "why": "You treated the sink as a fourth key with equal weight (3 of 4). Its weight depends on $e^{z'_h}$ relative to the other exponentials."
+        },
+        {
+          "value": 0.1025,
+          "why": "That is the weight on the sink itself, $e^{1}/(e^3+e^1+e^0+e^1)$. The question asks for the weight left for the real keys, which is one minus this."
+        }
+      ],
+      "explanation": "Exponentials: $e^3 \\approx 20.09$, $e^1 \\approx 2.72$, $e^0 = 1$, sum 23.80. Add the sink: $23.80 + e^1 \\approx 26.52$. Weight on real keys $= 23.80 / 26.52 \\approx 0.898$; the remaining 0.102 goes to 'nothing' (the sink has no value vector). A head with nothing useful to read can learn a large $z'_h$ and push its output toward zero without dumping weight on the first token."
+    },
+    {
+      "id": "M06-q17",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "Attention sinks",
+      "prompt": "Gated attention (Qwen3-Next, Qwen3.5, Qwen4) computes $o'_i = o_i \\odot \\sigma(x_i W_g)$ after scaled dot-product attention. Why does this remove the attention sink on the first token?",
+      "options": [
+        {
+          "text": "A head can now shrink its own output toward zero through the gate when it has nothing to read, so it no longer has to park softmax weight on a harmless token.",
+          "correct": true,
+          "why": "Correct. The sink exists because softmax weights must sum to 1. The gate gives the head a direct 'output nothing' switch, so the learned workaround disappears (46.7% → 4.8% first-token attention in the paper)."
+        },
+        {
+          "text": "The gate changes the softmax so that its weights no longer sum to 1.",
+          "correct": false,
+          "why": "That describes the learned sink logit (gpt-oss, DeepSeek-V4), which edits the softmax denominator. The output gate leaves the softmax unchanged and acts after the weighted sum of values."
+        },
+        {
+          "text": "The gate masks the first token out of every query's keys.",
+          "correct": false,
+          "why": "Nothing is masked; the gate depends on the query position's input $x_i$ and scales the head output. The first token is still a normal key that can be attended to when useful."
+        },
+        {
+          "text": "The sigmoid replaces the softmax, so attention weights are independent per key.",
+          "correct": false,
+          "why": "That would be sigmoid attention, a different design. Gated attention keeps softmax attention and adds an elementwise sigmoid gate on its output."
+        }
+      ],
+      "explanation": "Attention sinks are a learned way to 'do nothing' under the constraint that softmax weights sum to 1. Two 2025-2026 fixes give heads an explicit way instead: a learned sink logit in the denominator (weights on real keys can sum to less than 1) or an output gate after attention (the head's output can be scaled to near 0). Qiu et al. report that the gate also removes massive activations (max activation about 1,053 → 94) and improves perplexity."
     }
   ]
 }

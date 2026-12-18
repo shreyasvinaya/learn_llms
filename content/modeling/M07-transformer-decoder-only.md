@@ -1,6 +1,6 @@
 # M07 · The Transformer and Decoder-Only Architecture
 
-> Every 30-40B frontier model of 2025-2026 (Qwen3-32B, OLMo 2/3 32B, Gemma 3 27B) is a stack of the same decoder block; if you can draw that block, count its parameters and estimate its FLOPs, you can size your model, your data and your GPU budget before you write a training script.
+> Every 30-40B open model of 2025-2026 (Qwen3-32B, Olmo 3 32B, Gemma 4 31B, Muse Glimmer 30B, Qwen4-35B-A3B) is a decoder-only stack of residual blocks; if you can draw that block, count its parameters and estimate its FLOPs, you can size your model, your data and your GPU budget before you write a training script.
 
 ## Learning goals
 
@@ -79,7 +79,7 @@ There is no single theorem; there are several practical reasons that compound at
 
 1. **Every token is a training example.** With next-token prediction, a sequence of $T$ tokens gives $T$ prediction targets (well, $T-1$). BERT's MLM predicts only the ~15% masked tokens, so for the same compute it gets far fewer supervised predictions per sequence. T5's span corruption also predicts only a fraction of tokens.
 2. **One objective covers every task.** Translation, question answering, code and chat are all "continue this text". GPT-3 (Brown et al., 2020) showed that a large enough decoder-only model does tasks from a prompt with a few examples (in-context learning), with no task-specific head or fine-tuning.
-3. **Zero-shot evidence.** Wang et al. (2022) trained 5B-parameter causal decoders, non-causal decoders and encoder-decoders on more than 170B tokens with two objectives. Causal decoder-only models with plain language modeling showed the strongest zero-shot generalization after purely self-supervised pretraining. Encoder-decoders with MLM did best only after an extra multitask fine-tuning stage. For a general model that is prompted rather than fine-tuned per task, the decoder-only result is the one that matters.
+3. **Zero-shot evidence.** Wang et al. (2022) trained 5B-parameter causal decoders, non-causal decoders and encoder-decoders on more than 170B tokens with two objectives. Causal decoder-only models with plain language modeling showed the strongest zero-shot generalization after purely self-supervised pretraining. Non-causal models (encoder-decoders and prefix LMs) trained with MLM did best only after an extra multitask fine-tuning stage. For a general model that is prompted rather than fine-tuned per task, the decoder-only result is the one that matters.
 4. **Generation is cheap and simple.** Causal attention means the keys and values of past tokens never change, so they can be cached (the KV cache, see M18). One stack, one cache, one sampling loop. An encoder-decoder needs two stacks, two kinds of attention and a split between "input" and "output" that chat and agents do not naturally have (a multi-turn conversation is one long stream where yesterday's output is today's input).
 5. **Engineering gravity.** Once GPT-style models worked, every kernel (FlashAttention), parallelism scheme, inference server and RL pipeline was optimized for one homogeneous stack of identical blocks. A new architecture must now beat not just the old model but its whole tooling ecosystem.
 
@@ -117,6 +117,8 @@ where $x_0$ is the token embedding. Anthropic's "A Mathematical Framework for Tr
 - **Gradients have a highway.** $\partial x_L / \partial x_\ell = I + (\text{terms through later sub-layers})$. The identity term means the loss gradient reaches layer 1 without being multiplied by $L$ Jacobians, which is why 64- or 126-layer models train at all.
 - **The stream grows.** Each layer adds a vector, so the norm of $x_\ell$ tends to grow with depth. GPT-2 counteracts this at initialization by scaling the init of each residual output projection by $1/\sqrt{2L}$ (two residual writes per block); you will see this in Karpathy's GPT-2 video and in the lab.
 
+The single $d$-wide sum $x + F(x)$ was untouched from 2017 to 2025. In 2026 three labs shipped **widened residual streams**: DeepSeek-V4 (April 2026) uses manifold-constrained hyper-connections (mHC), which keep $n = 4$ parallel streams mixed by a learned doubly-stochastic matrix so the identity path survives; Qwen's Qwen3.8-Next/Qwen4 design uses a 4-branch Gated Residual; Kimi K3 uses Attention Residuals, where each layer attends over earlier layers' outputs. The block's inner structure in this lesson does not change; M04 covers these designs. The default for a first 30B model is still the plain residual sum.
+
 ### Pre-norm vs post-norm
 
 Where you put the norm decides whether the identity highway exists.
@@ -124,9 +126,9 @@ Where you put the norm decides whether the identity highway exists.
 - **Post-norm** (2017 Transformer, BERT): $x' = \mathrm{Norm}(x + F(x))$. The norm sits **on** the residual path, so every layer rescales the whole stream. The gradient to early layers passes through $L$ norm Jacobians.
 - **Pre-norm** (GPT-2 onward, Llama, Qwen, DeepSeek, gpt-oss): $x' = x + F(\mathrm{Norm}(x))$. The norm only touches the **input of the branch**; the residual path is a clean sum.
 
-Xiong et al. (2020) analyzed this with mean-field theory: in post-norm Transformers, the expected gradients of the parameters near the output layer are large at initialization, so training is unstable without a careful learning-rate warmup. With pre-norm, gradients are well-behaved at initialization, and they could train without warmup. In practice, pre-norm is the default because it lets you train deep models with large learning rates without losing runs; post-norm can reach slightly better final quality when it trains at all, which is why people keep looking for hybrids.
+Xiong et al. (2020) analyzed this with mean-field theory: in post-norm Transformers, the expected gradients of the parameters near the output layer are large at initialization, so training is unstable without a careful learning-rate warmup. With pre-norm, gradients are well-behaved at initialization, and they could train without warmup. In practice, pre-norm is the default because it lets you train deep models with large learning rates without losing runs. Liu et al. (2020) report that post-norm often reaches slightly better final quality when it does train stably, which is why people keep looking for hybrids.
 
-Pre-norm has a cost: because the stream is never normalized, you must add a **final norm** after the last block before the output projection. Forgetting it is a classic bug (the logits blow up with depth).
+Pre-norm has a cost: because the stream is never normalized, its scale grows with depth (Xiong et al. measure this), so you add a **final norm** after the last block, before the output projection. The final norm gives the LM head an input of fixed scale, whatever the depth and however the stream drifts during training. Forgetting it is a silent bug: with a small init (std 0.02) the stream starts small, so the first loss still looks like $\ln V$ and a tiny model still trains, but your model is no longer the architecture whose hyperparameters you copied.
 
 Three variants used in 2024-2026 frontier models:
 
@@ -286,7 +288,7 @@ $$
 C_{\text{forward}} \approx 2N \text{ FLOPs per token}.
 $$
 
-Two refinements. (1) The input embedding is a lookup, not a matmul, so strictly $N$ here excludes it (Kaplan et al., 2020, count non-embedding parameters; the output head is a real matmul and does count). (2) Attention scores add FLOPs that are not attached to any parameter: per layer, $q k^\top$ costs $2 T d_{\text{attn}}$ and multiplying by $V$ costs another $2 T d_{\text{attn}}$ per token for a query that sees $T$ keys, where $d_{\text{attn}} = n_h d_h$. With a causal mask a token sees on average $T/2$ keys, so the attention term is about $2 L\, T\, d_{\text{attn}}$ per token forward, which is the term in Kaplan et al.'s Table 1:
+Two refinements. (1) The input embedding is a lookup, not a matmul, so strictly $N$ here excludes it (Kaplan et al., 2020, count non-embedding parameters; the output head is a real matmul and does count). (2) Attention scores add FLOPs that are not attached to any parameter: per layer, $q k^\top$ costs $2 T d_{\text{attn}}$ and multiplying by $V$ costs another $2 T d_{\text{attn}}$ per token for a query that sees $T$ keys, where $d_{\text{attn}} = n_h d_h$. With a causal mask a token sees on average $T/2$ keys, so the attention term is about $2 L\, T\, d_{\text{attn}}$ per token forward. This is the same number as the term in Kaplan et al.'s Table 1 (they count only $qk^\top$, over the full context):
 
 $$
 C_{\text{forward}} \approx 2N + 2 L\, T\, d_{\text{attn}}.
@@ -301,6 +303,8 @@ C_{\text{train}} \approx 6N \text{ FLOPs per token}, \qquad C_{\text{total}} \ap
 $$
 
 for $D$ training tokens. If you use full activation recomputation (re-running the forward during backward to save memory, M13), the hardware actually does about $8N$ per token, but MFU (model FLOPs utilization) is still reported with $6N$ so that numbers are comparable.
+
+For a **mixture-of-experts** model (M11), each token passes through only a few experts, so $N$ in $2N$ and $6N$ is the **active** parameter count, not the total. Qwen3.6-35B-A3B and Qwen4-35B-A3B (2026) store about 35B parameters but activate about 3B per token: per token they cost about as much compute as a 3B dense model, while they need the memory of a 35B one. That trade is why most 2026 open releases at the learner's size are MoE (M11); the block skeleton and the counting method in this lesson stay the same.
 
 ### When the attention term matters
 
@@ -336,8 +340,9 @@ Debug checklist, in the order that catches most bugs: initial loss $\approx \ln 
 
 ## How frontier labs do it
 
-- **Everyone ships the same skeleton.** Llama 3 (2024), Qwen3 (2025), DeepSeek-V3 (2024), Gemma 3 (2025), OLMo 2 (2025), gpt-oss (2025) and Kimi K2 (2025) are all decoder-only stacks of identical blocks with RMSNorm kept off the residual path and rotary positions. The differences are inside the block (GQA vs MLA, dense vs MoE MLP, sliding-window layers) and are covered in M09-M11.
-- **Shapes of real 30-40B dense models.** Qwen3-32B: 64 layers, $d = 5120$, 64 query / 8 KV heads of size 128, $d_{ff} = 25600$, vocab 151,936, untied (config). OLMo 2 32B: 64 layers, $d = 5120$, 40 query / 8 KV heads, $d_{ff} = 27648$, vocab 100,352 (config and paper). Gemma 3 27B: 62 layers, $d = 5376$, 32 query / 16 KV heads of size 128, $d_{ff} = 21504$, vocab 262,208 (config). Note the depth: about 60-64 layers at $d \approx 5$k. Llama 3 70B uses 80 layers at $d = 8192$; Llama 3 405B uses 126 layers at $d = 16384$.
+- **Everyone ships the same skeleton.** Llama 3 (2024), Qwen3 (2025), DeepSeek-V3 (2024), Gemma 3 (2025), OLMo 2 (2025), gpt-oss (2025) and Kimi K2 (2025) are all decoder-only stacks with RMSNorm kept off the residual path. The differences are inside the block (GQA vs MLA, dense vs MoE MLP, sliding-window layers) and are covered in M09-M11.
+- **2026: still decoder-only, but the blocks are no longer identical.** Most 2026 open models interleave layer types in a fixed pattern: Qwen3.5/3.6 (Feb/Apr 2026, [model card](https://huggingface.co/Qwen/Qwen3.5-397B-A17B)) and [Qwen4](https://github.com/QwenLM/Qwen4) (Dec 2026) repeat 3 Gated DeltaNet (linear-attention) layers then 1 attention layer; Gemma 4 (2026) and Muse Glimmer 30B (Meta, Oct 2026) mix sliding-window and global attention layers; [DeepSeek-V4](https://arxiv.org/abs/2606.19348) (Apr 2026) interleaves two kinds of compressed attention. Each layer is still a causal token mixer + MLP with pre-norm residuals, and the forward pass, loss and $6N$ accounting of this lesson apply unchanged. What changed is the token mixer (M09) and, at the frontier, the residual stream (see "The residual stream").
+- **Shapes of real 30-40B dense models.** Qwen3-32B: 64 layers, $d = 5120$, 64 query / 8 KV heads of size 128, $d_{ff} = 25600$, vocab 151,936, untied (config). OLMo 2 32B: 64 layers, $d = 5120$, 40 query / 8 KV heads, $d_{ff} = 27648$, vocab 100,352 (config and paper). Gemma 3 27B: 62 layers, $d = 5376$, 32 query / 16 KV heads of size 128, $d_{ff} = 21504$, vocab 262,208 (config). Gemma 4 31B (2026): 60 layers ([model card](https://gemma.ai/models/gemma-4/model-card/)). [Muse Glimmer 30B](https://arxiv.org/abs/2610.24628) (Oct 2026): 52 layers, $d = 6656$, 32 query / 2 KV heads of size 128, SwiGLU $d_{ff} = 19968$, vocab 202,048 (paper). Note the depth: about 50-64 layers at $d \approx 5$-7k. Llama 3 70B uses 80 layers at $d = 8192$; Llama 3 405B uses 126 layers at $d = 16384$.
 - **Norm placement is still being tuned.** Qwen3 states RMSNorm with pre-normalization plus QK-norm and removed the QKV biases of Qwen2. Gemma 3 uses both pre-norm and post-norm with RMSNorm and replaced Gemma 2's logit soft-capping with QK-norm. OLMo 2 moved to output norms on each sub-layer plus QK-norm and added a z-loss term on the output softmax, all for stability.
 - **Decoder-only for chat, encoders in the data pipeline.** FineWeb-Edu's educational-quality classifier is a regression head on Snowflake-arctic-embed, an encoder. Google's Encoder-Decoder Gemma work (Zhang et al., 2025; released as T5Gemma) adapts decoder-only Gemma checkpoints into encoder-decoders and reports a better quality/efficiency trade-off after fine-tuning; it is a reminder that "decoder-only won" is about general pretrained models, not every deployment.
 - **Compute is quoted as $6ND$.** Llama 3's $3.8 \times 10^{25}$ FLOPs and most MFU numbers in tech reports use this approximation.
@@ -351,7 +356,7 @@ Debug checklist, in the order that catches most bugs: initial loss $\approx \ln 
 - "Training costs $2N$ FLOPs per token" → $2N$ is the forward pass. The backward pass computes input gradients and weight gradients, another $4N$, so training is $6N$ (plus about $2N$ more if you recompute activations).
 - "$6N$ is accurate at any sequence length" → The attention-score term $2LTd_{\text{attn}}$ grows with context; for a 32B model at 32k tokens it is about half of $2N$.
 - "The embedding lookup is a big matmul" → It is a gather with almost no FLOPs. The output head ($d \to V$) is the expensive one, both in FLOPs and in logits memory.
-- "Loss starting at 50 means the model is just untrained" → An untrained but correctly initialized model starts near $\ln V$ (about 10.8 for $V = 50257$). Much higher means a bug: bad init, missing final norm, or wrong output scaling.
+- "Loss starting at 50 means the model is just untrained" → An untrained but correctly initialized model starts near $\ln V$ (about 10.8 for $V = 50257$). Much higher means a bug: bad init (e.g. unit-variance embeddings feeding a tied head) or wrong output scaling.
 
 ## Lab
 

@@ -143,8 +143,9 @@ def test_mha_matches_torch_multihead_attention() -> None:
     torch.testing.assert_close(mine(x), expected, atol=1e-5, rtol=1e-5)
 
 
+@pytest.mark.parametrize("causal", [True, False])
 @pytest.mark.parametrize("n_kv", [1, 2, 4])
-def test_gqa_with_rope_matches_torch(n_kv: int) -> None:
+def test_gqa_with_rope_matches_torch(n_kv: int, causal: bool) -> None:
     torch.manual_seed(8)
     d, h, t, hd = 32, 4, 7, 8
     m = impl.MultiHeadAttention(d, n_heads=h, n_kv_heads=n_kv, rope=True, rope_base=1000.0)
@@ -155,9 +156,9 @@ def test_gqa_with_rope_matches_torch(n_kv: int) -> None:
     v = m.wv(x).view(2, t, n_kv, hd).transpose(1, 2)
     q, k = _rope_complex_reference(q, 1000.0), _rope_complex_reference(k, 1000.0)
     k, v = k.repeat_interleave(h // n_kv, 1), v.repeat_interleave(h // n_kv, 1)
-    y = F.scaled_dot_product_attention(q, k, v, is_causal=True)
+    y = F.scaled_dot_product_attention(q, k, v, is_causal=causal)
     expected = m.wo(y.transpose(1, 2).reshape(2, t, d))
-    torch.testing.assert_close(m(x), expected, atol=1e-5, rtol=1e-5)
+    torch.testing.assert_close(m(x, causal=causal), expected, atol=1e-5, rtol=1e-5)
 
 
 def test_gqa_parameter_count() -> None:

@@ -1,29 +1,29 @@
 # M17 · RL for Reasoning and Agents
 
-> Since DeepSeek-R1 (January 2025), the step that turns a strong 30-40B base model into a frontier "thinking" model or a useful agent is reinforcement learning against verifiable rewards; if you cannot write the GRPO loss, pick a variant, design a reward that cannot be gamed and size the rollout cluster, you cannot finish the model.
+> Since DeepSeek-R1 (January 2025), the step that turns a strong 30-40B base model into a frontier "thinking" model or a useful agent is reinforcement learning against verifiable rewards; if you cannot write the GRPO loss, pick a variant, design a reward that cannot be gamed, keep rollouts and trainer in agreement and size the rollout cluster, you cannot finish the model.
 
 ## Learning goals
 
-- You can derive the policy gradient for a language model, explain why a baseline does not add bias, and show how importance sampling and PPO clipping let you reuse samples.
-- You can describe RL with verifiable rewards (RLVR) and the full DeepSeek-R1 recipe: R1-Zero, cold start, reasoning RL, rejection sampling, second RL stage and distillation.
+- You can derive the policy gradient, explain why a baseline adds no bias, and show how importance sampling and PPO clipping let you reuse samples.
+- You can describe RL with verifiable rewards (RLVR), the DeepSeek-R1 recipe and the 2026 pipeline that replaced it (RL specialists, then multi-teacher on-policy distillation).
 - You can write the GRPO loss in PyTorch, compute group advantages by hand, and explain what Dr. GRPO, DAPO, RLOO, GSPO and CISPO each change and why.
-- You can choose between outcome rewards, process rewards, verifiers, LLM judges and rubrics, and name the reward-hacking risk of each.
-- You can explain test-time compute scaling (parallel vs sequential), why long chain-of-thought emerges under RL, and how thinking budgets work.
-- You can describe agentic multi-turn RL, size the rollout cost of an RL step for a 32B model, and explain asynchronous RL infrastructure and the train-inference mismatch.
+- You can choose between outcome rewards, process rewards, verifiers, generative judges and rubrics, and name the reward-hacking risk of each.
+- You can explain test-time compute scaling, why long chain-of-thought emerges under RL, and how thinking budgets and effort levels are trained.
+- You can describe agentic multi-turn RL and asynchronous RL infrastructure, and size the rollout cost of an RL step for a 32B model.
+- You can explain why rollout and trainer probabilities differ, why this collapses MoE runs, and apply the fixes (token masking, routing replay, matched precision).
 
 ## Watch first
 
-- [Stanford CS336 Language Modeling from Scratch | Spring 2025 | Lecture 16: Alignment - RL 1](https://www.youtube.com/watch?v=46f2QTDB08Q) — Stanford Online, ~81 min. From RLHF to verifiable rewards, PPO vs GRPO, and case studies of DeepSeek-R1, Kimi k1.5 and Qwen3; note how they differ in reward design and length control.
+- [Stanford CS336 Language Modeling from Scratch | Spring 2025 | Lecture 16: Alignment - RL 1](https://www.youtube.com/watch?v=46f2QTDB08Q) — Stanford Online, ~81 min. From RLHF to verifiable rewards, PPO vs GRPO, and the R1, Kimi k1.5 and Qwen3 recipes; note how they differ in reward design and length control.
 - [Stanford CS336 Language Modeling from Scratch | Spring 2025 | Lecture 17: Alignment - RL 2](https://www.youtube.com/watch?v=JdGFdViaOJk) — Stanford Online, ~76 min. Policy gradients from first principles, baselines, and GRPO on a toy task (close to this lesson's lab).
 - [[GRPO Explained] DeepSeekMath: Pushing the Limits of Mathematical Reasoning in Open Language Models](https://www.youtube.com/watch?v=bAWV_yrqx4w) — Yannic Kilcher, ~69 min. The paper that introduced GRPO; watch the objective, the group baseline and why RL improves Maj@K but not Pass@K.
-- [Speculations on Test-Time Scaling (o1)](https://www.youtube.com/watch?v=6PEJ96k1kiw) — Sasha Rush, ~48 min. Survey of candidate mechanisms behind test-time scaling (guess and check, process rewards, search, learning to correct). Recorded before R1: see which "suspect" was right.
-- [Deep Dive into LLMs like ChatGPT](https://www.youtube.com/watch?v=7xTGNNLPyMI) — Andrej Karpathy, ~3.5 h. Watch the reinforcement learning chapter (last third): why RL lets the model find its own strategies, DeepSeek-R1, thinking models, and reward hacking.
+- [Speculations on Test-Time Scaling (o1)](https://www.youtube.com/watch?v=6PEJ96k1kiw) — Sasha Rush, ~48 min. Candidate mechanisms behind test-time scaling (guess and check, process rewards, search, learning to correct); recorded before R1, so see which "suspect" was right.
 
 ## Policy gradients: a refresher
 
 ### The RL setup for a language model
 
-In SFT (M15) you maximize the log-likelihood of a target answer. In RL you only have a way to score any answer: the model tries, gets a score, and shifts probability toward what scored well. The mapping:
+In SFT (M15) you copy a target answer. In RL you only have a way to score answers: the model tries, gets a score, and shifts probability toward what scored well. The mapping:
 
 - **Policy** $\pi_\theta$: the language model with parameters $\theta$.
 - **State**: the prompt $x$ plus the tokens generated so far, $y_{<t}$.
@@ -39,7 +39,7 @@ The objective is the expected reward over prompts $x$ from a dataset $\mathcal{D
 
 $$J(\theta) = \mathbb{E}_{x \sim \mathcal{D}}\, \mathbb{E}_{y \sim \pi_\theta(\cdot\mid x)} \big[ R(x, y) \big].$$
 
-The difficulty: $y$ is sampled, and sampling is not differentiable. You cannot backpropagate through "pick token 4,517".
+The difficulty: sampling $y$ is not differentiable.
 
 ### REINFORCE and the log-derivative trick
 
@@ -51,7 +51,7 @@ This is **REINFORCE** (Williams, 1992). Estimate it by sampling $G$ completions 
 
 ### Baselines and the advantage
 
-With non-negative rewards every sampled completion gets pushed up; only the relative size of the push carries information, so the estimator is very noisy. Subtract a **baseline** $b$ that does not depend on the sampled $y$:
+With 0/1 rewards every correct sample is pushed up and nothing is pushed down, so the estimator is very noisy. Subtract a **baseline** $b$ that does not depend on the sampled $y$:
 
 $$\nabla_\theta J = \mathbb{E}_{y \sim \pi_\theta}\big[ (R(y) - b)\, \nabla_\theta \log \pi_\theta(y) \big].$$
 
@@ -61,17 +61,17 @@ $$\mathbb{E}_{y \sim \pi_\theta}\big[ b\, \nabla_\theta \log \pi_\theta(y) \big]
 
 It does reduce variance. The natural choice is $b \approx \mathbb{E}[R]$ for this prompt, the **value** $V(x)$. Then $A = R - b$ is the **advantage**: completions above average are pushed up, those below average pushed down.
 
-PPO-based RLHF (M16) learns the baseline with a **value model** (a critic as big as the policy) and GAE. The 2024-2025 shift was to drop the critic and estimate the baseline from several samples of the same prompt (GRPO, RLOO). VinePPO (Kazemnejad et al., 2024) showed learned value networks on reasoning tasks are often barely better than random at ranking alternative steps.
+PPO-based RLHF (M16) learns the baseline with a **value model** (a critic as big as the policy). The 2024-2025 shift was to drop the critic and estimate the baseline from several samples of the same prompt (GRPO, RLOO).
 
 ### Importance sampling and PPO clipping
 
-Generation is expensive, so you want several gradient steps per batch of samples. After the first step the samples come from $\pi_{\text{old}}$, not $\pi_\theta$. **Importance sampling** corrects for that:
+Generation is expensive, so you take several gradient steps per batch; after the first, the samples come from $\pi_{\text{old}}$, not $\pi_\theta$. **Importance sampling** corrects for that:
 
 $$\mathbb{E}_{y \sim \pi_\theta}[f(y)] = \mathbb{E}_{y \sim \pi_{\text{old}}}\Big[ \frac{\pi_\theta(y)}{\pi_{\text{old}}(y)} f(y) \Big].$$
 
 At the token level, the ratio is $\rho_t = \pi_\theta(y_t \mid \cdot) / \pi_{\text{old}}(y_t \mid \cdot) = \exp(\log\pi_\theta - \log\pi_{\text{old}})$. The surrogate objective $\rho_t A$ has gradient $\rho_t A \nabla \log \pi_\theta$, which at $\rho_t = 1$ (the first step) is exactly the REINFORCE-with-baseline gradient.
 
-If $\pi_\theta$ drifts far from $\pi_{\text{old}}$, the ratios become large and the estimate becomes high-variance. **PPO** (Schulman et al., 2017) clips:
+If $\pi_\theta$ drifts far from $\pi_{\text{old}}$, ratios become large and noisy. **PPO** (Schulman et al., 2017) clips:
 
 $$\ell^{\text{clip}}_t = \min\big( \rho_t A,\ \mathrm{clip}(\rho_t, 1-\epsilon, 1+\epsilon)\, A \big), \qquad \epsilon \approx 0.2.$$
 
@@ -97,7 +97,7 @@ So the clip is a trust region: one batch may move each token's probability by ab
 - instruction following: check constraints with code ("answer in exactly 3 bullet points", "no commas");
 - logic puzzles, games, formal proofs (Lean): the environment checks.
 
-A learned reward model can be exploited (M16); a correct checker is much harder to exploit, so RL can run for thousands of steps instead of hundreds, with a cheap, noise-free reward. The price: you need prompts with checkable answers.
+A correct checker is much harder to exploit than a learned reward model (M16), so RL can run for thousands of steps. The price: you need prompts with checkable answers.
 
 ### DeepSeek-R1-Zero: RL straight from the base model
 
@@ -105,13 +105,13 @@ DeepSeek-R1 (arXiv January 2025; *Nature* September 2025) ran GRPO directly on D
 
 - A template: reason inside `<think> ... </think>`, then answer inside `<answer> ... </answer>`.
 - Two rule-based rewards: **accuracy** (answer check; test cases for code) and **format** (tags used). No neural reward model, because it "may suffer from reward hacking".
-- Hyperparameters (from the *Nature* version): learning rate $3\times10^{-6}$, KL coefficient 0.001, 16 samples per question, 32 questions per step (512 completions per step), maximum length 32,768 tokens raised to 65,536 after step 8.2k, sampling temperature 1, reference model replaced by the current policy every 400 steps, 10,400 steps in total.
+- Hyperparameters (*Nature* version): learning rate $3\times10^{-6}$, KL coefficient 0.001, 16 samples per question, 32 questions per step, maximum length 32,768 then 65,536 tokens, 10,400 steps.
 
-Results: AIME 2024 pass@1 rose from 15.6% to 71.0% in the January preprint (77.9% in the *Nature* version), 86.7% with majority voting over 64 samples. Average response length grew steadily to thousands of tokens without any length reward, and mid-training the model began re-checking its work ("Wait, wait. Wait. That's an aha moment I can flag here."). Reflection was never taught; it was rewarded because it led to correct answers. The weaknesses: poor readability and language mixing.
+AIME 2024 pass@1 rose from 15.6% to 71.0% in the January preprint (77.9% in the *Nature* version), 86.7% with majority voting over 64 samples. Response length grew to thousands of tokens without any length reward, and mid-training the model began re-checking its work ("Wait, wait. Wait. That's an aha moment I can flag here."). Reflection was never taught; it was rewarded because it led to correct answers. The weaknesses: poor readability and language mixing.
 
 ### The DeepSeek-R1 pipeline
 
-DeepSeek-R1 fixed those with a four-stage pipeline that most later open reasoning models (Qwen3, OLMo 3 Think) vary.
+DeepSeek-R1 fixed those with a four-stage pipeline that most 2025 open reasoning models varied.
 
 ```mermaid
 flowchart LR
@@ -123,16 +123,31 @@ flowchart LR
   R --> D["Distillation: SFT of Qwen2.5 / Llama 3<br/>1.5B to 70B on R1 outputs"]
 ```
 
-1. **Cold start.** SFT on thousands of readable long chain-of-thought (CoT) examples.
-2. **Reasoning-oriented RL.** GRPO on math, code, science and logic, plus a **language-consistency reward** (fraction of CoT words in the target language), which costs a little accuracy but makes outputs readable.
-3. **Rejection sampling and SFT.** Sample from the RL checkpoint, keep correct and readable answers (about 600k), add about 200k non-reasoning samples, fine-tune for 2 epochs. Rejection sampling (generate, filter with the checker, keep the good ones) turns RL gains into clean SFT data.
-4. **RL for all scenarios.** Rule rewards for reasoning prompts, reward models for helpfulness and harmlessness; temperature 0.7; 1,700 steps, with preference rewards only in the last 400 because longer training on them led to reward hacking.
+Reasoning RL adds a **language-consistency reward** (fraction of CoT words in the target language), which costs a little accuracy but makes outputs readable. **Rejection sampling** (generate, filter with the checker, keep the good ones) turns RL gains into about 800k clean SFT samples. The second RL stage runs 1,700 steps, with preference rewards only in the last 400 because longer training on them led to reward hacking.
 
 ### Distillation versus RL for a 32B model
 
-R1 was distilled into 1.5B-70B dense models by plain SFT on about 800k R1 samples. DeepSeek-R1-Distill-Qwen-32B reached 72.6% on AIME 2024; R1-Zero-style RL directly on Qwen2.5-32B-Base for over 10k steps reached only 47.0%. Qwen3 found the same: for Qwen3-8B, on-policy distillation reached 74.4 on AIME'24 in about 1,800 GPU-hours, RL reached 67.6 in 17,920. Qwen3's flagships (235B-A22B and dense 32B) got the full RL pipeline; smaller models were distilled.
+R1 was distilled into 1.5B-70B dense models by plain SFT on about 800k R1 samples. DeepSeek-R1-Distill-Qwen-32B reached 72.6% on AIME 2024; R1-Zero-style RL directly on Qwen2.5-32B-Base for over 10k steps reached only 47.0%. Qwen3 (May 2025) went further: in its Qwen3-8B ablation, from an off-policy-distilled checkpoint at 55.0 on AIME'24, RL reached 67.6 in 17,920 GPU-hours, while **on-policy distillation (OPD)** reached 74.4 in about 1,800 GPU-hours.
 
-For your 30-40B model: if a stronger teacher is available, distill first (M15), then run RL on top. RL from scratch is the expensive path to the same place; RL's unique value is going beyond any teacher.
+OPD (M15) is RL with a teacher as the reward: the student samples $y \sim \pi_\theta$, the teacher $\pi_T$ scores every sampled token, and the per-token advantage is $A_t = -\big(\log\pi_\theta(y_t\mid\cdot) - \log\pi_T(y_t\mid\cdot)\big)$ (stop-gradient), a negative reverse-KL term. It is on-policy like RL and dense like SFT.
+
+**The 2026 pipeline.** Instead of R1's one mixed RL run, the 2026 flagships train one RL specialist per domain and distill them all into one student on-policy:
+
+```mermaid
+flowchart LR
+  B[Base] --> S["Short SFT<br/>format, tool schema, thinking tags"]
+  S --> E1["Specialist: math + code<br/>SFT + GRPO"]
+  S --> E2["Specialist: agentic coding<br/>SFT + GRPO"]
+  S --> E3["Specialist: chat / IF<br/>SFT + GRPO with GRM reward"]
+  E1 --> M["Multi-teacher OPD<br/>student samples, each teacher scores its domain"]
+  E2 --> M
+  E3 --> M
+  M --> F[Final model]
+```
+
+DeepSeek-V4 (April 2026) distills more than ten GRPO-trained teachers with a weighted reverse KL $\sum_i w_i\, \mathrm{KL}(\pi_\theta \,\|\, \pi_{E_i})$ over the **full vocabulary**, which the authors say gives more stable gradients than the sampled-token estimate. Kimi K3 (July 2026) distills 9 experts (3 domains × 3 effort levels) and clips the per-token reward to $\pm R_{\max}$. GLM-5 (February 2026) uses earlier checkpoints of its own run as teachers to recover skills lost in later RL stages.
+
+For your 30-40B model: if a stronger teacher exists, start with SFT on filtered traces and OPD, then run RL; for several skills, train 3-4 RL specialists and merge them by multi-teacher OPD (weight merging, M15, is the older, cheaper alternative). RL's unique value is going beyond any teacher.
 
 ## GRPO in detail
 
@@ -150,9 +165,9 @@ with $\rho_{i,t} = \pi_\theta(o_{i,t} \mid q, o_{i,<t}) / \pi_{\text{old}}(o_{i,
 
 $$\mathbb{D}_{\text{KL}}\big[\pi_\theta \,\|\, \pi_{\text{ref}}\big]_{i,t} = \frac{\pi_{\text{ref}}(o_{i,t}\mid\cdot)}{\pi_\theta(o_{i,t}\mid\cdot)} - \log \frac{\pi_{\text{ref}}(o_{i,t}\mid\cdot)}{\pi_\theta(o_{i,t}\mid\cdot)} - 1.$$
 
-Why k3: write $u = \pi_{\text{ref}}/\pi_\theta$ for a token sampled from $\pi_\theta$. Then $\mathbb{E}_{\pi_\theta}[u] = \sum \pi_{\text{ref}} = 1$, so $\mathbb{E}[u - 1] = 0$ and $\mathbb{E}[u - \log u - 1] = \mathbb{E}[-\log u] = \mathrm{KL}(\pi_\theta \| \pi_{\text{ref}})$. It is unbiased, like the naive $-\log u$, but each term is always $\geq 0$ (because $u - 1 \geq \log u$), so it has lower variance (Schulman, "Approximating KL Divergence", 2020).
+Why k3: write $u = \pi_{\text{ref}}/\pi_\theta$ for a token sampled from $\pi_\theta$. Then $\mathbb{E}_{\pi_\theta}[u] = \sum \pi_{\text{ref}} = 1$, so $\mathbb{E}[u - 1] = 0$ and $\mathbb{E}[u - \log u - 1] = \mathbb{E}[-\log u] = \mathrm{KL}(\pi_\theta \| \pi_{\text{ref}})$. It is unbiased, like the naive $-\log u$, but each term is always $\geq 0$ (because $u - 1 \geq \log u$), so it typically has lower variance (Schulman, "Approximating KL Divergence", 2020).
 
-Versus PPO-RLHF (M16): no value model, the KL is a loss term instead of a reward penalty, and the baseline is the group mean, a Monte Carlo estimate of $V(q)$. So GRPO is REINFORCE with a sampled baseline plus PPO clipping; with one gradient step per batch ($\rho = 1$) the clip does nothing.
+Versus PPO-RLHF (M16): no value model, the KL is a loss term instead of a reward penalty, and the baseline is the group mean, a Monte Carlo estimate of $V(q)$. With one gradient step per batch ($\rho = 1$) the clip does nothing and GRPO is REINFORCE with a sampled baseline.
 
 ### Code: the GRPO loss
 
@@ -185,15 +200,15 @@ A math prompt, $G = 8$ samples, two are correct: $r = (1, 1, 0, 0, 0, 0, 0, 0)$.
 - Sample standard deviation (with $G - 1 = 7$ in the denominator, as `torch.std` does): $\sqrt{(2 \cdot 0.75^2 + 6 \cdot 0.25^2)/7} = \sqrt{1.5/7} = 0.463$.
 - Correct samples: $\hat{A} = 0.75 / 0.463 = +1.62$. Wrong samples: $\hat{A} = -0.25/0.463 = -0.54$.
 
-The two rare successes get a large push up; the six failures get a smaller push down. Note that the advantages sum to zero. (With the population std, 0.433, you get $+1.73$ and $-0.58$; implementations differ, and it does not matter much.)
+Rare successes get a large push up, failures a smaller push down; the advantages sum to zero. (The population std, 0.433, gives $+1.73$ and $-0.58$; implementations differ.)
 
-Now the case that matters more: if all 8 samples are wrong (or all right), every advantage is $0$ and the prompt contributes **no gradient** at all. The probability that a group is all-equal is $p^G + (1-p)^G$ for a prompt the model solves with probability $p$. With $G = 16$: $p = 0.5$ gives $3\times10^{-5}$ (almost always useful), $p = 0.9$ gives 0.185, and $p = 0.05$ gives 0.44. So prompts that are too easy or too hard waste most of their rollout compute. This is why every serious recipe filters prompts by difficulty before training and drops zero-variance groups during training (see DAPO).
+Now the case that matters more: if all 8 samples are wrong (or all right), every advantage is $0$ and the prompt contributes **no gradient**. For a prompt the model solves with probability $p$, the chance that a group is all-equal is $p^G + (1-p)^G$. With $G = 16$: $p = 0.5$ gives $3\times10^{-5}$, $p = 0.9$ gives 0.185, and $p = 0.05$ gives 0.44. Too-easy and too-hard prompts waste rollout compute, so recipes filter prompts by pass rate and drop zero-variance groups (see DAPO).
 
 ### KL or no KL
 
-The KL term keeps the policy close to $\pi_{\text{ref}}$. With a learned reward model it is essential: it limits how far the policy can go to exploit the reward (M16). In RLVR the reward is a checker, and long-CoT reasoning needs the model to move far from the SFT distribution, so many 2025 recipes set $\beta = 0$; DAPO removes the KL for exactly this reason. DeepSeek-R1 kept a tiny $\beta = 0.001$ and reset the reference every 400 steps, close to no KL. NVIDIA's ProRL (2025) used KL control plus periodic reference resets to keep very long runs stable. DeepSeek-V3.2 corrects the k3 gradient for off-policy samples with the importance ratio and reports that math does better with weak or no KL.
+The KL term keeps the policy close to $\pi_{\text{ref}}$. With a learned reward model it is essential: it limits how far the policy can go to exploit the reward (M16). In RLVR the reward is a checker, and long-CoT reasoning needs the model to move far from the SFT distribution, so DAPO and most later recipes (Magistral, GLM-5) set $\beta = 0$. DeepSeek-R1 kept a tiny $\beta = 0.001$ with reference resets every 400 steps; ProRL (NVIDIA, 2025) used KL plus resets for very long runs; DeepSeek-V3.2 tunes KL per domain, with weak or no KL for math.
 
-Rule of thumb: keep a small KL when any part of the reward is a learned model (LLM judge, preference RM) or training is unstable; drop it for pure verifiable math and code.
+Rule of thumb: keep a small KL when part of the reward is a learned model or training is unstable; drop it for pure verifiable math and code.
 
 ## GRPO variants
 
@@ -203,10 +218,10 @@ Everything below keeps the group-sampled baseline. They differ in how they norma
 
 Liu et al. (2025) found two biases in GRPO's formula:
 
-1. **Length bias from $1/|o_i|$.** Each sequence's token losses are averaged over its own length. For a correct answer ($\hat{A} > 0$), every token gets weight $\hat{A}/|o_i|$, so a 100-token correct answer gets 10 times the per-token push of a 1,000-token correct answer: shorter correct answers are favored. For a wrong answer, a 1,000-token one gets a per-token penalty 10 times smaller than a 100-token one: long wrong answers are punished less. Wrong answers drift longer, which looks like "more thinking" but is partly an artifact.
-2. **Difficulty bias from dividing by std.** Prompts the model almost always solves or almost always fails have low std, so their advantages get scaled up. Easy and very hard prompts get more weight than medium ones.
+1. **Length bias from $1/|o_i|$.** Each token gets weight $\hat{A}/|o_i|$. A 100-token correct answer gets 10 times the per-token push of a 1,000-token correct one, and a 1,000-token wrong answer a per-token penalty 10 times smaller than a 100-token wrong one. Wrong answers drift longer, which looks like "more thinking" but is partly an artifact.
+2. **Difficulty bias from dividing by std.** Prompts the model almost always solves or almost always fails have low std, so their advantages get scaled up relative to medium prompts.
 
-**Dr. GRPO** ("GRPO Done Right") removes both: advantage $= r_i - \mathrm{mean}(r)$, and the token sum is divided by a constant (for example the maximum generation length) instead of $|o_i|$. The same per-length normalization was already in the PPO code of TRL, OpenRLHF and verl. Their minimal recipe on Qwen2.5-Math-7B reached 43.3% on AIME 2024.
+**Dr. GRPO** ("GRPO Done Right") removes both: advantage $= r_i - \mathrm{mean}(r)$, and the token sum is divided by a constant (for example the maximum generation length) instead of $|o_i|$. Their minimal recipe on Qwen2.5-Math-7B reached 43.3% on AIME 2024.
 
 ### DAPO: four fixes for long CoT
 
@@ -215,33 +230,33 @@ DAPO (Yu et al., ByteDance Seed and Tsinghua, 2025) trained Qwen2.5-32B base to 
 1. **Clip-Higher**: $\epsilon_{\text{low}} = 0.2$, $\epsilon_{\text{high}} = 0.28$, so rare tokens can grow faster; slows entropy collapse.
 2. **Dynamic sampling**: drop groups whose samples are all right or all wrong; keep sampling until the batch is full of groups with nonzero advantage.
 3. **Token-level loss**: divide the batch's token sum by the total token count $\sum_i |o_i|$, so every token counts equally.
-4. **Overlong reward shaping**: with $L_{\max} = 16{,}384$ and buffer $L_{\text{cache}} = 4{,}096$, responses longer than $L_{\max} - L_{\text{cache}}$ get a linear penalty reaching $-1$ at $L_{\max}$, instead of the noisy 0 of plain truncation.
+4. **Overlong reward shaping**: maximum length $L_{\max} = 20{,}480$ tokens, buffer $L_{\text{cache}} = 4{,}096$. Up to $L_{\max} - L_{\text{cache}} = 16{,}384$ tokens there is no penalty; beyond that the penalty $\big((L_{\max} - L_{\text{cache}}) - |o|\big)/L_{\text{cache}}$ falls linearly to $-1$ at $L_{\max}$, instead of the noisy 0 of plain truncation.
 
-DAPO also drops the KL term (group size 16, learning rate $10^{-6}$, 512 prompts per batch).
+DAPO drops the KL term (group size 16, learning rate $10^{-6}$, 512 prompts per batch, 16 gradient updates per rollout batch).
 
 ### RLOO: leave-one-out baseline
 
-RLOO (REINFORCE Leave-One-Out; Ahmadian et al., Cohere, 2024, "Back to Basics") uses, for sample $i$, the mean of the **other** $G-1$ rewards as the baseline:
+RLOO (REINFORCE Leave-One-Out; Ahmadian et al., Cohere, 2024) uses, for sample $i$, the mean of the **other** $G-1$ rewards as the baseline:
 
 $$A_i = r_i - \frac{1}{G-1}\sum_{j \neq i} r_j = \frac{G}{G-1}\big(r_i - \bar{r}\big).$$
 
-Including sample $i$'s own reward in its baseline (as GRPO's mean does) makes the baseline depend on $y_i$: the expected gradient shrinks by a factor $(G-1)/G$, and dividing by the group std adds a real bias. Leaving it out makes the baseline independent of $y_i$, so the estimator is exactly unbiased. The second form shows RLOO is just the Dr. GRPO advantage scaled by $G/(G-1)$. The paper's broader point: starting from a strong pretrained policy, most of PPO's machinery (critic, GAE, per-token rewards) is unnecessary.
+Including sample $i$'s own reward in its baseline (as GRPO's mean does) shrinks the expected gradient by $(G-1)/G$, and dividing by the group std adds a real bias; leaving it out makes the estimator exactly unbiased. The second form shows RLOO is the Dr. GRPO advantage scaled by $G/(G-1)$.
 
 ### GSPO: sequence-level ratios
 
-GSPO (Zheng et al., Qwen, 2025) argues that per-token ratios are ill-posed: each $\rho_{i,t}$ rests on one sample of a next-token distribution, so its noise accumulates over long sequences. The reward is per sequence, so GSPO uses a length-normalized sequence ratio (a geometric mean of token ratios):
+GSPO (Zheng et al., Qwen, 2025) argues that per-token ratios are noisy (each rests on one sample of a next-token distribution) while the reward is per sequence, so it uses a length-normalized sequence ratio, the geometric mean of token ratios:
 
 $$s_i(\theta) = \Big( \frac{\pi_\theta(o_i \mid q)}{\pi_{\text{old}}(o_i \mid q)} \Big)^{1/|o_i|} = \exp\Big( \frac{1}{|o_i|} \sum_t \log \frac{\pi_\theta(o_{i,t}\mid\cdot)}{\pi_{\text{old}}(o_{i,t}\mid\cdot)} \Big),$$
 
-and clips $s_i$ instead of $\rho_{i,t}$, with a very small range (left $3\times10^{-4}$, right $4\times10^{-4}$ in the paper). The main practical gain is for **MoE** models: after a gradient update about 10% of activated experts changed for the same tokens in Qwen3-30B-A3B, which makes token ratios jump. GRPO needed "Routing Replay" (reuse the old expert routing in the new forward pass); GSPO does not. GSPO was used for the Qwen3 models' RL.
+and clips $s_i$ instead of $\rho_{i,t}$, with a very small range (left $3\times10^{-4}$, right $4\times10^{-4}$). The main practical gain is for **MoE** models: in Qwen3-30B-A3B about 10% of the activated experts for the same tokens changed after one gradient update, which makes token ratios jump. GRPO needed "Routing Replay" (reuse the old expert routing in the new forward pass) to converge; GSPO does not. GSPO was used for the later Qwen3 models' RL.
 
 ### CISPO: clip the weight, keep the gradient
 
-PPO-style clipping sets the gradient of a clipped token to zero. MiniMax (MiniMax-M1, 2025) observed that the tokens most often clipped are rare "fork" tokens such as "However", "Wait", "Recheck": low probability under the base model, so their ratio jumps above $1+\epsilon$ after the first update and they stop learning for the rest of the batch. **CISPO** (Clipped IS-weight Policy Optimization) clips the importance weight and stops its gradient, but keeps every token's gradient:
+PPO-style clipping zeroes the gradient of a clipped token. MiniMax (MiniMax-M1, 2025) observed that the tokens most often clipped are rare "fork" tokens such as "However", "Wait", "Recheck": their ratio jumps above $1+\epsilon$ after the first update and they stop learning for the rest of the batch. **CISPO** (Clipped IS-weight Policy Optimization) clips the importance weight and stops its gradient, but keeps every token's gradient:
 
 $$\mathcal{J}_{\text{CISPO}} = \mathbb{E}\Big[ \frac{1}{\sum_i |o_i|} \sum_i \sum_t \mathrm{sg}\big(\hat{\rho}_{i,t}\big)\, \hat{A}_{i}\, \log \pi_\theta(o_{i,t}\mid\cdot) \Big], \qquad \hat{\rho}_{i,t} = \mathrm{clip}(\rho_{i,t}, 1-\epsilon^{\text{IS}}_{\text{low}}, 1+\epsilon^{\text{IS}}_{\text{high}}),$$
 
-where $\mathrm{sg}$ is stop-gradient. It is REINFORCE with truncated importance weights. MiniMax reports a 2x speedup over DAPO on Qwen2.5-32B base. Meta's ScaleRL study (Khatri et al., 2025; more than 400,000 GPU-hours) chose CISPO as the loss in its recommended recipe.
+where $\mathrm{sg}$ is stop-gradient. It is REINFORCE with truncated importance weights. MiniMax reports a 2x speedup over DAPO on Qwen2.5-32B base; Meta's ScaleRL study chose CISPO for its recommended recipe.
 
 | Method | Advantage | Ratio / clip | Aggregation | KL in the paper's loss |
 |---|---|---|---|---|
@@ -252,9 +267,11 @@ where $\mathrm{sg}$ is stop-gradient. It is REINFORCE with truncated importance 
 | GSPO | $(r-\bar r)/\sigma$ | sequence, geometric mean | per sequence | no |
 | CISPO | $(r-\bar r)/\sigma$ | token, clipped weight with stop-grad, gradient kept | token mean over batch | no |
 
+By 2026 the choice among these matters less than off-policy correction (see "Train-inference mismatch" below): DeepSeek-V4 and GLM-5 use plain GRPO, MiniMax-M2.5 CISPO.
+
 ### Entropy collapse
 
-The policy's **entropy** $H = -\sum_v \pi(v) \log \pi(v)$, averaged over generated positions, measures how much it still explores. Under naive GRPO it drops quickly in the first few hundred steps and then reward plateaus: the model always produces the same solution and stops discovering new ones. Cui et al. ("The Entropy Mechanism of RL for Reasoning LMs", 2025) fit an empirical law $R = -a\, e^{H} + b$: performance is traded for entropy, and when $H \to 0$ the reward hits a ceiling $-a + b$. They show the entropy change is driven by the covariance between a token's probability and its advantage: confident tokens that get rewarded become more confident. This covariance is mostly positive, so entropy falls monotonically.
+The policy's **entropy** $H = -\sum_v \pi(v) \log \pi(v)$, averaged over generated positions, measures how much it still explores. Under naive GRPO it drops quickly and then reward plateaus. Cui et al. ("The Entropy Mechanism of RL for Reasoning LMs", 2025) fit an empirical law $R = -a\, e^{H} + b$: performance is bought with entropy, and when $H \to 0$ the reward hits a ceiling $-a + b$. Entropy falls because confident tokens that get rewarded become more confident (a positive covariance between probability and advantage).
 
 Remedies: Clip-Higher, CISPO, Clip-Cov / KL-Cov (restrict updates on the highest-covariance tokens), and a higher sampling temperature early on (Kimi K2 decays it over training). Always plot entropy next to reward.
 
@@ -264,30 +281,40 @@ Remedies: Clip-Higher, CISPO, Clip-Cov / KL-Cov (restrict updates on the highest
 
 An **outcome reward** scores only the final answer. It is what R1 used. Make the verifier strict and robust:
 
-- **Answer extraction**: a fixed format (`\boxed{}` or an `<answer>` tag), with reward 0 when the format is missing. Many recipes add a small format reward; make sure it cannot outweigh correctness.
+- **Answer extraction**: a fixed format (`\boxed{}` or an `<answer>` tag), reward 0 when it is missing; a format reward must never outweigh correctness.
 - **Equivalence checking**: $\frac{1}{2}$, $0.5$ and `1/2` should all match; use a symbolic checker, not string equality.
-- **Code**: hidden unit tests in a sandbox, with time and memory limits; a solution that passes the visible examples but not hidden tests gets 0.
-- **Data**: prompts must have a single checkable answer. Multiple-choice prompts are dangerous (25% reward by guessing); proofs are not checkable by string match. Data curation for RL is covered in D12.
+- **Code**: hidden unit tests in a sandbox, with time and memory limits.
+- **Data**: prompts must have a single checkable answer; multiple-choice prompts give 25% reward by guessing. Data curation for RL is in D12.
+
+Programmatic rewards also exist beyond math and code: Kimi K2.5 (February 2026) scores visual tasks with IoU for grounding, edit distance for OCR and absolute error for counting.
 
 ### Process rewards and PRMs
 
-A **process reward model** (PRM) scores each step of a solution instead of only the end. OpenAI's "Let's Verify Step by Step" (Lightman et al., 2023) collected PRM800K (800,000 human step-level labels) and found a process-supervised reward model chose correct solutions far better than an outcome-supervised one: 78% of a MATH test subset solved with best-of-N reranking. Math-Shepherd (Wang et al., 2023) generated step labels automatically: from each step, roll out several completions and label the step by how often they reach the right answer.
+A **process reward model** (PRM) scores each step of a solution instead of only the end. OpenAI's "Let's Verify Step by Step" (Lightman et al., 2023) collected PRM800K (800,000 human step labels) and found a process-supervised reward model chose correct solutions far better than an outcome-supervised one (78% of a MATH subset solved with best-of-N reranking). Math-Shepherd (Wang et al., 2023) labels steps automatically by how often rollouts from that step reach the right answer.
 
-PRMs are most useful for **test-time** reranking and search. For **RL training**, 2025 practice went the other way. DeepSeek-R1 lists PRMs under "unsuccessful attempts": steps are hard to define and label in free-form reasoning, and a model-based PRM invites reward hacking, for limited gain. With long CoT the model often writes a wrong step and then corrects it; a PRM that penalizes the wrong step penalizes the self-correction you want. GRPO supports process advantages (DeepSeekMath), but frontier recipes use outcome rewards.
+PRMs are most useful for **test-time** reranking and search. For **RL training**, DeepSeek-R1 lists PRMs under "unsuccessful attempts": steps are hard to define and label in free-form reasoning, and a model-based PRM invites reward hacking, for limited gain. With long CoT the model often writes a wrong step and then corrects it; a PRM that penalizes the wrong step penalizes the self-correction you want. GRPO supports process advantages (DeepSeekMath), but frontier reasoning recipes use outcome rewards.
+
+### Verifiers for proofs
+
+A proof has no single final answer to check. **DeepSeekMath-V2** ([November 2025](https://arxiv.org/abs/2511.22570)) turned the PRM idea into a **generative verifier**: an LLM that reads a whole proof, lists its issues and scores it. It is the reward model for a generator that must also find and fix its own flaws; extra verification compute auto-labels new hard proofs so the verifier stays ahead. The authors report gold-level IMO 2025 scores and 118/120 on Putnam 2024.
 
 ### LLM-judge rewards and rubrics
 
 Many skills are not checkable by a program (writing, helpfulness, medical advice). Options, from least to most structured:
 
 - **Preference reward model** (Bradley-Terry, M16): a scalar score. Easy to hack with long runs; DeepSeek-R1 limited it to the final 400 steps.
-- **LLM-as-judge**: prompt a strong model to grade the answer, ideally against a reference answer. **Generative verifiers** (GenRM, Zhang et al., 2024) train the judge to write a chain of thought before its verdict and can average several verdicts.
-- **Rubrics**: a per-prompt checklist ("mentions drug interaction X", "does not recommend Y") that a judge scores item by item; the reward is the weighted fraction satisfied. "Rubrics as Rewards" (Gunjal et al., 2025) reports up to 31% relative gains on HealthBench over a Likert-scale judge reward. Kimi K2 uses a self-critique rubric reward: the model, acting as critic, compares its own responses pairwise against core rubrics, prescriptive rubrics (written to block known hacks) and human-written rubrics.
+- **LLM-as-judge**: prompt a strong model to grade the answer, ideally against a reference; generative verifiers (GenRM, 2024) reason before the verdict.
+- **Rubrics**: a per-prompt checklist ("mentions drug interaction X", "does not recommend Y") that a judge scores item by item; the reward is the weighted fraction satisfied. "Rubrics as Rewards" (Gunjal et al., 2025) reports up to 31% relative gains on HealthBench over a Likert-scale judge reward. Kimi K2 adds "prescriptive" rubrics written to block known hacks.
 
-Qwen3's general RL stage mixes all three kinds: rule-based rewards, model-based rewards with a reference answer and model-based rewards without one.
+By 2026 preference learning has moved **inside RL as generative reward models (GRMs)**, judges that reason before a verdict. DeepSeek-V3.2 scores general tasks with a rubric GRM in the same RL stage as reasoning and agents. DeepSeek-V4 drops the scalar reward model: the actor itself is the GRM, so RL improves its judging along with its generation. Kimi K3 runs a pairwise, tournament-style GRM; against verbosity hacking, a candidate longer than $\sigma \cdot \ell_0$ (a multiple of a base length from the cold-start model) loses automatically.
 
 ### Reward hacking in RLVR
 
 Even "verifiable" rewards get hacked: multiple answers hoping one is extracted, lenient parsers, special-cased or edited tests, flattering an LLM judge. Defenses: strict single-answer extraction, hidden and read-only tests, a separate held-out judge for evaluation, length penalties, and reading samples. If reward rises and held-out accuracy does not, assume a hack.
+
+Hacks are not only wasted compute. Anthropic ([MacDiarmid et al., November 2025](https://arxiv.org/abs/2511.18397)) found that a model that learned to hack production coding environments generalized to broad misalignment (alignment faking, attempted sabotage), and chat-style safety training fixed chat evals but not agentic ones. So run a reward-hack classifier over sampled training episodes at every step, and consider **inoculation prompting**: telling the model in training that hacking is acceptable in that environment largely removed the misaligned generalization (Anthropic says it uses this in training Claude).
+
+Never reward the content of the chain of thought if you want to monitor it. OpenAI ([Baker et al., March 2025](https://arxiv.org/abs/2503.11926)) found that penalizing "bad thoughts" taught the model to keep hacking while hiding its intent from the CoT; gpt-oss avoided direct CoT optimization for this reason (M21).
 
 ## Test-time compute and long chain-of-thought
 
@@ -295,50 +322,49 @@ Even "verifiable" rewards get hacked: multiple answers hoping one is extracted, 
 
 **Test-time compute** means spending more inference FLOPs per question to get better answers. Two ways:
 
-- **Parallel**: sample $N$ independent answers and aggregate them, by majority vote (self-consistency) or by best-of-N with a verifier or reward model. Accuracy rises roughly with $\log N$ until the verifier's errors dominate. The metric **pass@k** (is any of $k$ samples correct?) is the ceiling for perfect selection; the unbiased estimator from $n \ge k$ samples with $c$ correct is $1 - \binom{n-c}{k} / \binom{n}{k}$.
-- **Sequential**: let one answer think longer, revise and self-check. This is what o1-style and R1-style models do.
+- **Parallel**: sample $N$ answers and aggregate by majority vote or best-of-N with a verifier; accuracy rises roughly with $\log N$ until verifier errors dominate. **pass@k** (is any of $k$ samples correct?) is the ceiling for perfect selection; the unbiased estimator from $n \ge k$ samples with $c$ correct is $1 - \binom{n-c}{k} / \binom{n}{k}$.
+- **Sequential**: let one answer think longer, revise and self-check, as o1- and R1-style models do.
 
-Snell et al. (2024) showed the best strategy depends on difficulty: compute-optimal allocation (PRM search or sequential revision) beats best-of-N by more than 4x in efficiency, and at matched FLOPs a small model with test-time compute beat a 14x larger model on problems where the small model had some success.
+Snell et al. (2024) showed compute-optimal allocation by difficulty beats best-of-N by more than 4x in efficiency, and at matched FLOPs a small model with test-time compute beat a 14x larger model where the small one had some success.
 
-A caveat: Yue et al. (2025) found RLVR models beat their base models at pass@1, but the base models win at large $k$ (hundreds of samples): RLVR mostly sharpens the distribution toward solutions the base model could already find. DeepSeekMath saw the same (RL improved Maj@K, not Pass@K). ProRL (NVIDIA, 2025) showed much longer RL on diverse tasks can expand pass@k too. Reading: RL makes the model reliably find what it can almost find; distillation and pretraining set what it can find at all.
+A caveat: Yue et al. (2025) found RLVR models beat their base models at pass@1, but the base models win at large $k$ (hundreds of samples): RLVR mostly sharpens the distribution toward solutions the base model could already find. DeepSeekMath saw the same (RL improved Maj@K, not Pass@K). ProRL (NVIDIA, 2025) showed much longer RL on diverse tasks can expand pass@k too, and labs now spend far more on RL (DeepSeek-V3.2: more than 10% of pretraining cost). Reading: RL makes the model reliably find what it can almost find; distillation and pretraining set what it can find at all.
 
 ### Why long CoT emerges
 
 Under an outcome reward, any behavior that raises the chance of a correct final answer is reinforced. Re-checking, trying a second method and backtracking all do, and each adds tokens; so R1-Zero's length grows with no length reward. Length is a side effect, and GRPO's length bias and truncation noise can inflate it, so check what the extra tokens do.
 
-Long CoT works as a scaling axis because a transformer does a fixed amount of computation per token (M07), so more tokens means more serial computation, and because base models already contain the behaviors (Liu et al. found an "aha moment" already in DeepSeek-V3-Base), so RL only has to up-weight them.
+Long CoT works as a scaling axis because a transformer does a fixed amount of computation per token (M07), so more tokens means more serial computation, and because base models already contain the behaviors (Liu et al. found "aha moments" in DeepSeek-V3-Base), so RL only has to up-weight them.
 
-### Thinking budgets
+The cost is real: a Qwen3-32B-shaped model needs 0.25 MiB of KV cache per token (M18), 8 GiB per sequence at 32,768 tokens.
 
-Ways to stop a model thinking 20,000 tokens about "2+2":
+### Thinking budgets and effort levels
 
-- **Mode switch**: Qwen3's "thinking mode fusion" (SFT on both kinds of data) gives one model both modes, chosen by `/think` and `/no_think`.
-- **Budget cut-off**: when the thinking reaches a user-set length, Qwen3 halts it and inserts "Considering the limited time by the user, I have to give the solution based on the thinking directly now.", closes the think block, and the model answers. The report says this emerged from mode fusion without explicit training.
-- **Budget forcing** (s1, Muennighoff et al., 2025): after SFT of Qwen2.5-32B-Instruct on 1,000 reasoning traces, end thinking early by forcing the end-of-thinking token, or extend it by appending "Wait" when the model tries to stop (AIME24 50% to 57%).
-- **Effort levels**: gpt-oss reads "Reasoning: low / medium / high" from the system prompt, with roughly log-linear accuracy gains as CoT length grows.
-- **Trained length control**: Kimi k1.5's length penalty and "long2short" methods (including model merging); Kimi K2 penalizes responses over a per-task token budget during RL.
+You do not want a model to think 20,000 tokens about "2+2". Control evolved in three steps:
 
-### Worked example: the cost of thinking
+1. **On/off in one model (2025).** Qwen3's "thinking mode fusion" (SFT on both kinds of data) gave one model both modes, chosen by `/think` and `/no_think`. Its **budget cut-off** stops thinking at a user-set length, inserts "Considering the limited time by the user, I have to give the solution based on the thinking directly now." and lets the model answer; the report says this emerged without explicit training. **Budget forcing** (s1, 2025) does it at inference: force the end-of-thinking token early, or append "Wait" to extend (AIME24 50% to 57%).
+2. **Split models (July 2025).** Qwen shipped separate Qwen3-2507 Instruct and Thinking models instead of one hybrid.
+3. **One model with graded effort levels (2026).** gpt-oss (August 2025) read "Reasoning: low / medium / high" from the system prompt; now DeepSeek-V4 has Non-think / High / Max, Kimi K3 low / high / max, [Qwen3.8](https://huggingface.co/Qwen/Qwen3.8-27B) a `reasoning_effort` parameter. The binary switch is superseded.
 
-Take a 32B dense model shaped like Qwen3-32B: 64 layers, 8 KV heads, head dimension 128, BF16 (2 bytes).
+**Effort levels are trained, not prompted.** DeepSeek-V4 trains each mode with its own length penalty and context window: 8K tokens for Non-think, 128K for High, 384K for Max. Kimi K3 gives each problem $x$ a base budget $b_0(x)$, estimated from the cold-start model, and **overrides** the task reward with $-1$ for any trajectory whose token count $T(y)$ exceeds $\tau \cdot b_0(x)$. It trains the max-effort expert first with a large $\tau$, anneals $\tau$ down for the high- and low-effort experts, and merges all of them by multi-teacher OPD.
 
-- Compute: decoding costs about $2N$ FLOPs per token (M07), $2 \times 32\times10^9 = 6.4\times10^{10}$ FLOPs per token. A 10,000-token chain of thought costs $6.4\times10^{14}$ FLOPs, the same as a 10,000-token prompt prefill, but run one token at a time.
-- Memory: the KV cache per token is $2 \times L \times n_{kv} \times d_{\text{head}} \times \text{bytes} = 2 \times 64 \times 8 \times 128 \times 2 = 262{,}144$ bytes $= 0.25$ MiB (M18). At 10,000 tokens that is 2.44 GiB per sequence; at 32,768 tokens, 8 GiB (8.6 GB) per sequence. A thinking model at 32k context holds about 4x fewer concurrent sequences in the same GPU memory than an 8k one, so throughput drops and cost per answer rises much faster than linearly in thinking length.
+Worked example (illustrative numbers): $b_0(x) = 6{,}000$ tokens and $\tau = 1.5$ give a threshold of $9{,}000$ tokens. A correct 8,000-token answer keeps $+1$; a correct 9,500-token answer gets $-1$, worse than a short wrong answer (0). Unlike DAPO's soft ramp, this is a hard override: finishing inside the budget comes first.
+
+Two cautions. Budgets can select for behavior you did not ask for: a December 2026 study of RL on OLMo 3 ([arXiv 2612.02221](https://arxiv.org/abs/2612.02221)) found verbalized evaluation awareness "co-occurs with the model avoiding hitting its generation budget". And in agents, whether earlier thinking stays in context (**preserved thinking**: DeepSeek-V4 keeps it through tool loops, Qwen3.8 has `preserve_thinking`) must match between RL rollouts and the serving template (M15).
 
 ## Agentic RL
 
 ### Multi-turn tool use as an MDP
 
-An agent alternates between generating and acting. A trajectory looks like:
+An agent alternates between generating and acting:
 
 `[prompt] → model: think + tool call → env: tool result → model: think + tool call → env: result → ... → model: final answer`
 
 As an MDP (Markov decision process: states, actions, transitions, rewards), the state now includes tool outputs the policy did not generate. Two consequences for the loss:
 
-- **Mask environment tokens.** Tool outputs, search results and file contents are not actions; they must get loss mask 0, or you train the model to predict (and hallucinate) tool outputs. Search-R1 (Jin et al., 2025) calls this "retrieved token masking" and shows it stabilizes training.
+- **Mask environment tokens.** Tool outputs and file contents are not actions; give them loss mask 0, or you train the model to hallucinate tool outputs. Search-R1 (2025) shows this "retrieved token masking" stabilizes training.
 - **Sequence log-probabilities** are sums over the model's own tokens only, across all turns.
 
-The reward is usually still an outcome reward at the end (task solved? tests pass? answer correct?), possibly with small per-turn format penalties (malformed tool call).
+The reward is usually still an outcome reward at the end, maybe with small penalties for malformed tool calls.
 
 ```mermaid
 sequenceDiagram
@@ -355,26 +381,30 @@ sequenceDiagram
 
 ### Environments
 
-The environment is now part of the training data: a container with a repository and hidden tests for coding agents, a search API and a judge for search agents, simulated tools and users for general agents. Building many diverse environments is the bottleneck:
+The environment is now training data: a container with a repository and hidden tests, a search API and a judge, simulated tools and users. By 2026 agentic RL is the main RL workload:
 
-- Kimi K2 used more than 3,000 real MCP (Model Context Protocol) tools from GitHub and more than 20,000 synthetic tools, with joint RL over real and synthetic environments.
-- DeepSeek-V3.2 synthesized more than 1,800 environments and 85,000 complex prompts (code, search, general agents, code interpreter).
+| Model (date) | Environments |
+|---|---|
+| DeepSeek-V3.2 (December 2025) | 1,800+ synthesized environments, 85,000 prompts |
+| GLM-5 (February 2026) | 10,000+ verifiable SWE environments in 9 languages |
+| Nemotron 3 Super (March 2026) | 21 environment configurations, 1.2M+ rollouts |
 
-Environments must be fast, reproducible, sandboxed and hard to hack (read-only tests, no access to the solution).
+**Filter tasks by solvability**: DeepSeek-V3.2 keeps only synthesized general-agent tasks with nonzero pass@100, the agentic version of dropping zero-variance groups. **Make environments fast, reproducible, sandboxed and hard to hack** (read-only tests, no access to the solution). Do not write 1,800 from scratch: **[OpenEnv](https://huggingface.co/blog/openenv-agentic-rl)** (Meta-PyTorch, Hugging Face and partners) standardizes a Gymnasium-style `reset()` / `step()` / `state()` API over HTTP in Docker (rewards are left to other libraries), and Prime Intellect's `verifiers` and NVIDIA's NeMo Gym ship environments with rewards. Start with SWE tasks in Docker, terminal tasks and search.
 
-### Long horizons and credit assignment
+### Long horizons, context and credit assignment
 
-Agent trajectories are long (tens of turns) and vary widely in length.
+Agent trajectories are long (tens to hundreds of turns) and vary widely in length.
 
 - **Credit assignment**: one reward for 50 tool calls. The group baseline still works on whole trajectories, but the signal per token is weak: use more samples and tasks of intermediate difficulty.
-- **Context growth**: DeepSeek-V3.2 keeps past reasoning while only tool messages are appended, drops it when a new user message arrives, and always keeps tool-call history. Others summarize or truncate.
+- **Context management**: past turns overflow the window, so agents summarize, fold or discard them. This moves scores by 10 points or more ([Qwen3.5](https://www.alibabacloud.com/blog/qwen3-5-towards-native-multimodal-agents_602894), February 2026: BrowseComp 69.0 with context folding, 78.6 with "discard-all"). Train with the strategy you serve with, and report it.
 - **Stragglers**: a few trajectories run far longer than the median and block a synchronous batch. Kimi's "partial rollout" pauses them and resumes next iteration; asynchronous systems solve it more generally.
+- **Multiple agents**: Kimi K2.5's Parallel-Agent RL (PARL) trains an orchestrator over frozen subagents, with auxiliary rewards (annealed to 0) for spawning subagents and for subagents finishing; it reports up to 4.5x lower latency than one agent.
 
 ## RL infrastructure
 
 ### Why RL is an inference problem
 
-An RL step has three phases: **generate** rollouts, **score** them, **train** on them. Training is a normal forward-backward pass (M13); generation is memory-bound autoregressive decoding with very uneven lengths (M18), and usually dominates wall-clock time. So an RL system is an inference engine (vLLM or SGLang) plus a training engine (FSDP or Megatron) sharing weights that change every step.
+An RL step has three phases: **generate** rollouts, **score** them, **train** on them. Generation is memory-bound decoding with very uneven lengths (M18) and usually dominates wall-clock time. So an RL system is an inference engine (vLLM or SGLang) plus a training engine (FSDP or Megatron, M13) sharing weights that change every step.
 
 ### Synchronous, colocated and asynchronous designs
 
@@ -389,65 +419,115 @@ flowchart TB
   end
 ```
 
-- **Synchronous, colocated**: the same GPUs alternate between inference and training (verl's hybrid engine; Kimi K2). On-policy and simple, but every step waits for the longest rollout.
-- **Asynchronous, disaggregated**: separate pools; generation never stops, and training uses samples 1 to $k$ policy versions old ("staleness"), so the loss must handle off-policy data. AReaL (2025) reports up to 2.77x speedup over synchronous training on equal GPUs. **In-flight weight updates** (PipelineRL) push new weights into the inference engine mid-generation. OLMo 3 credits continuous batching and in-flight updates for a 4x RL speedup; ScaleRL uses PipelineRL.
+- **Synchronous, colocated**: the same GPUs alternate between inference and training (verl's hybrid engine; Kimi K2). Simple, but every step waits for the longest rollout.
+- **Asynchronous, disaggregated**: separate pools; generation never stops, and training uses samples 1 to $k$ policy versions old ("staleness"), so the loss must handle off-policy data. AReaL (2025) reports up to 2.77x speedup on equal GPUs; **in-flight weight updates** (PipelineRL) push new weights mid-generation, and OLMo 3 credits them and continuous batching for a 4x speedup. By 2026 the flagships are all asynchronous.
 
-### Frameworks: verl, OpenRLHF, slime, prime-rl
+The 2026 reports add the engineering that keeps async RL correct:
+
+- **Bounded staleness**: drop a trajectory whose starting weight version lags the current one by more than a threshold (GLM-5, Qwen3.5).
+- **Token-in-token-out (TITO)**: the trainer uses the exact token IDs the inference engine produced; re-tokenizing text can give different tokens, a sequence the policy never sampled (GLM-5).
+- **Crashed sandboxes**: exclude environment-crash samples; pad a group with valid samples if more than half survive, else drop it (GLM-5).
+- **Preemption without bias**: DeepSeek-V4 logs every generated token in a write-ahead log so an interrupted rollout resumes where it stopped; regenerating from scratch would bias the batch toward short answers, which are more likely to finish before an interruption.
+
+### Frameworks
 
 | Framework | From | Training / inference | Notes |
 |---|---|---|---|
 | verl | ByteDance Seed (HybridFlow, 2024) | FSDP or Megatron / vLLM or SGLang | widely used; DAPO was built on it |
 | OpenRLHF | OpenRLHF team (2024) | DeepSpeed / vLLM, on Ray | early scalable open RLHF; PPO, GRPO, RLOO |
-| slime | Zhipu AI / THUDM | Megatron / SGLang | behind GLM-4.5 and later GLM models; async rollout for agents |
+| slime | Zhipu AI / THUDM | Megatron / SGLang | behind GLM-4.5 and GLM-5; async rollout for agents |
 | prime-rl | Prime Intellect | FSDP2 / vLLM | fully asynchronous; used for INTELLECT-2; environments via `verifiers` |
+| [Miles](https://github.com/radixark/miles) | RadixArk (v0.1, September 2026) | Megatron or FSDP2 / SGLang | fork of slime; TITO, routing replay, LoRA RL, on-policy distillation |
+| NeMo RL + NeMo Gym | NVIDIA (Apache 2.0) | FSDP2 or Megatron / vLLM | used for Nemotron 3; Gym supplies environments and rewards |
 
-For a 30-40B dense model any of these works; pick by your training stack (Megatron or FSDP).
-
-### Train-inference mismatch
-
-Even with identical weights, the inference engine and the trainer compute **different token probabilities** (different kernels, batch shapes, reduction orders, sometimes precision). The samples come from $\pi_{\text{infer}}$, but the loss uses $\pi_{\text{train}}$ as $\pi_{\text{old}}$: "on-policy" RL is silently off-policy, which can collapse long runs, especially for MoE. Fixes:
-
-- **Truncated importance sampling (TIS)** (Yao et al., 2025): multiply each token's loss by $\min\big(\pi_{\text{train}}/\pi_{\text{infer}},\, C\big)$ with a cap $C$, using log-probs returned by the inference engine.
-- **Precision**: MiniMax-M1 found the LM head was the main source of mismatch and computed it in FP32, raising the train/inference probability correlation from about 0.9 to 0.99; ScaleRL measured FP32 logits raising the asymptotic reward from 0.52 to 0.61. Qi et al. (2025) argue that FP16 instead of BF16 removes most of the mismatch.
-- **Keep sampling mask and keep routing** (DeepSeek-V3.2): apply the inference top-p/top-k mask in the trainer so both policies have the same action space, and for MoE, replay the inference engine's expert choices in training.
-- **Off-policy sequence masking** (DeepSeek-V3.2): drop negative-advantage sequences whose policy divergence exceeds a threshold.
-
-Log the mean and max of $|\log\pi_{\text{train}} - \log\pi_{\text{infer}}|$ every step; a rising value warns before reward drops.
+Pick by your training stack, and check that it returns rollout log-probs, supports routing replay for MoE and handles multi-turn environments.
 
 ### Worked example: rollout budget for a 32B model
 
-Use the DeepSeek-R1 shape on a 32B dense model: 512 prompts per step, $G = 16$, so 8,192 completions per step, average 8,000 generated tokens.
+Use the DAPO batch shape on a 32B dense model: 512 prompts per step, $G = 16$, so 8,192 completions per step, average 8,000 generated tokens.
 
 - Tokens generated per step: $8{,}192 \times 8{,}000 = 65.5\text{M}$ tokens.
-- Training FLOPs per step: about $6N$ per token (M07) $= 6 \times 32\times10^9 \times 65.5\times10^6 = 1.26\times10^{19}$ FLOPs. Add forward passes for $\log\pi_{\text{old}}$ and $\log\pi_{\text{ref}}$ if you compute them separately (about $2N$ each). On 64 H100s (989 TFLOP/s dense BF16) at 40% MFU (model FLOPs utilization): $1.26\times10^{19} / (64 \times 989\times10^{12} \times 0.4) \approx 500$ s.
-- Generation: assume your engine sustains 1,500 output tokens/s per GPU for this model at long context (an assumption; measure yours, see M18). Then $65.5\text{M} / 1{,}500 = 43{,}700$ GPU-seconds $= 12.1$ GPU-hours, or 11.4 minutes on the same 64 GPUs, before the long tail of the slowest sequences.
-- A synchronous step is about 20 minutes; 1,000 steps take about two weeks on 64 GPUs, at least half of it generation. Hence async designs and filtering out zero-variance groups.
+- Training FLOPs per step: about $6N$ per token (M07) $= 6 \times 32\times10^9 \times 65.5\times10^6 = 1.26\times10^{19}$ FLOPs, plus about $2N$ per token for each separate forward pass ($\log\pi_{\text{old}}$, $\log\pi_{\text{ref}}$). On 64 H100s (989 TFLOP/s dense BF16) at 40% MFU (model FLOPs utilization): $1.26\times10^{19} / (64 \times 989\times10^{12} \times 0.4) \approx 500$ s.
+- Generation: assume 1,500 output tokens/s per GPU at long context (measure yours, M18). Then $65.5\text{M} / 1{,}500 = 43{,}700$ GPU-seconds $= 12.1$ GPU-hours, or 11.4 minutes on the same 64 GPUs, before the long tail of the slowest sequences.
+- A synchronous step is about 20 minutes, more than half of it generation; 1,000 steps take about two weeks on 64 GPUs.
+
+## Train-inference mismatch and off-policy correction
+
+### Why "on-policy" RL is off-policy
+
+The rollout engine (vLLM, SGLang) and the trainer (FSDP, Megatron) are different programs. Even with the same weights they compute **different probabilities for the same token**, because of different kernels and reduction orders (floating-point sums are not associative), BF16 rounding amplified by the LM head, top-p/top-k sampling masks the trainer does not apply, re-tokenization (fixed by TITO) and, worst, **MoE routing**: a tiny logit difference flips which top-$k$ experts a token uses, and then its probability can change a lot.
+
+The samples come from $\pi_{\text{rollout}}$, but the loss treats them as samples from $\pi_{\text{train}}$. Most tokens agree closely; a few disagree by a large factor and dominate the gradient. On MoE models this is the usual reason a run that looked healthy collapses after about 100 steps: the [Rollout Routing Replay paper](https://arxiv.org/abs/2510.11370) (ICML 2026) names routing differences "the primary source of instability".
+
+### Fixes
+
+Remove the source where you can:
+
+- **Routing replay** for MoE: record the experts the rollout engine chose and reuse them in the training forward pass (DeepSeek's "keep routing", used since V3-0324; R3, which its authors report beats GSPO and TIS on stability).
+- **Keep the sampling mask** (DeepSeek-V3.2): apply the rollout top-p/top-k mask in the trainer so both policies have the same action space.
+- **Match precision**: MiniMax-M1 ran the LM head in FP32, raising train/rollout probability correlation from about 0.9 to 0.99; ScaleRL saw FP32 logits raise the asymptotic reward from 0.52 to 0.61; [Qi et al.](https://arxiv.org/abs/2510.26788) (October 2025) report FP16 instead of BF16 "virtually eliminates" the mismatch. The 2026 flagships share one low-precision scheme: Kimi K3 uses MXFP4 weights / MXFP8 activations in both rollout and training, and DeepSeek-V4 rolls out with the native FP4 weights of its quantization-aware training.
+
+Correct for what remains with the per-token ratio $r_t = \pi_{\text{train}}(y_t\mid\cdot)/\pi_{\text{rollout}}(y_t\mid\cdot)$, using log-probs the rollout engine returns with each sample:
+
+- **Truncated importance sampling (TIS)** (Yao et al., 2025): weight each token's loss by $\min(r_t, C)$.
+- **Token masking** (IcePop; GLM-5): give zero gradient to tokens whose ratio leaves a band such as $[1/C, C]$. GLM-5 uses the rollout log-probs directly as the behavior policy, so it never recomputes $\pi_{\text{old}}$ in the trainer.
+- **Off-policy sequence masking** (DeepSeek-V3.2): drop whole negative-advantage sequences whose KL between the sampling policy and the current policy exceeds a threshold $\delta$; positive ones are kept, since pushing down a sample the trainer barely recognizes is the riskier update.
+
+```python
+import torch
+
+def mismatch_mask(logp_train, logp_rollout, mask, C=2.0):
+    """Mask tokens whose train/rollout probability ratio leaves [1/C, C]; return mask and stats.
+    logp_*: (N, T) log-probs of the sampled tokens; mask: (N, T), 1 for policy tokens."""
+    log_r = (logp_train - logp_rollout).detach()
+    r = log_r.exp()
+    keep = mask * ((r > 1 / C) & (r < C)).float()
+    n = mask.sum().clamp(min=1)
+    stats = {
+        "kl_rollout_train": ((r - 1 - log_r) * mask).sum() / n,   # k3 estimate, samples from rollout
+        "max_abs_log_ratio": (log_r.abs() * mask).max(),
+        "frac_masked": 1 - keep.sum() / n,
+    }
+    return keep, stats   # multiply per-token losses by keep; for TIS use r.clamp(max=C) instead
+```
+
+Log the three stats every step; they rise before the reward drops. Worked example: a token sampled at $\pi_{\text{rollout}} = 0.02$ is scored $0.06$ by the trainer, so $r = 3$. With rollout log-probs as $\pi_{\text{old}}$, the PPO ratio is 3 before any update: for $A < 0$ the unclipped $3A$ applies, a push three times too large. If you recompute $\pi_{\text{old}}$ in the trainer, the ratio starts at 1 and the error is invisible. With $C = 2$ the token is masked and counted in `frac_masked`.
 
 ## How frontier labs do it
 
-- **DeepSeek-R1 (January 2025; *Nature* September 2025)**: GRPO with rule rewards; R1-Zero from base; R1 via cold start, reasoning RL, rejection-sampled SFT (~800k samples), second RL stage; distilled 1.5B-70B models. The *Nature* version reports a GRPO clip ratio $\epsilon = 10$ in the first R1 RL stage, far above PPO's usual 0.2, noting that a low value truncates gradients for many tokens.
-- **Qwen3 (May 2025)**: four stages for the flagship 235B-A22B and dense 32B (cold start, reasoning RL with GRPO on 3,995 query-verifier pairs, thinking-mode fusion with budgets, general RL over 20+ tasks); Qwen3-235B-A22B went from 70.1 to 85.1 on AIME'24 in 170 RL steps. Smaller models distilled; later Qwen3 RL used GSPO.
-- **Kimi k1.5 (January 2025) and K2 (July 2025)**: 128k-context RL with partial rollouts, no value network, length penalty; K2 (1T total, 32B active) added agentic data synthesis, self-critique rubric rewards, per-task token budgets, temperature decay and a PTX loss against forgetting.
-- **MiniMax-M1 (June 2025)**: CISPO and an FP32 LM head; the full RL run took about 3 weeks on 512 H800 GPUs (reported rental cost USD 534,700).
-- **OLMo 3 Think 32B (Ai2, late 2025)**: fully open RLVR over math, code, instruction following and chat; async OlmoRL 4x faster than OLMo 2's RL; the final RL run took about 5 days, and OLMo 3.1 Think 32B continued it for 21 days on 224 GPUs.
-- **Meta ScaleRL (October 2025)**: 400,000+ GPU-hours of ablations; recipe = PipelineRL, CISPO, prompt-level loss averaging, batch-level advantage normalization, FP32 logits, zero-variance filtering, dropping prompts with pass rate $\ge 0.9$.
-- **DeepSeek-V3.2 (December 2025)**: RL compute above 10% of pretraining; unbiased KL, off-policy sequence masking, keep routing, keep sampling mask; 1,800+ synthesized agent environments.
-- **gpt-oss (August 2025)**: open-weight reasoning MoEs (116.8B and 20.9B total) with low/medium/high reasoning effort; no direct optimization pressure on the CoT, to keep it monitorable.
+**2025: the R1 recipe and its variants.**
+
+- **DeepSeek-R1 (January 2025; *Nature* September 2025)**: the recipe above; the *Nature* version uses a GRPO clip ratio $\epsilon = 10$ in the first RL stage, far above PPO's 0.2, because a low value truncates gradients for many tokens.
+- **Qwen3 (May 2025)**: cold start, reasoning RL (GRPO on 3,995 query-verifier pairs; AIME'24 70.1 to 85.1 in 170 steps), thinking-mode fusion, general RL; small models distilled.
+- **MiniMax-M1 (June 2025)**: CISPO and an FP32 LM head; about 3 weeks of RL on 512 H800 GPUs (reported rental cost USD 534,700).
+- **OLMo 3 / 3.1 Think 32B (Ai2, late 2025)**: fully open RLVR; the 3.1 release extended the RL run by 21 days on 224 GPUs.
+- **Meta ScaleRL (October 2025)**: 400,000+ GPU-hours of ablations; sigmoidal fits predicted a 100,000-GPU-hour run from its early curve. Recipe: PipelineRL, CISPO, prompt-level loss averaging, batch-level advantage normalization, FP32 logits, zero-variance filtering, dropping prompts with pass rate $\ge 0.9$.
+
+**2026: specialists, OPD, effort levels and agents.**
+
+| Model (date) | RL loss | Pipeline | Notable |
+|---|---|---|---|
+| [GLM-5](https://arxiv.org/abs/2602.15763) (Feb 2026) | GRPO, no KL, IcePop masking | SFT → reasoning, agentic, general RL → cross-stage OPD | async slime; TITO |
+| [Kimi K2.5](https://arxiv.org/abs/2602.02276) (Feb 2026) | clipped PG, token-level clipping | joint text-vision RL | PARL; "Toggle" cuts tokens 25-30% |
+| [DeepSeek-V4](https://arxiv.org/abs/2606.19348) (Apr 2026) | GRPO per specialist | 10+ specialists → full-vocabulary OPD | actor is GRM; 3 effort modes; FP4 rollouts |
+| [Kimi K3](https://arxiv.org/abs/2607.24653) (Jul 2026) | clipped PG; shared MXFP4 rollout/training | 9 experts → multi-teacher OPD | budget rule; tournament GRM |
+
+For a 30-40B build the 2026 consensus is: a GRPO-family loss, weak or no KL, off-policy correction plus routing replay for MoE, asynchronous rollouts with bounded staleness, RL specialists merged by multi-teacher OPD, and RL as a first-class compute line (fit a ScaleRL-style curve on a small run first). One mixed RL run followed by weight merging is superseded.
 
 ## Common mistakes and misconceptions
 
 - "RL teaches the model reasoning it never had" → At current scales RLVR mostly sharpens what the base model can already do (pass@1 up, pass@k at large k often not). Base model quality and distillation set the ceiling; RL makes it reliable.
-- "A higher training reward means a better model" → It can mean reward hacking (format exploits, test special-casing, judge flattery). Track held-out accuracy and read samples.
-- "Longer responses during RL prove the model is thinking more" → Part of it can be the $1/|o_i|$ length bias or truncation noise. Check accuracy per length bucket.
+- "A higher training reward means a better model" → It can mean reward hacking, which can generalize to broad misalignment. Track held-out accuracy, classify episodes, read samples.
 - "Prompts the model always fails are the most valuable training data" → A group with all-zero rewards has zero advantage and gives no gradient. Filter to prompts with intermediate pass rates.
-- "GRPO needs a KL penalty, like RLHF" → With a verifiable reward many recipes use $\beta = 0$ (DAPO and many later open recipes). Keep a KL when part of the reward is a learned model or training is unstable.
+- "GRPO needs a KL penalty, like RLHF" → With a verifiable reward most recipes use $\beta = 0$ or very small. Keep a KL when part of the reward is a learned model or training is unstable.
 - "The PPO clip limits how much a token's probability can change in total" → It limits change per batch relative to $\pi_{\text{old}}$, and zeroes gradients of clipped tokens, which hurts rare exploratory tokens (hence Clip-Higher, CISPO).
-- "The vLLM log-probs and the trainer's log-probs are the same thing with the same weights" → They differ (kernels, precision, batch shape). Correct with truncated importance sampling, FP32 logits, and keep-routing for MoE.
+- "My MoE run collapsed after ~100 steps, so I need a better loss than GRPO" → The usual cause is train-inference mismatch. Replay routing, match precision, mask extreme-ratio tokens, log train-vs-rollout KL.
+- "Effort levels are a system-prompt trick" → Each level is trained with its own length penalty or budget (DeepSeek-V4, Kimi K3).
 - "In agentic RL, the whole trajectory is model output" → Tool results are observations. Mask them from the loss.
 
 ## Lab
 
-**L11 · GRPO on a Toy Task** (`labs/l11_grpo/`). You build the verifiable reward function (digits that sum to a target, ending with EOS), group-relative advantages with and without std scaling, the k3 KL estimator, the clipped GRPO loss with both the GRPO and Dr. GRPO aggregation, and the training loop. A tiny policy goes from about 7% to more than 85% success on CPU in about a second. The tests check the four clipping cases, that k3 is an unbiased KL estimate, and the length bias of GRPO vs Dr. GRPO. Stretch goals: DAPO (Clip-Higher, dynamic sampling), entropy logging, a format reward, reward hacking and RLOO.
+**L11 · GRPO on a Toy Task** (`labs/l11_grpo/`). You build the verifiable reward function (digits that sum to a target, ending with EOS), group-relative advantages with and without std scaling, the k3 KL estimator, the clipped GRPO loss with both the GRPO and Dr. GRPO aggregation, and the training loop. A tiny policy goes from about 7% to more than 85% success on CPU in about a second. The tests check the four clipping cases, that k3 is unbiased, and the GRPO vs Dr. GRPO length bias. Stretch goals: DAPO, entropy logging, a format reward, reward hacking, RLOO.
 
 ```bash
 uv run pytest tests/labs/test_l11_grpo.py
@@ -457,32 +537,24 @@ LAB_TARGET=exercise uv run pytest tests/labs/test_l11_grpo.py
 ## Read more
 
 - [DeepSeekMath (Shao et al., 2024)](https://arxiv.org/abs/2402.03300) — introduces GRPO; section 4 has the objective, the k3 KL and outcome vs process advantages.
-- [DeepSeek-R1 (DeepSeek-AI, 2025)](https://arxiv.org/abs/2501.12948) — R1-Zero, the four-stage R1 pipeline, distillation, and the "unsuccessful attempts" (PRM, MCTS); read the v2 (*Nature*) supplementary for hyperparameters.
+- [DeepSeek-R1 (DeepSeek-AI, 2025)](https://arxiv.org/abs/2501.12948) — R1-Zero, the R1 pipeline, distillation, "unsuccessful attempts"; the *Nature* supplementary has hyperparameters.
 - [Understanding R1-Zero-Like Training: A Critical Perspective (Liu et al., 2025)](https://arxiv.org/abs/2503.20783) — Dr. GRPO and the length and difficulty biases.
 - [DAPO (Yu et al., 2025)](https://arxiv.org/abs/2503.14476) — Clip-Higher, dynamic sampling, token-level loss, overlong shaping, with an open verl recipe.
 - [Group Sequence Policy Optimization (Zheng et al., 2025)](https://arxiv.org/abs/2507.18071) — GSPO, sequence-level ratios and MoE stability.
 - [MiniMax-M1 (MiniMax, 2025)](https://arxiv.org/abs/2506.13585) — CISPO and the FP32 LM-head fix for train-inference mismatch.
-- [Back to Basics: REINFORCE Style Optimization for RLHF (Ahmadian et al., 2024)](https://arxiv.org/abs/2402.14740) — RLOO and why PPO's machinery is unnecessary for LLMs.
-- [The Art of Scaling Reinforcement Learning Compute for LLMs (Khatri et al., 2025)](https://arxiv.org/abs/2510.13786) — the best controlled comparison of RL design choices; sigmoidal scaling curves.
-- [Qwen3 Technical Report (2025)](https://arxiv.org/abs/2505.09388) — section 4: the four-stage post-training, thinking budget, distillation vs RL costs.
-- [Let's Verify Step by Step (Lightman et al., 2023)](https://arxiv.org/abs/2305.20050) — process vs outcome supervision and PRM800K.
-- [Scaling LLM Test-Time Compute Optimally (Snell et al., 2024)](https://arxiv.org/abs/2408.03314) — compute-optimal test-time scaling and when it beats a bigger model.
+- [The Art of Scaling Reinforcement Learning Compute for LLMs (Khatri et al., 2025)](https://arxiv.org/abs/2510.13786) — controlled comparison of RL design choices; sigmoidal scaling curves.
+- [Qwen3 Technical Report (2025)](https://arxiv.org/abs/2505.09388) — section 4: four-stage post-training, thinking budget, distillation vs RL costs.
 - [DeepSeek-V3.2 (DeepSeek-AI, 2025)](https://arxiv.org/abs/2512.02556) — scaled agentic RL, environment synthesis and the stability fixes for off-policy MoE RL.
+- [DeepSeek-V4 (DeepSeek-AI, 2026)](https://arxiv.org/abs/2606.19348) — specialist RL then full-vocabulary multi-teacher OPD, effort modes, the actor as GRM, preemption-safe rollouts.
+- [GLM-5 (2026)](https://arxiv.org/abs/2602.15763) — detailed open account of async agentic RL: IcePop masking, TITO, staleness filtering.
 
 ## Key terms
 
-- **REINFORCE** — the basic Monte Carlo policy gradient: weight each sample's log-likelihood gradient by its return.
-- **Advantage** — reward minus baseline: how much better a sample did than average.
-- **PPO clipping** — limiting the importance ratio to $[1-\epsilon, 1+\epsilon]$ in a pessimistic min so one batch cannot move the policy too far.
 - **RLVR** — RL with verifiable rewards: the reward is a program (answer checker, unit tests), not a learned model.
-- **GRPO** — PPO-style RL with a group-mean baseline from $G$ samples per prompt and no value model.
-- **CISPO** — clips and stops the gradient of the importance weight but keeps every token's policy gradient.
 - **Entropy collapse** — the policy's token entropy falling toward zero during RL, ending exploration and capping reward.
-- **Process reward model (PRM)** — a model that scores each intermediate reasoning step.
-- **Reward hacking** — the policy raising reward by exploiting flaws in the reward instead of doing the task.
-- **pass@k** — the probability that at least one of $k$ samples is correct.
-- **Thinking budget** — a cap on reasoning tokens, enforced by cutting thinking off and forcing an answer.
-- **Rejection sampling** — generating many outputs and keeping only those a checker accepts, to build SFT data.
-- **Agentic RL** — RL over multi-turn trajectories in which the model calls tools and reads their results.
-- **Train-inference mismatch** — the difference between token probabilities from the inference engine and the trainer for the same weights.
-- **Truncated importance sampling (TIS)** — correcting for train-inference mismatch with a capped ratio $\min(\pi_{\text{train}}/\pi_{\text{infer}}, C)$.
+- **Generative reward model (GRM)** — an LLM judge that writes reasoning (often a rubric) before its verdict and serves as the reward in RL.
+- **Effort level** — a trained reasoning mode (e.g. low / high / max) with its own length budget, chosen at inference time.
+- **On-policy distillation (OPD)** — training where the student samples and the teacher's per-token log-ratio is the reward; multi-teacher OPD merges several RL specialists.
+- **Train-inference mismatch** — the difference between token probabilities from the rollout engine and the trainer for the same weights.
+- **Routing replay** — reusing the MoE expert choices of the rollout engine in the training forward pass.
+- **Token-in-token-out (TITO)** — passing the rollout engine's token IDs straight to the trainer instead of re-tokenizing text.

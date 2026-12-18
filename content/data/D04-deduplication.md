@@ -115,7 +115,7 @@ Represent a document by its set of **shingles**: all contiguous word n-grams (5-
 
 $$J(A, B) = \frac{|A \cap B|}{|A \cup B|}.$$
 
-$J$ is 1 for identical sets and 0 for disjoint ones. One changed word removes up to $n$ shingles from the intersection and adds up to $n$ to the union, so 5-gram Jaccard falls fast with small edits. In the flight example below, three small edits give $J = 0.58$.
+$J$ is 1 for identical sets and 0 for disjoint ones. One changed word removes up to $n$ shingles from the intersection and adds up to $n$ to the union, so 5-gram Jaccard falls fast with small edits. In the flight example below, three one-word edits in a 46-word text give $J = 0.56$.
 
 ### MinHash: the estimator and its proof
 
@@ -212,7 +212,7 @@ def band_keys(sig: np.ndarray, b: int = 14, r: int = 8) -> list[int]:
     return [hash(sig[i * r:(i + 1) * r].tobytes()) for i in range(b)]
 ```
 
-On the flight-booking pair from Lee et al. (Canada/USA, May/April, 6/7 a week), the true 5-gram Jaccard is 0.581 and the 112-hash estimate is 0.589, within one standard deviation ($\sqrt{0.581 \cdot 0.419/112} = 0.047$). The pair shared 1 of 14 bands, so it became a candidate. That was somewhat lucky: at $s = 0.58$, $P = 1 - (1-0.58^8)^{14} \approx 0.17$. With FineWeb's setting, such template pages are usually not caught; Lee et al.'s settings or a lower threshold would catch more. (Object-dtype arithmetic avoids 64-bit overflow; production code uses 32- or 64-bit hash arithmetic in vectorized or compiled code.)
+Worked example. Take the C4 flight-booking excerpt from Lee et al.'s Table 1 ("Affordable and convenient holiday flights take off from your departure country, "Canada". From May 2019 ... roughly 6 a week! ...") and change three words: Canada→USA, May→April, 6→7. Each document has 42 shingles; they share 30, so the union is 54 and the true $J = 30/54 = 0.556$. The 112-hash estimate from the code above is 0.554, well within one standard deviation ($\sqrt{0.556 \cdot 0.444/112} = 0.047$). No band matched, so the pair did not become a candidate, which is the likely outcome: at $s = 0.556$, $P = 1 - (1-0.556^8)^{14} \approx 0.12$. The real C4 pair also differs in airports and destination, and its excerpt has $J = 0.29$. FineWeb's setting does not catch template pages like these; finding them needs a lower threshold or a template-aware method. (Object-dtype arithmetic avoids 64-bit overflow; production code uses 32- or 64-bit hash arithmetic in vectorized or compiled code.)
 
 ## Substring deduplication with suffix arrays
 
@@ -258,6 +258,7 @@ Why clustering: all-pairs comparison is $O(n^2)$. With $k$ roughly equal cluster
 - On LAION image-text data, SemDeDup removed 50% of the data with minimal performance loss, halving training time.
 - On C4 language models (125M and 1.3B OPT), SemDeDup beat random pruning in perplexity; training multiple epochs on the pruned data reached the full-data baseline with 10-15% less compute.
 - D4 (Tirumala et al., 2023) combined SemDeDup with diversification and reported about 20% training-efficiency gains at 6.7B scale and up to 2% better average accuracy over 16 tasks.
+- MiniMax-M1 (Jun 2025) applied semantic dedup to the QA data in its continued pretraining "to maintain its diversity and uniqueness".
 - Llama 3 used semantic dedup in post-training: it clustered SFT dialogs with RoBERTa embeddings, sorted by quality × difficulty, and kept an example only if its cosine similarity to examples already kept was below a threshold.
 
 Risks: embedding similarity also merges documents that share a topic but carry different facts (two articles about the same earthquake with different casualty numbers). The threshold must be chosen with ablations, and the method needs an embedding pass over the corpus, which is much more expensive than MinHash. In 2024-2026 pretraining pipelines, semantic dedup is used selectively; MinHash plus exact/substring dedup remains the backbone.
@@ -330,16 +331,32 @@ Tools that run this at trillion-token scale:
 
 Infrastructure details (sharding, object storage, shuffles) are covered in D14.
 
+### Worked example: the OLMo 3 funnel
+
+OLMo 3 (Ai2, Nov 2025) is the best documented 2025 run of this pipeline on a corpus the size you need. It starts from 38.7B heuristic-filtered web documents (D03):
+
+| Stage | Removes | Documents left |
+|---|---|---|
+| Exact, global, on text hashes | 67% of documents | 12.8B |
+| MinHash in 32 shards, exhaustive Jaccard check inside each cluster, keep the most recent | 23% of what is left | 9.8B |
+| Fuzzy suffix-array substring dedup in 57 shards (spans ≥ 500 bytes, one copy kept) | 14% of text bytes, few whole documents | 9.7B (36.5T bytes) |
+
+Two lessons from the arithmetic. First, the removal rates multiply, they do not add: $0.33 \times 0.77 = 0.254$, so 25% of documents survive (38.7B × 0.254 ≈ 9.8B), not $1 - 0.67 - 0.23 = 10\%$. Second, the cheap exact pass does most of the work, so the costly MinHash shuffle runs on a third of the data. The result was 8.14T tokens of unique web text, of which the final 5.93T-token pretraining mix used 4.51T after quality selection and upsampling.
+
+The number to plan with is **unique tokens after fuzzy dedup**, not raw crawl tokens. That is the size that limits how many epochs you will need (D07), and it is how labs now report corpus growth (GLM-5: "a 28% increase in fuzzily deduplicated unique tokens" of code).
+
 ## How frontier labs do it
 
-- **FineWeb (2024).** MinHash on word 5-grams, 112 hashes as 14 bands × 8, targeting about 75% similarity; transitive clusters, random document kept; per-snapshot dedup over 96 snapshots (about 20T tokens before the last filters, about 15T final). Global dedup was tested and rejected.
+- **FineWeb (2024).** MinHash on word 5-grams, 112 hashes as 14 bands × 8, targeting about 75% similarity; transitive clusters, random document kept; per-snapshot dedup over 96 snapshots (about 20T tokens before the last filters, about 15T final). Global dedup was tested and rejected; FineWeb2 later replaced per-snapshot dedup with global dedup plus rehydration.
 - **FineWeb2 (2025).** Same MinHash settings, but global per language, with cluster sizes saved for rehydration; dedup run before filtering so filter ablations are not confounded.
 - **DCLM (2024).** BFF paragraph + document dedup for DCLM-baseline; MinHash with 1,395 permutations (93 bands × 15) for ablations; both within 0.2 CORE points at 7B-2x.
 - **Llama 3 (2024).** URL dedup keeping the most recent version, global MinHash document dedup, and line-level dedup (lines appearing more than 6 times per 30M-document bucket); per-language document and line dedup for multilingual data; semantic dedup for SFT data.
-- **DeepSeek LLM (2024).** Dedup across 91 Common Crawl dumps, removing 89.8% of documents vs 22.2% for one dump. DeepSeek-V3 (2024) says only that its data pipeline was refined to minimize redundancy while keeping corpus diversity, with no numbers.
+- **DeepSeek LLM (2024).** Dedup across 91 Common Crawl dumps, removing 89.8% of documents vs 22.2% for one dump. DeepSeek-V3 (2024) says only that its data pipeline was refined to minimize redundancy while keeping corpus diversity, with no numbers. The [Qwen3](https://arxiv.org/abs/2505.09388) (May 2025) and [DeepSeek-V4](https://arxiv.org/abs/2606.19348) (Apr 2026) reports give no dedup method or numbers either; for a recipe you can copy, use OLMo 3 and FineWeb2.
 - **Nemotron-CC (2024).** Global fuzzy dedup with NeMo Curator plus exact substring dedup over eighths of snapshots; 6.3T tokens total (4.4T globally deduplicated real tokens plus 1.9T synthetic).
 - **Dolma (2024).** URL dedup (53.2% of documents), exact document dedup (14.9% of the rest), exact paragraph dedup (18.7% of paragraphs), all with a Bloom filter.
 - **OLMo 3 (2025).** Exact global dedup (38.7B → 12.8B documents), MinHash in 32 shards with exhaustive Jaccard checks inside clusters, keeping the most recent document (→ 9.8B), then fuzzy suffix-array substring dedup of spans ≥ 500 bytes in 57 shards (14% of bytes, → 9.7B documents, 36.5T bytes). Repetition is reintroduced only for high-quality data.
+- **[FinePDFs](https://huggingface.co/datasets/HuggingFaceFW/finepdfs) (Hugging Face, 2025).** Exact dedup first, then MinHash across all 105 snapshots, per language, as in FineWeb2, but with more hash functions because PDF documents are longer. A spam classifier runs before MinHash, because SEO keyword pages could otherwise join clusters with valid documents.
+- **[GLM-5](https://arxiv.org/abs/2602.15763) (Feb 2026).** Reports its code corpus growth as "a 28% increase in fuzzily deduplicated unique tokens" over GLM-4.5. Unique tokens after fuzzy dedup, not raw tokens, is the size measure to report and to plan with.
 
 ## Common mistakes and misconceptions
 

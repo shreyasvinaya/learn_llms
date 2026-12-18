@@ -183,63 +183,68 @@
     },
     {
       "id": "M18-q07",
-      "type": "mcq",
+      "type": "multi",
       "difficulty": 1,
       "ref": "Top-k, top-p and min-p",
-      "prompt": "Next-token probabilities are $[0.40, 0.25, 0.15, 0.10, 0.06, 0.04]$. Which tokens survive **min-p** with $p_{\\min} = 0.3$?",
+      "prompt": "Next-token probabilities (sorted) are $[0.40, 0.25, 0.15, 0.10, 0.06, 0.04]$. Which settings keep **exactly** the top three tokens $\\{0.40, 0.25, 0.15\\}$?",
       "options": [
         {
-          "text": "The first two: 0.40 and 0.25.",
-          "correct": false,
-          "why": "This treats 0.3 as an absolute threshold (keep p >= 0.3 would keep only 0.40) or as a cumulative cut. Min-p scales the threshold by the top probability."
-        },
-        {
-          "text": "Only the first: 0.40.",
-          "correct": false,
-          "why": "This uses 0.3 as an absolute probability cut-off. Min-p's cut-off is relative: 0.3 times the top probability."
-        },
-        {
-          "text": "The first four: 0.40, 0.25, 0.15 and 0.10.",
-          "correct": false,
-          "why": "This looks like a top-p cut at about 0.8-0.9 cumulative mass. Min-p does not use cumulative mass; 0.10 is below the 0.12 threshold."
-        },
-        {
-          "text": "The first three: 0.40, 0.25 and 0.15.",
+          "text": "Top-p with $p = 0.75$.",
           "correct": true,
-          "why": "Correct. The threshold is $p_{\\min} \\cdot \\max p = 0.3 \\times 0.40 = 0.12$; only tokens with probability at least 0.12 survive."
+          "why": "Correct. Cumulative mass is 0.40, 0.65, 0.80. The prefix first reaches 0.75 at the third token, so top-p keeps three."
+        },
+        {
+          "text": "Min-p with $p_{\\min} = 0.3$.",
+          "correct": true,
+          "why": "Correct. The threshold is relative: $0.3 \\times 0.40 = 0.12$. Tokens 0.40, 0.25 and 0.15 pass; 0.10 does not."
+        },
+        {
+          "text": "Top-k with $k = 3$.",
+          "correct": true,
+          "why": "Correct, trivially: top-k keeps the 3 most likely tokens whatever their probabilities. The difference is that top-k would keep 3 tokens on every other distribution too, confident or not."
+        },
+        {
+          "text": "Top-p with $p = 0.65$.",
+          "correct": false,
+          "why": "The first two tokens already reach 0.65, and top-p keeps the smallest prefix with mass at least $p$, so only two tokens survive. The 'at least' matters: a prefix that hits $p$ exactly is enough."
+        },
+        {
+          "text": "Min-p with $p_{\\min} = 0.5$.",
+          "correct": false,
+          "why": "This reads $p_{\\min}$ as if it kept the top half of the tokens. The threshold is $0.5 \\times 0.40 = 0.20$, so only 0.40 and 0.25 survive."
+        },
+        {
+          "text": "Top-p with $p = 0.9$.",
+          "correct": false,
+          "why": "Cumulative mass after three tokens is 0.80, below 0.9, so the fourth token (0.10) is also needed. Top-p with a high $p$ keeps more of the tail."
         }
       ],
-      "explanation": "Min-p keeps tokens with $p_i \\ge p_{\\min} \\max_j p_j$. Here $0.3 \\times 0.4 = 0.12$, so 0.40, 0.25 and 0.15 survive and are renormalized to $[0.5, 0.3125, 0.1875]$. When the model is more confident (larger max), the threshold rises and fewer tokens survive."
+      "explanation": "Top-k fixes the count, top-p fixes the cumulative mass (smallest prefix with mass $\\ge p$), and min-p fixes a threshold relative to the top token ($p_i \\ge p_{\\min} \\max_j p_j$). Here top-p 0.75 (mass 0.80), min-p 0.3 (threshold 0.12) and top-k 3 all keep the same set. Top-p 0.65 and min-p 0.5 keep two tokens; top-p 0.9 keeps four."
     },
     {
       "id": "M18-q08",
-      "type": "mcq",
-      "difficulty": 1,
-      "ref": "Top-k, top-p and min-p",
-      "prompt": "Same probabilities $[0.40, 0.25, 0.15, 0.10, 0.06, 0.04]$. Which set does **top-p** with $p = 0.75$ keep?",
-      "options": [
+      "type": "numeric",
+      "difficulty": 2,
+      "ref": "The 2026 frontier: compressed KV",
+      "prompt": "An agent keeps a context of $2^{20}$ (about 1M) tokens. Qwen3-32B uses GQA with $L = 64$ layers, 8 KV heads of size $d_h = 128$ and a BF16 cache. DeepSeek-V4.1-Flash keeps **890 bytes per token** in HBM (compressed sparse attention with an FP4 cache). How many times larger is Qwen3-32B's KV cache for this one sequence?",
+      "answer": 294.5,
+      "tolerance": 0.02,
+      "unit": "x",
+      "common_errors": [
         {
-          "text": "Every token with probability at least 0.25.",
-          "correct": false,
-          "why": "That is an absolute threshold, closer to a fixed cut-off (or a min-p rule). Top-p is defined by cumulative mass, not a per-token threshold."
+          "value": 147.3,
+          "why": "You got 131,072 bytes per token for Qwen3-32B: either you forgot the factor 2 for K and V, or you used 1 byte per element (FP8). The question says BF16, and the cache holds both K and V: $2 \\cdot 64 \\cdot 8 \\cdot 128 \\cdot 2 = 262{,}144$ bytes."
         },
         {
-          "text": "0.40, 0.25, 0.15 and 0.10 (cumulative 0.90).",
-          "correct": false,
-          "why": "This overshoots: after three tokens the cumulative mass is already 0.80 >= 0.75. Top-p keeps the smallest prefix that reaches p."
+          "value": 2356,
+          "why": "You used the 64 query heads. Under GQA only the 8 KV heads are cached."
         },
         {
-          "text": "0.40, 0.25 and 0.15 (cumulative 0.80).",
-          "correct": true,
-          "why": "Correct. Cumulative sums are 0.40, 0.65, 0.80; 0.65 < 0.75, so the third token is needed, and 0.80 >= 0.75 stops the set there."
-        },
-        {
-          "text": "0.40 and 0.25 (cumulative 0.65).",
-          "correct": false,
-          "why": "This stops before the mass reaches p. Top-p keeps the smallest set whose mass is at least p, so it must include the token that crosses 0.75."
+          "value": 79.0,
+          "why": "That is DeepSeek-V3's MLA cache (70,272 bytes per token) divided by 890. The question compares Qwen3-32B's GQA cache."
         }
       ],
-      "explanation": "Sort descending, accumulate, and keep tokens until the cumulative probability first reaches $p$: $0.40 \\to 0.65 \\to 0.80$. The kept set $\\{0.40, 0.25, 0.15\\}$ is renormalized by 0.80. A useful implementation detail: drop a token if the mass *before* it is already $\\ge p$, which always keeps the top token."
+      "explanation": "Qwen3-32B per token: $2 \\cdot L \\cdot n_{kv} \\cdot d_h \\cdot b = 2 \\cdot 64 \\cdot 8 \\cdot 128 \\cdot 2 = 262{,}144$ bytes (256 KiB). Ratio: $262{,}144 / 890 \\approx 294.5$. At $2^{20}$ tokens that is 256 GiB for Qwen3-32B (more than three H100s) against about 0.87 GiB for V4.1-Flash. The length of the sequence cancels; the ratio is per token."
     },
     {
       "id": "M18-q09",
@@ -481,7 +486,7 @@
       "difficulty": 3,
       "ref": "Quality trade-offs",
       "prompt": "You must serve your own 32B dense **reasoning** model (often 10k+ output tokens) on H100s as cheaply as possible. Propose a precision plan for weights, activations and KV cache, say what you would keep in higher precision, and describe how you would check that quality did not drop.",
-      "reference_answer": "Start with FP8 W8A8 for the linear layers using fine-grained scales (per-row or 128x128 weight blocks with dynamic per-token or 1x128 activation scales), which uses the H100's FP8 tensor cores and speeds up both prefill and decode while halving weight memory to ~33 GB, so the model fits on one GPU with ~36 GiB for cache. Keep embeddings, the output head, norms and (following Meta's Llama 3 practice) possibly attention projections and the first and last layers in BF16; cap dynamic scales to avoid underflow from outlier tokens. Use an FP8 KV cache with calibrated per-head scales, which halves cache memory and the KV reads that dominate long decodes. Avoid INT4 post-training quantization for a long-chain-of-thought model, because small errors accumulate over thousands of tokens; if 4-bit is needed for cost, do quantization-aware training on the post-training data as Kimi K2 Thinking did. Validate with the actual workload: long-generation reasoning benchmarks with many samples (pass@1 averaged), side-by-side win rates or reward-model score distributions against BF16 over many prompts, output-length and repetition statistics, and a check for corrupted outputs, not only perplexity or short benchmarks.",
+      "reference_answer": "Start with FP8 W8A8 for the linear layers using fine-grained scales (per-row or 128x128 weight blocks with dynamic per-token or 1x128 activation scales), which uses the H100's FP8 tensor cores and speeds up both prefill and decode while halving weight memory to ~33 GB, so the model fits on one GPU with ~36 GiB for cache. Keep embeddings, the output head, norms and (following Meta's Llama 3 practice) possibly attention projections and the first and last layers in BF16; cap dynamic scales to avoid underflow from outlier tokens. Use an FP8 KV cache with calibrated per-head scales, which halves cache memory and the KV reads that dominate long decodes. Avoid INT4 post-training quantization for a long-chain-of-thought model, because small errors accumulate over thousands of tokens; if 4-bit is needed for cost, do quantization-aware training during post-training, as Kimi K2 Thinking, GLM-5, DeepSeek-V4 and Kimi K3 did for their 4-bit expert weights (the 2025-2026 standard), so the served model is the trained model. Validate with the actual workload: long-generation reasoning benchmarks with many samples (pass@1 averaged), side-by-side win rates or reward-model score distributions against BF16 over many prompts, output-length and repetition statistics, and a check for corrupted outputs, not only perplexity or short benchmarks.",
       "rubric": [
         "Chooses FP8 (W8A8) with fine-grained (per-row or block) scales as the main format on H100 and explains that it speeds up compute and halves memory.",
         "Names components to keep in higher precision (e.g. embeddings/output head, norms, first/last layers or attention) or mentions scale capping for outliers.",
@@ -489,7 +494,7 @@
         "Explains why low-bit PTQ is risky for long reasoning outputs and names QAT as the fix if 4-bit is required.",
         "Proposes an evaluation beyond perplexity or short benchmarks: long-generation evals, multiple samples, reward-score or win-rate distributions, or corruption checks."
       ],
-      "explanation": "The key facts: H100 has FP8 tensor cores (no FP4), so FP8 W8A8 is the sweet spot; weight-only INT4 helps only decode and risks error accumulation in long reasoning; KV-cache size dominates long outputs; Meta found that benchmarks missed FP8 corruption in Llama 3 405B and used reward-score distributions instead; Moonshot used QAT to make INT4 work for Kimi K2 Thinking."
+      "explanation": "The key facts: H100 has FP8 tensor cores (no FP4), so FP8 W8A8 is the sweet spot; weight-only INT4 helps only decode and risks error accumulation in long reasoning; KV-cache size dominates long outputs; Meta found that benchmarks missed FP8 corruption in Llama 3 405B and used reward-score distributions instead; by 2026, 4-bit weights are trained in with QAT (Kimi K2 Thinking, GLM-5, DeepSeek-V4, Kimi K3) rather than applied after release."
     },
     {
       "id": "M18-q18",

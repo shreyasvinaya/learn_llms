@@ -162,8 +162,9 @@ def test_adamw_step_matches_torch() -> None:
     m = [torch.zeros_like(p) for p in mine]
     v = [torch.zeros_like(p) for p in mine]
     opt = torch.optim.AdamW(ref_params, lr=0.01, betas=(0.8, 0.95), eps=1e-6, weight_decay=0.3)
+    grad_scale = [1.0, 1e-6]  # tiny grads on the 2nd param: eps must sit outside the sqrt
     for t in range(1, 7):
-        grads = [torch.randn_like(p) * t for p in mine]
+        grads = [torch.randn_like(p) * t * c for p, c in zip(mine, grad_scale, strict=True)]
         for p, g in zip(ref_params, grads, strict=True):
             p.grad = g.clone()
         opt.step()
@@ -175,12 +176,13 @@ def test_adamw_step_matches_torch() -> None:
 
 
 def test_adamw_weight_decay_is_decoupled() -> None:
-    # Zero gradient: Adam part is 0, only decay acts: p <- p * (1 - lr * wd).
-    p = [torch.full((3,), 2.0)]
+    # Zero gradient: Adam part is 0, only decay acts: p <- p * (1 - lr * wd) = 3.8.
+    # (L2-in-the-gradient Adam would give 4 - lr * sign = 3.9.)
+    p = [torch.full((3,), 4.0)]
     impl.adamw_step(
         p, [torch.zeros(3)], [torch.zeros(3)], [torch.zeros(3)], 1, lr=0.1, weight_decay=0.5
     )
-    torch.testing.assert_close(p[0], torch.full((3,), 2.0 * 0.95))
+    torch.testing.assert_close(p[0], torch.full((3,), 4.0 * 0.95))
 
 
 @pytest.mark.parametrize("max_norm", [0.5, 1e3])
@@ -222,3 +224,29 @@ def test_training_loss_drops(schedule: str) -> None:
     assert all(math.isfinite(x) for x in losses)
     assert sum(losses[:5]) / 5 > 3.0  # starts near ln(V) ~ 3.6
     assert sum(losses[-10:]) / 10 < 1.0  # the tiny text is learned
+
+
+def test_train_uses_schedule_and_clipping(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen_lrs: list[list[float]] = []
+    seen_clip: list[float] = []
+    real_step, real_clip = torch.optim.AdamW.step, impl.clip_grad_norm
+
+    def spy_step(self: torch.optim.Optimizer, *a: object, **kw: object) -> object:
+        seen_lrs.append([g["lr"] for g in self.param_groups])
+        return real_step(self, *a, **kw)
+
+    def spy_clip(params: object, max_norm: float) -> torch.Tensor:
+        seen_clip.append(max_norm)
+        return real_clip(params, max_norm)
+
+    monkeypatch.setattr(torch.optim.AdamW, "step", spy_step)
+    monkeypatch.setattr(impl, "clip_grad_norm", spy_clip)
+    steps, kw = 12, dict(max_lr=2e-3, min_lr=2e-4, warmup=3)
+    impl.train(impl.GPTConfig(), steps=steps, schedule="wsd", max_grad_norm=0.7, **kw)
+    expected = [
+        impl.wsd_lr(s, kw["max_lr"], kw["min_lr"], kw["warmup"], steps) for s in range(steps)
+    ]
+    assert len(seen_lrs) == steps
+    for lrs, want in zip(seen_lrs, expected, strict=True):
+        assert lrs == pytest.approx([want] * len(lrs))
+    assert seen_clip == [0.7] * steps

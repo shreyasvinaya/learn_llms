@@ -1,0 +1,486 @@
+{
+ "lesson": "D08",
+ "questions": [
+  {
+   "id": "D08-q01",
+   "type": "mcq",
+   "difficulty": 1,
+   "ref": "Running out of high-quality tokens",
+   "prompt": "You have 2T tokens of top-quality English web text and a 15T-token budget for a 32B model. Why can't you simply repeat the 2T tokens to fill the budget?",
+   "options": [
+    {
+     "text": "Repetition gives diminishing returns: about 4 epochs is nearly as good as fresh data, but beyond that the value of each extra pass falls and effective data saturates around 16 times the unique tokens.",
+     "correct": true,
+     "why": "Right. 15T / 2T = 7.5 epochs, well past the ~4-epoch zone where repeats are nearly free (D07). That is why labs add rephrased copies or lower-quality web instead of only repeating."
+    },
+    {
+     "text": "Any repeated token causes the model to memorize it, so even 2 epochs ruins generalization.",
+     "correct": false,
+     "why": "This over-states the risk. The data-constrained scaling law shows that up to about 4 epochs costs almost nothing. The problem starts at many epochs, not at the second one."
+    },
+    {
+     "text": "Repeated data cannot be tokenized consistently across epochs.",
+     "correct": false,
+     "why": "Tokenization is deterministic: the same text gives the same tokens every epoch. The limit is statistical (diminishing returns), not technical."
+    },
+    {
+     "text": "Chinchilla scaling says a 32B model should never see more than 640B tokens, so the budget itself is wrong.",
+     "correct": false,
+     "why": "Chinchilla gives the compute-optimal token count for training cost only. Labs deliberately over-train smaller models (Qwen3 36T, DeepSeek-V3 14.8T) because inference is cheaper. The budget is fine; the supply of good tokens is the issue."
+    }
+   ],
+   "explanation": "Demand (10-20T tokens) is far larger than the supply of top-quality filtered text (a few T). Repeating 2T tokens 7.5 times goes past the ~4-epoch point where repeats stop being nearly free. The three options are: use lower-quality web, repeat more, or make more good tokens with synthetic data."
+  },
+  {
+   "id": "D08-q02",
+   "type": "mcq",
+   "difficulty": 1,
+   "ref": "What synthetic data can and cannot add",
+   "prompt": "Which statement best describes what an LLM generator can add to a pretraining corpus?",
+   "options": [
+    {
+     "text": "New factual knowledge that is in neither its weights nor its input, because sampling creates novel content.",
+     "correct": false,
+     "why": "Sampling creates new *wording*, not new facts. A generator cannot know what is in neither its weights nor its prompt; when it seems to, it is hallucinating."
+    },
+    {
+     "text": "Existing knowledge re-expressed in more learnable forms (clean prose, Q&A, explanations), multiple views of scarce data, and targeted skill data such as verified math and code.",
+     "correct": true,
+     "why": "Right. Synthetic data raises learnability per token and multiplies views of scarce data; it does not create knowledge."
+    },
+    {
+     "text": "Nothing useful: synthetic data is equivalent to repeating the source document.",
+     "correct": false,
+     "why": "Kimi K2's SimpleQA ablation shows ten rephrasings (28.94) beat ten repeats of the raw text (23.76). Different views of the same facts act more like fresh data than repeats."
+    },
+    {
+     "text": "Only better formatting; any gains come from removing HTML, which a heuristic cleaner could do equally well.",
+     "correct": false,
+     "why": "Formatting is part of it, but rephrasing into Q&A or Wikipedia style and writing step-by-step solutions change the structure of the text, which heuristic cleaning (D03) cannot do."
+    }
+   ],
+   "explanation": "A generator can re-express knowledge, multiply views and target skills, at the price of generation compute, errors, loss of diversity and license exposure. It cannot add knowledge it does not have."
+  },
+  {
+   "id": "D08-q03",
+   "type": "mcq",
+   "difficulty": 2,
+   "ref": "A taxonomy",
+   "prompt": "Kang et al. (2025) trained over 1,000 models on mixtures of web and synthetic data. Which finding did they report?",
+   "options": [
+    {
+     "text": "Purely rephrased data trained faster than natural web text, so the best mix is 100% rephrased.",
+     "correct": false,
+     "why": "They found rephrased data *alone* was not faster than web text. The gain came from mixing: about one third rephrased with two thirds natural web."
+    },
+    {
+     "text": "A mix of about one third rephrased data and two thirds natural web reached the same validation loss 5-10 times faster at larger data budgets.",
+     "correct": true,
+     "why": "Right. Rephrased data helps as a complement to real data, which is why ~30% rephrased is the default this lesson suggests."
+    },
+    {
+     "text": "Textbook-style generated data alone gave the lowest loss on every downstream domain.",
+     "correct": false,
+     "why": "The opposite: textbook-style data alone gave notably higher loss on many downstream domains, because generated textbooks cover the generator's mode, not the breadth of the web."
+    },
+    {
+     "text": "Larger generators always gave better data, so a 70B rephraser beats an 8B one.",
+     "correct": false,
+     "why": "They found generators larger than about 8B did not give better pretraining data. Rephrasing is a style transformation; the knowledge comes from the source."
+    }
+   ],
+   "explanation": "Source-grounded rephrasing mixed with real web is the most reliable synthetic family for pretraining. Alone it is not faster, and free generation alone is worse on many domains."
+  },
+  {
+   "id": "D08-q04",
+   "type": "numeric",
+   "difficulty": 1,
+   "ref": "Worked example: what does synthetic data cost for a 32B run?",
+   "prompt": "You plan a 10T-token run and want 25% of the tokens the model sees to be rephrased data. Each synthetic token will be seen 2.5 times. How many unique synthetic tokens must you generate, in trillions?",
+   "answer": 1.0,
+   "tolerance": 0.02,
+   "unit": "T tokens",
+   "common_errors": [
+    {
+     "value": 2.5,
+     "why": "You computed the synthetic tokens *seen* (0.25 x 10T) and forgot that each is seen 2.5 times. Divide by the number of epochs: 2.5T / 2.5 = 1T unique tokens."
+    },
+    {
+     "value": 6.25,
+     "why": "You multiplied by the epoch count instead of dividing. Repetition means you need *fewer* unique tokens than tokens seen."
+    },
+    {
+     "value": 4.0,
+     "why": "You divided the whole budget by 2.5 and forgot the 25% share. Only a quarter of the 10T tokens are synthetic."
+    }
+   ],
+   "explanation": "Synthetic tokens seen: $0.25 \\times 10\\text{T} = 2.5$T. Each is seen 2.5 times, so unique synthetic tokens $= 2.5\\text{T} / 2.5 = 1$T."
+  },
+  {
+   "id": "D08-q05",
+   "type": "numeric",
+   "difficulty": 2,
+   "ref": "Worked example: what does synthetic data cost for a 32B run?",
+   "prompt": "An 8B rephraser reads 1T source tokens and writes 1T output tokens. Use about $2N$ FLOPs per token for a forward pass. You train a 32B model on 10T tokens ($6ND$ FLOPs). What is generation compute as a percentage of training compute?",
+   "answer": 1.6667,
+   "tolerance": 0.03,
+   "unit": "%",
+   "common_errors": [
+    {
+     "value": 0.8333,
+     "why": "You counted only the 1T output tokens. Prefill also runs a forward pass over the 1T input tokens: total 2T tokens through the generator."
+    },
+    {
+     "value": 5.0,
+     "why": "You used $6N$ per token for generation. Inference is forward only, about $2N$ per token; $6N$ includes the backward pass of training."
+    },
+    {
+     "value": 0.0167,
+     "why": "You computed the ratio but did not convert it to a percentage (multiply by 100)."
+    }
+   ],
+   "explanation": "$C_{gen} \\approx 2 \\times 8\\times10^9 \\times 2\\times10^{12} = 3.2\\times10^{22}$ FLOPs. $C_{train} \\approx 6 \\times 32\\times10^9 \\times 10^{13} = 1.92\\times10^{24}$ FLOPs. Ratio $= 1.67\\%$. In wall-clock GPU time it is several times more, because decoding is memory-bandwidth bound and runs at low utilization."
+  },
+  {
+   "id": "D08-q06",
+   "type": "mcq",
+   "difficulty": 2,
+   "ref": "WRAP",
+   "prompt": "WRAP trained models on C4 rephrased by Mistral-7B. When the authors trained on synthetic text *only* (no real C4), what happened?",
+   "options": [
+    {
+     "text": "Perplexity improved on every Pile subset, because synthetic text is cleaner.",
+     "correct": false,
+     "why": "Clean is the problem. Synthetic-only training raised perplexity on domains with special characters and odd formatting (OpenWebText2, HackerNews). The model never saw messy text."
+    },
+    {
+     "text": "Perplexity rose on domains with special characters and unusual formatting, so the recipe keeps real data (1:1 real to synthetic).",
+     "correct": true,
+     "why": "Right. The paper notes synthetic data is 'very clean containing few special characters'. The model must still see the messy real web."
+    },
+    {
+     "text": "Training diverged because rephrased text has lower entropy.",
+     "correct": false,
+     "why": "Nothing in WRAP reports divergence. Lower entropy text is easier to fit, not destabilizing; the issue was coverage of real-world styles."
+    },
+    {
+     "text": "Results were identical to the 1:1 mix, showing real data is unnecessary.",
+     "correct": false,
+     "why": "The paper found the opposite: real data was needed for style-diverse and noisy domains. That is why the main recipe mixes 1:1."
+    }
+   ],
+   "explanation": "WRAP's synthetic-only ablation is the first clear evidence for a real-data floor: rephrased text is too clean to teach the model the messy formats of the real web."
+  },
+  {
+   "id": "D08-q07",
+   "type": "mcq",
+   "difficulty": 2,
+   "ref": "Nemotron-CC",
+   "prompt": "Nemotron-CC applies different prompts to documents of different quality. Which assignment matches the paper?",
+   "options": [
+    {
+     "text": "Low-quality documents are discarded; high-quality ones get one Wikipedia-style rewrite.",
+     "correct": false,
+     "why": "Nemotron-CC deliberately keeps low-quality documents and rewrites them, to recover their information. Discarding them is the classic filtering approach it improves on."
+    },
+    {
+     "text": "Low-quality documents get Wikipedia-style rephrasing; high-quality ones get several new views: diverse QA pairs, Wikipedia rephrasing, knowledge extraction, knowledge lists and distillation.",
+     "correct": true,
+     "why": "Right. Low quality: clean it up. High quality: multiply it into several forms, which supports a long 15T-token run without heavy repetition."
+    },
+    {
+     "text": "Both buckets get the same five prompts so that the data stays balanced.",
+     "correct": false,
+     "why": "Generating five views of noisy low-quality text would multiply the noise. The design point is quality-dependent treatment."
+    },
+    {
+     "text": "High-quality documents are left untouched; only low-quality ones are rewritten, with QA pairs.",
+     "correct": false,
+     "why": "High-quality documents are the ones that get the most synthetic views (QA pairs alone are 499.5B tokens). They are worth multiplying."
+    }
+   ],
+   "explanation": "Nemotron-CC's rule: rewrite low-quality text to keep its content, and turn high-quality text into many views. About 1.9T synthetic tokens were made with Mistral NeMo 12B."
+  },
+  {
+   "id": "D08-q08",
+   "type": "mcq",
+   "difficulty": 2,
+   "ref": "REWIRE, BeyondWeb and Kimi K2",
+   "prompt": "Kimi K2's SimpleQA ablation compared raw text repeated 10 times (23.76), one rephrasing repeated 10 times (27.39) and ten rephrasings seen once each (28.94). What does it show?",
+   "options": [
+    {
+     "text": "Rephrasing helps only because the rephraser adds new facts.",
+     "correct": false,
+     "why": "K2 checked each rewrite's fidelity against its source; the facts are the same. The gain comes from seeing the same facts in different forms."
+    },
+    {
+     "text": "Many different views of the same knowledge beat repeating one version, at the same number of tokens seen.",
+     "correct": true,
+     "why": "Right. Each setup sees the content 10 times; diversity of form makes the 10 passes behave more like fresh data."
+    },
+    {
+     "text": "Epochs do not matter at all; only the number of unique source documents matters.",
+     "correct": false,
+     "why": "All three setups have the same source documents, yet scores differ by 5 points. How the tokens are presented matters."
+    },
+    {
+     "text": "SimpleQA rewards style, so the result says nothing about knowledge.",
+     "correct": false,
+     "why": "SimpleQA tests short factual recall, so it is a direct knowledge probe. That is why it is a good test of whether rephrasing transfers knowledge."
+    }
+   ],
+   "explanation": "The table is the cleanest evidence that rephrasings beat repetition: same content, same exposure count, better recall when the views differ."
+  },
+  {
+   "id": "D08-q09",
+   "type": "mcq",
+   "difficulty": 3,
+   "ref": "Trillion-scale rephrasing and the counter-trend",
+   "prompt": "Over 90% of Nemotron-CC-v2.1 is model-rephrased text, yet DeepSeek-V4 filters out 'batched auto-generated and templated content' and GLM-5 excludes synthetic data from its math and science pretraining data. How do you reconcile this for your 32B project?",
+   "options": [
+    {
+     "text": "The labs disagree, so pick one camp: either all-synthetic or no synthetic.",
+     "correct": false,
+     "why": "Both camps are compatible. They target different things: deliberate, grounded, labeled synthetic data vs unlabeled LLM text and templated spam that leaks into the crawl."
+    },
+    {
+     "text": "Use deliberate, source-grounded, labeled synthetic data at a controlled share, keep a real-data floor, and filter unlabeled AI-generated or templated pages out of the crawl.",
+     "correct": true,
+     "why": "Right. You control the first (provenance, verification, share in the mix); you cannot control the second, so you filter it."
+    },
+    {
+     "text": "Filtering AI text is unnecessary because the web contains almost no LLM-written pages.",
+     "correct": false,
+     "why": "DeepSeek-V4 filters this content explicitly because new crawl snapshots contain it; DeepSeek-R1's paper also found OpenAI-generated answers in its crawl. The share is growing."
+    },
+    {
+     "text": "Only rephrase with the same model you are training, so collapse cannot happen.",
+     "correct": false,
+     "why": "Training on your own outputs is the recursive setup that leads to collapse. Grounding in real documents, mixing real data and verification are what reduce the risk."
+    }
+   ],
+   "explanation": "2025-2026 practice has two sides: trillion-scale deliberate rephrasing (Nemotron-CC-v2.1, Kimi K2) and explicit filtering of uncontrolled model text (DeepSeek-V4, GLM-5). Keep both."
+  },
+  {
+   "id": "D08-q10",
+   "type": "multi",
+   "difficulty": 2,
+   "ref": "Seed diversity: topics, personas, audiences",
+   "prompt": "You generate 50M textbook-style documents and find that 30% start with the same three opening sentences. Which actions address the root cause? Select all that apply.",
+   "options": [
+    {
+     "text": "Seed prompts with real documents (web excerpts, course outlines) clustered into many topics.",
+     "correct": true,
+     "why": "Correct. Grounding in diverse real seeds spreads the output over real topics instead of the generator's mode (Cosmopedia seeded ~80% of prompts with web samples)."
+    },
+    {
+     "text": "Combine independent axes (audience, style, persona, difficulty) at random per prompt.",
+     "correct": true,
+     "why": "Correct. Combinatorics of axes gives many distinct prompts from a few lists (Cosmopedia: 4 audiences x 3 styles)."
+    },
+    {
+     "text": "Raise the sampling temperature to 1.5 and keep the single prompt.",
+     "correct": false,
+     "why": "Temperature adds token-level noise and errors, not topic or structure diversity. A million samples of one prompt stay near one mode."
+    },
+    {
+     "text": "Ask the model explicitly to avoid the repeated openings, and measure opening-sentence distribution and near-duplicates in the output.",
+     "correct": true,
+     "why": "Correct. Cosmopedia fixed repeated 'Once upon a time' openings this way. Measuring the output tells you if prompts are diverse enough."
+    },
+    {
+     "text": "Deduplicate the output with exact-match hashing only.",
+     "correct": false,
+     "why": "Exact matching misses near-duplicates and leaves the narrow distribution in place. It treats a symptom; diversity must be injected through prompts."
+    }
+   ],
+   "explanation": "Diversity comes from the prompt (seeds, topics, personas, audiences, styles), not from sampling. Measure it in the output with near-duplicate rates, n-gram diversity and opening-sentence statistics."
+  },
+  {
+   "id": "D08-q11",
+   "type": "mcq",
+   "difficulty": 2,
+   "ref": "What the major terms say",
+   "prompt": "You download an open rephrased web corpus. Its card says it was generated by several open models (Qwen, DeepSeek and Phi-4 checkpoints) and warns that a model trained on it 'may be subject to redistribution and use requirements' of those models' licenses. You plan to release your 32B model's weights. What is the right conclusion?",
+   "options": [
+    {
+     "text": "Only the dataset's own license matters, because the publisher already cleared the generator terms for everyone downstream.",
+     "correct": false,
+     "why": "Publishing a dataset does not remove the generators' conditions on downstream models; the card itself says they may apply to you. A dataset license covers the dataset, not obligations the generators attach to models trained on their outputs."
+    },
+    {
+     "text": "Nothing applies, because purely machine-generated text has no copyright owner.",
+     "correct": false,
+     "why": "Copyright in the outputs is a separate question from license and contract terms. Even where no one owns copyright in the text, a model license can still attach conditions to models trained on that model's outputs."
+    },
+    {
+     "text": "Generator terms can follow the data into your model: check each listed checkpoint's license and keep provenance so you can drop a split.",
+     "correct": true,
+     "why": "Correct. Licenses propagate through chains: source text, generator, and any classifier or reward model used for filtering. Per-split provenance lets you remove data generated by a model whose terms you cannot accept."
+    },
+    {
+     "text": "Only the generator that produced most of the tokens matters, because small splits from other generators are too minor to bind a release.",
+     "correct": false,
+     "why": "License conditions do not scale with token share. A small split from a model with restrictive terms can still bind your release."
+    }
+   ],
+   "explanation": "Downloading an open synthetic dataset does not free you from its generators' terms. Nemotron-CC-v2.1's card names the Qwen, DeepSeek and Phi-4 license agreements for exactly this reason. Check each generator checkpoint's license (Qwen3 is Apache 2.0, but Qwen2.5-72B uses the Qwen license; Gemma 1-3 and Gemma 4 differ), and keep per-record provenance."
+  },
+  {
+   "id": "D08-q12",
+   "type": "numeric",
+   "difficulty": 2,
+   "ref": "Worked example: rejection sampling yield",
+   "prompt": "You want 10B tokens of verified math solutions. Solutions average 500 tokens and your generator passes the answer check on 25% of samples. How many output tokens (in billions) must you generate, ignoring prompts?",
+   "answer": 40.0,
+   "tolerance": 0.02,
+   "unit": "B tokens",
+   "common_errors": [
+    {
+     "value": 2.5,
+     "why": "You multiplied the target by the pass rate (10B x 0.25). You need *more* samples than you keep: divide by the pass rate."
+    },
+    {
+     "value": 10.0,
+     "why": "You ignored the pass rate. Only 25% of generated solutions survive verification, so you generate 4 times the kept tokens."
+    },
+    {
+     "value": 20.0,
+     "why": "20 (million) is the number of correct solutions you need (10B / 500), not tokens. Divide by the pass rate to get 80M samples, then multiply by 500 tokens each."
+    }
+   ],
+   "explanation": "Correct solutions needed: $10\\times10^9 / 500 = 20$M. Samples: $20\\text{M} / 0.25 = 80$M. Output tokens: $80\\text{M} \\times 500 = 40$B. Cap solutions per problem so easy problems (which pass more often) do not dominate."
+  },
+  {
+   "id": "D08-q13",
+   "type": "numeric",
+   "difficulty": 3,
+   "ref": "A small simulation",
+   "prompt": "A Gaussian is refit by maximum likelihood on $n = 50$ samples per generation, and each generation *replaces* the data with samples from the previous fit drawn at temperature $\\tau = 0.9$. What fraction of the original variance remains in expectation after 20 generations?",
+   "answer": 0.0812,
+   "tolerance": 0.03,
+   "common_errors": [
+    {
+     "value": 0.6676,
+     "why": "You included the finite-sample shrinkage $(49/50)^{20}$ but forgot the temperature factor. Sampling at $\\tau$ multiplies the variance by $\\tau$ every generation."
+    },
+    {
+     "value": 0.1216,
+     "why": "You included only the temperature factor $0.9^{20}$ and forgot the $(n-1)/n$ shrinkage of the ML variance estimate."
+    },
+    {
+     "value": 0.6,
+     "why": "You subtracted linearly ($1 - 20/50$). The shrinkage compounds multiplicatively: raise the per-generation factor to the power 20."
+    }
+   ],
+   "explanation": "Per generation the expected variance is multiplied by $\\frac{n-1}{n}\\tau = 0.98 \\times 0.9 = 0.882$. After 20 generations: $0.882^{20} \\approx 0.081$. Cooler sampling turns slow drift into fast collapse."
+  },
+  {
+   "id": "D08-q14",
+   "type": "mcq",
+   "difficulty": 1,
+   "ref": "Replace vs accumulate",
+   "prompt": "Gerstgrasser et al. (2024) compared two ways of using each generation's synthetic data. Which result did they report?",
+   "options": [
+    {
+     "text": "Both replacing and accumulating collapse at the same rate; only fewer generations help.",
+     "correct": false,
+     "why": "They found a sharp difference: replacement grows test error with iterations, accumulation keeps it bounded."
+    },
+    {
+     "text": "When synthetic data accumulates alongside the original real data, test error stays bounded independent of the number of iterations; when it replaces real data, error grows.",
+     "correct": true,
+     "why": "Right. They showed this for language models, diffusion models and VAEs and proved it for linear models."
+    },
+    {
+     "text": "Accumulating is worse because the model sees more low-quality data.",
+     "correct": false,
+     "why": "Keeping the real data anchors the distribution; the synthetic share shrinks per generation relative to the growing total, so error stays bounded."
+    },
+    {
+     "text": "Replacement is safe as long as the generator is larger than the student.",
+     "correct": false,
+     "why": "Generator size does not remove the statistical and sampling errors that compound under replacement."
+    }
+   ],
+   "explanation": "Collapse is a property of recursive replacement. Pretraining synthetic data is usually one generation of a strong model mixed with real data, which is close to the safe accumulate setting."
+  },
+  {
+   "id": "D08-q15",
+   "type": "mcq",
+   "difficulty": 3,
+   "ref": "What the major terms say",
+   "prompt": "You want to release your 32B model's weights under Apache 2.0. Which generator choice for 1T tokens of rephrased pretraining data keeps that plan simplest, based on the terms in this lesson?",
+   "options": [
+    {
+     "text": "A closed frontier API, because you paid for the outputs.",
+     "correct": false,
+     "why": "Paying does not grant a training right. OpenAI's terms prohibit using output 'to develop models that compete with OpenAI', and Anthropic's commercial terms restrict training competing models."
+    },
+    {
+     "text": "Llama 3.1 70B, since its license allows training on outputs without conditions.",
+     "correct": false,
+     "why": "Llama 3.1 allows it with a condition: a distributed model improved with its outputs must include 'Llama' at the beginning of its name. That is a real obligation on your release."
+    },
+    {
+     "text": "Gemma 3, since only Gemma's weights, not its outputs, fall under its terms.",
+     "correct": false,
+     "why": "The Gemma Terms of Use (Gemma 1-3) define 'Model Derivatives' to include models trained by distillation or on synthetic data generated by Gemma, so your model would fall under the Gemma terms. (Gemma 4, released April 2026, moved to Apache 2.0, which shows why you must check the exact release.)"
+    },
+    {
+     "text": "An Apache-2.0 or MIT model such as Qwen3 or DeepSeek-R1, with the source text rights and provenance recorded.",
+     "correct": true,
+     "why": "Right. Permissive generator licenses add no naming or derivative terms. You still need rights in the source text and provenance records."
+    }
+   ],
+   "explanation": "Check three layers separately: source text rights, the generator's license (for the exact checkpoint you use), and any API terms. Permissive (Apache-2.0, MIT) generators keep your weights releasable."
+  },
+  {
+   "id": "D08-q16",
+   "type": "order",
+   "difficulty": 1,
+   "ref": "A rephrasing pipeline in code",
+   "prompt": "Order the steps of a Nemotron-CC-style rephrasing pipeline. Each step needs the output of the step before it.",
+   "items": [
+    "Score each source document with a quality classifier",
+    "Assign each document a prompt set by its quality bucket (one clean-up rewrite for low quality, several new views for high quality)",
+    "Generate the rewrites with a permissively licensed model",
+    "Drop rewrites that fail fidelity checks, then decontaminate the survivors against benchmarks",
+    "Mix the kept synthetic data with real data at a controlled share, with provenance recorded per record"
+   ],
+   "explanation": "You cannot pick a quality-dependent prompt before you have a quality score, cannot generate before you have the prompt, cannot check fidelity before you have a rewrite, and should only mix in data that passed the checks. Provenance (source id, generator, prompt) travels with each record so you can control the synthetic share and remove data later."
+  },
+  {
+   "id": "D08-q17",
+   "type": "free",
+   "difficulty": 3,
+   "ref": "Practical rules",
+   "prompt": "Your team proposes training a 32B model on 12T tokens of which 70% is free-form textbook-style data generated by your previous model, with the real web reduced to 30%. Explain the risks using what this lesson teaches about collapse and synthetic-data evidence, and propose a safer plan with concrete checks.",
+   "reference_answer": "Risks: (1) Free generation draws on the generator's own knowledge and mode, not real documents, so it narrows topics and styles and drops tails; Kang et al. saw collapse-like patterns with purely generated textbook data and higher loss on many domains, and Phi-4 reported synthetic-heavy models weaker on knowledge and hallucinating more. (2) Using your own previous model is a step toward recursive training, the setup where collapse appears (Shumailov et al.); errors and the cut tails of low-temperature sampling compound. (3) 30% real web is below what the evidence supports; WRAP showed synthetic-only text hurts messy domains. Safer plan: make most synthetic data source-grounded rephrasing (Nemotron-CC, REWIRE, Kimi K2 style) at about 30% of tokens, keep the bulk real web and code, accumulate rather than replace; use quality-dependent prompts; verify math and code by execution or answer matching; check rewrite fidelity; inject diversity through seeds, personas and audiences and measure output diversity; sample near temperature 1 for free generation; label every record with provenance; filter unlabeled AI-generated pages from the crawl (DeepSeek-V4); and track per-domain held-out loss on real data, especially rare domains, comparing runs with and without synthetic data at proxy scale before committing.",
+   "rubric": [
+    "Identifies that free generation from the model's own knowledge loses tails and diversity and adds hallucinations, unlike source-grounded rephrasing.",
+    "Connects training on the team's previous model to recursive training and model collapse, and contrasts replace with accumulate.",
+    "Cites evidence that a real-data floor is needed (WRAP synthetic-only, Phi-4, or Kang et al. ~30% rephrased default).",
+    "Proposes a concrete safer mix (mostly real data, about 30% grounded rephrasing) plus verification and diversity measures.",
+    "Includes a measurable check such as per-domain held-out loss on real and rare data or proxy-scale ablations before the full run."
+   ],
+   "explanation": "The safe region is one generation of grounded, verified, diverse synthetic data mixed with accumulated real data. Free generation at a majority share from your own model moves toward the recursive replace setting where collapse happens."
+  },
+  {
+   "id": "D08-q18",
+   "type": "free",
+   "difficulty": 2,
+   "ref": "Synthetic code",
+   "prompt": "Design a pipeline to build about 20B tokens of synthetic Python for mid-training a 32B model. Name the stages, the verification you use, and how you prevent the data from being dominated by easy, short programs.",
+   "reference_answer": "Seeds: real code (The Stack v2 or similar, license-filtered) plus problem statements. Stages: (1) syntax validation of seeds (parse or compile); (2) style or quality filtering (for example pylint scores, as SwallowCode did); (3) LLM rewriting with a permissively licensed model into self-contained, documented, efficient programs, and generation of problems with tests; (4) execution in a sandbox (container, no network, timeouts) and unit tests, keeping only code that runs and passes (Qwen2.5-Coder kept only executable code; Phi-4 used execution loops); (5) near-duplicate removal (MinHash) and decontamination against HumanEval, MBPP and similar. Balance: cap samples per problem, track pass rates by difficulty and drop problems that always pass, upweight hard and long programs, and stratify by topic or library. Record provenance per record. Validate with a microanneal (D07) on a partly trained checkpoint before committing.",
+   "rubric": [
+    "Starts from real, license-checked code or problems as seeds.",
+    "Includes execution-based verification in a sandbox (tests, timeouts, no network), not only an LLM judge.",
+    "Includes at least one rewriting or quality stage (syntax check, linting, LLM rewrite into self-contained programs).",
+    "Addresses difficulty skew: caps per problem, pass-rate tracking by difficulty or explicit upweighting of hard examples.",
+    "Mentions deduplication/decontamination or validation by a small anneal before full use."
+   ],
+   "explanation": "Code is the easiest domain to verify, so use execution and tests. SwallowCode's syntax, lint and two-pass rewrite pipeline gave +17.0 HumanEval pass@1 after 50B tokens of continued pretraining."
+  }
+ ]
+}

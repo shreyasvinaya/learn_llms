@@ -149,32 +149,32 @@
     {
       "id": "M01-q06",
       "type": "mcq",
-      "difficulty": 1,
-      "prompt": "For logits $z$, $q = \\mathrm{softmax}(z)$ and a one-hot target $y$, what is $\\partial \\ell / \\partial z$ for $\\ell = -\\sum_v y_v \\log q_v$?",
+      "difficulty": 2,
+      "prompt": "In RL fine-tuning, the trainer recomputes the log-probabilities of tokens that an inference engine sampled, and the two disagree slightly. A 2025 paper fixed most of this by switching both from bf16 to fp16. Why does fp16 help here, when bf16 is the better choice for pretraining?",
       "options": [
         {
-          "text": "$q - y$",
+          "text": "The mismatch is rounding error, and fp16 has 10 mantissa bits vs bf16's 7; a pretrained model's values already fit fp16's range, so its weakness does not bite",
           "correct": true,
-          "why": "Correct. Using $\\log q_v = z_v - \\mathrm{LSE}(z)$ and $\\partial\\,\\mathrm{LSE}/\\partial z_k = q_k$ gives $-y_k + q_k$."
+          "why": "Correct. Two kernels computing the same number round differently; fp16's step near 1 is $2^{-10}$ vs bf16's $2^{-7}$, so the two results agree about 8x more closely. Range (fp16's weakness) mainly hurts from-scratch pretraining."
         },
         {
-          "text": "$y - q$",
+          "text": "fp16 has a wider range than bf16, so large logits no longer overflow",
           "correct": false,
-          "why": "Sign slip. This is the gradient of the log-likelihood (which we maximize), not of the loss (which we minimize). Gradient descent subtracts $q - y$, which raises the correct logit."
+          "why": "Reversed. fp16's max is 65,504; bf16's is about $3.4\\times10^{38}$. fp16 wins on precision, not range."
         },
         {
-          "text": "$-1/q_c$ on the correct token, 0 elsewhere",
+          "text": "fp16 matmuls are faster, so rollouts finish before the policy changes",
           "correct": false,
-          "why": "That is the gradient with respect to the probabilities $q$, not the logits $z$. Pushing it through the softmax Jacobian $\\mathrm{diag}(q) - qq^\\top$ gives $q - y$."
+          "why": "fp16 and bf16 have the same tensor-core throughput on H100-class GPUs. The fix is numerical agreement, not speed or staleness."
         },
         {
-          "text": "$(\\mathrm{diag}(q) - qq^\\top)(q - y)$",
+          "text": "fp16 makes sampling deterministic, so the engine and trainer pick the same tokens",
           "correct": false,
-          "why": "This applies the softmax Jacobian twice. The Jacobian is already folded into $q - y$; there is no extra factor."
+          "why": "Sampled tokens are fixed data handed to the trainer; the problem is the probability each side assigns to them. Neither format makes sampling deterministic."
         }
       ],
-      "explanation": "$\\ell = -z_c + \\mathrm{LSE}(z)$. Differentiating, $\\partial\\ell/\\partial z_k = -[k=c] + q_k$. So the gradient is predicted minus target: wrong tokens are pushed down in proportion to their probability, the correct one up by $1 - q_c$.",
-      "ref": "Cross-entropy and its gradient"
+      "explanation": "Choose a format by the failure mode. Pretraining from scratch fails on range (overflow, underflow), so bf16 wins. RL compares two computations of the same log-probability, so the failure mode is rounding, and fp16's 3 extra mantissa bits cut the train-inference mismatch (Qi et al., arXiv 2510.26788).",
+      "ref": "fp32, fp16 and bf16"
     },
     {
       "id": "M01-q07",

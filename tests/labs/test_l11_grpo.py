@@ -197,3 +197,85 @@ def test_tiny_policy_learns_toy_task(loss_type: str, beta: float) -> None:
     assert before < 0.2
     assert after > 0.85, f"success rate only {after:.2f}"
     assert sum(history[-10:]) / 10 > sum(history[:3]) / 3 + 0.6
+
+
+@pytest.mark.parametrize(("loss_type", "beta"), [("grpo", 0.0), ("dr_grpo", 0.04)])
+def test_train_grpo_wiring(monkeypatch: pytest.MonkeyPatch, loss_type: str, beta: float) -> None:
+    """Spy on the loop: contiguous groups, a fixed logp_old per batch, a frozen reference,
+    std scaling only for GRPO, inner_steps updates per batch, and history = batch reward."""
+    import copy
+    import inspect
+
+    torch.manual_seed(0)
+    policy = impl.TinyPolicy()
+    init = copy.deepcopy(policy)
+    n_prompts, group_size, steps, inner = 8, 6, 3, 2
+    samples, adv_calls, loss_calls = [], [], []
+    orig_sample, orig_adv, orig_loss = (
+        impl.sample_completions,
+        impl.group_advantages,
+        impl.grpo_loss,
+    )
+
+    def sample_spy(*args: object, **kwargs: object) -> tuple[torch.Tensor, torch.Tensor]:
+        b = inspect.signature(orig_sample).bind(*args, **kwargs)
+        tokens, mask = orig_sample(*args, **kwargs)
+        samples.append((b.arguments["targets"].clone(), tokens.clone()))
+        return tokens, mask
+
+    def adv_spy(*args: object, **kwargs: object) -> torch.Tensor:
+        b = inspect.signature(orig_adv).bind(*args, **kwargs)
+        b.apply_defaults()
+        adv_calls.append(b.arguments["scale_by_std"])
+        return orig_adv(*args, **kwargs)
+
+    def loss_spy(*args: object, **kwargs: object) -> torch.Tensor:
+        b = inspect.signature(orig_loss).bind(*args, **kwargs)
+        b.apply_defaults()
+        a = b.arguments
+        ref = a["logp_ref"]
+        loss_calls.append(
+            (a["logp"].detach().clone(), a["logp_old"], None if ref is None else ref.clone())
+        )
+        assert a["loss_type"] == loss_type and a["beta"] == beta
+        return orig_loss(*args, **kwargs)
+
+    monkeypatch.setattr(impl, "sample_completions", sample_spy)
+    monkeypatch.setattr(impl, "group_advantages", adv_spy)
+    monkeypatch.setattr(impl, "grpo_loss", loss_spy)
+    history = impl.train_grpo(
+        policy,
+        steps=steps,
+        n_prompts=n_prompts,
+        group_size=group_size,
+        inner_steps=inner,
+        lr=0.05,
+        beta=beta,
+        loss_type=loss_type,
+    )
+    assert len(samples) == steps and len(loss_calls) == steps * inner
+    assert adv_calls == [loss_type == "grpo"] * steps, "Dr. GRPO must not divide by the std"
+    moved = []
+    for s, (targets, tokens) in enumerate(samples):
+        groups = targets.view(n_prompts, group_size)
+        assert (groups == groups[:, :1]).all(), "each group must repeat one prompt contiguously"
+        rewards = [impl.reward_fn(int(t), c.tolist()) for t, c in zip(targets, tokens, strict=True)]
+        assert history[s] == pytest.approx(sum(rewards) / len(rewards))
+        first_logp, logp_old, _ = loss_calls[s * inner]
+        assert not logp_old.requires_grad
+        torch.testing.assert_close(first_logp, logp_old)  # on-policy at the first inner step
+        for k in range(1, inner):
+            logp_k, old_k, _ = loss_calls[s * inner + k]
+            assert old_k is logp_old or torch.equal(old_k, logp_old), "logp_old must stay fixed"
+            moved.append(not torch.allclose(logp_k, logp_old))
+        for k in range(inner):
+            ref = loss_calls[s * inner + k][2]
+            if beta == 0:
+                continue
+            assert ref is not None
+            with torch.no_grad():
+                expected = impl.completion_logprobs(init, targets, tokens)
+            torch.testing.assert_close(ref, expected, msg="reference must be the initial policy")
+    # A batch where every group is all-0 or all-1 has zero advantages and no gradient,
+    # so require an update between inner steps somewhere, not at every step.
+    assert any(moved), "the optimizer must update the policy between inner steps"

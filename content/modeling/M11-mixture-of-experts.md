@@ -1,6 +1,6 @@
 # M11 · Mixture of Experts
 
-> Almost every open frontier model of 2025-2026 above ~30B parameters (DeepSeek-V3/V4, Qwen3-235B-A22B, Kimi K2, gpt-oss, Llama 4) is a mixture of experts, so before you commit to a 30-40B design you must know what an MoE buys you, what it costs you in engineering, and when a dense 32B is still the better choice.
+> Almost every open frontier model of 2025-2026 above ~30B parameters (DeepSeek-V3/V4, Qwen3 to Qwen4, Kimi K2/K3, gpt-oss, Mistral Large 4) is a mixture of experts, so before you commit to a 30-40B design you must know what an MoE buys you, what it costs you in engineering, and when a dense 32B is still the better choice.
 
 ## Learning goals
 
@@ -10,6 +10,7 @@
 - You can derive the Switch-style load-balancing loss, implement auxiliary-loss-free bias balancing, and compute expert capacity and dropped tokens for a given capacity factor.
 - You can describe expert parallelism, estimate the all-to-all traffic of one MoE layer, and explain node-limited routing.
 - You can reason about MoE inference: memory vs compute, how batch size changes which experts are loaded, and when MoE decoding is memory-bound.
+- You can name the 2026 MoE knobs (sqrt-softplus scores, hash-routed early layers, latent MoE, per-EP-group balancing, conditional memory) and say which problem each one solves.
 - You can make and defend the choice between a dense 32B and an MoE such as 30B-A3B for your own model.
 
 ## Watch first
@@ -17,7 +18,6 @@
 - [Stanford CS336 Language Modeling from Scratch | Spring 2025 | Lecture 4: Mixture of experts](https://www.youtube.com/watch?v=LPv1KfUXLCo) — Tatsunori Hashimoto, Stanford Online, ~82 min. The best single overview: why MoEs won, routing variants, balancing losses, DeepSeek-V1 to V3 in sequence. Watch for the argument that "FLOPs are not parameters".
 - [Stanford CS25: V4 I Demystifying Mixtral of Experts](https://www.youtube.com/watch?v=RcJ1YXHLv5o) — Albert Jiang (Mistral AI), Stanford Online, ~65 min. An author talk on Mixtral 8x7B: top-2 routing, what the experts do (and do not) specialize in, and serving.
 - [A Visual Guide to Mixture of Experts (MoE) in LLMs](https://www.youtube.com/watch?v=sOPDGQjFcuM) — Maarten Grootendorst, ~20 min. Fast visual intuition for routers, top-k, load balancing, capacity and the Switch Transformer. Good before the CS336 lecture.
-- [Mistral / Mixtral Explained: Sliding Window Attention, Sparse Mixture of Experts, Rolling Buffer](https://www.youtube.com/watch?v=UiX8K-xBUpE) — Umar Jamil, ~86 min. Watch the sparse-MoE part: a line-by-line walk through a reference MoE forward pass and the gating math.
 - [Stanford CS25: V1 I Mixture of Experts (MoE) paradigm and the Switch Transformer](https://www.youtube.com/watch?v=U8J32Z3qV8s) — Barret Zoph and Irwan Bello (Google), Stanford Online, ~66 min. The origin of capacity factor, the auxiliary loss and the router z-loss, told by the people who made them work at scale.
 
 ## Dense vs sparse: total and active parameters
@@ -101,7 +101,9 @@ Softmax makes experts compete: raising one probability lowers all others, and wi
 
 $$s_i = \sigma(e_i^\top x), \qquad g'_i = \begin{cases} s_i & i \in \mathrm{TopK}(s, k) \\ 0 & \text{else} \end{cases}, \qquad g_i = \frac{g'_i}{\sum_j g'_j} .$$
 
-Because each $s_i$ lives in $(0, 1)$ on its own, adding experts does not shrink everyone's score, and the selection is a per-expert "how well do I match" test. After normalization the gates sum to 1, so DeepSeek-V3 and Kimi K2 multiply the routed output by a constant `routed_scaling_factor` (2.5 and 2.827 in their configs) to keep its magnitude comparable to the shared expert. There is no strong theory here; it is an empirical choice that worked at 671B and 1T scale. DeepSeek-V4 (April 2026) lists yet another score function (`sqrtsoftplus`) in its config, which tells you this detail is still moving.
+Because each $s_i$ lives in $(0, 1)$ on its own, adding experts does not shrink everyone's score, and the selection is a per-expert "how well do I match" test. After normalization the gates sum to 1, so DeepSeek-V3 and Kimi K2 multiply the routed output by a constant `routed_scaling_factor` (2.5 and 2.827 in their configs) to keep its magnitude comparable to the shared expert. There is no strong theory here; it is an empirical choice that worked at 671B and 1T scale.
+
+**Sqrt-softplus scores (DeepSeek-V4, April 2026).** V4 uses $s_i = \sqrt{\mathrm{softplus}(e_i^\top x)}$, with $\mathrm{softplus}(u) = \ln(1 + e^u)$. It is positive and per-expert like the sigmoid, but does not saturate at 1: for logits $u = [-2, 0, 2, 4]$ the sigmoid gives $[0.12, 0.50, 0.88, 0.98]$ (the two strong experts look alike), sqrt-softplus gives $[0.36, 0.83, 1.46, 2.00]$ (they stay distinct), growing only like $\sqrt{u}$. Gates are still the selected scores normalized, times `routed_scaling_factor` (1.5 Flash, 2.5 Pro). The report gives no ablation, so treat the score function as a tunable detail.
 
 | Model | Score function | Which scores are normalized | $E$ routed / $k$ / shared |
 |---|---|---|---|
@@ -110,6 +112,7 @@ Because each $s_i$ lives in $(0, 1)$ on its own, adding experts does not shrink 
 | gpt-oss-120b | softmax | over the top-4 only | 128 / 4 / 0 |
 | DeepSeek-V3 | sigmoid | top-8 sigmoid scores normalized | 256 / 8 / 1 |
 | Kimi K2 | sigmoid | top-8 sigmoid scores normalized | 384 / 8 / 1 |
+| DeepSeek-V4-Flash / Pro | sqrt(softplus) | top-6 scores normalized | 256 / 6 / 1 and 384 / 6 / 1 |
 
 ### Code: a top-k MoE layer
 
@@ -160,7 +163,9 @@ DeepSeekMoE (Dai et al., Jan 2024) asked: with 16 experts and top-2 routing, can
 
 The paper's example: $N = 16$ experts with top-2 gives $\binom{16}{2} = 120$ combinations. Splitting each into $m = 4$ gives 64 experts with top-8, and $\binom{64}{8} = 4{,}426{,}165{,}368$ combinations. Each small expert can hold a narrow skill, and a token assembles the exact mix it needs.
 
-This is why every 2025 MoE has many small experts: Qwen3-30B-A3B uses 128 experts of width 768, DeepSeek-V3 uses 256 of width 2048 when its dense layers use 18,432, Kimi K2 384 of width 2048, and Qwen3-Next-80B-A3B (Sep 2025) 512 of width 512 with 10 routed per token. The cost: more, smaller matrix multiplies (harder to run fast) and more routing decisions to communicate.
+This is why every 2025-2026 MoE has many small experts: Qwen3-30B-A3B uses 128 experts of width 768, DeepSeek-V3 uses 256 of width 2048 when its dense layers use 18,432, Kimi K2 384 of width 2048, Qwen3-Next-80B-A3B (Sep 2025) and Qwen3.5-397B-A17B (Feb 2026) 512 with 10 routed per token, and Kimi K3 (Jul 2026) 896 with 16 routed per token. The cost: more, smaller matrix multiplies (harder to run fast) and more routing decisions to communicate.
+
+There is a limit. Mistral Large 4 (2026) found that going from granularity 4 to 8 cut the FLOPs to a matched perplexity by about 4.3% but slowed training by about 5%, so it kept 4: past a point, finer experts save FLOPs on paper and lose them to overhead.
 
 ### Shared experts
 
@@ -168,9 +173,9 @@ Some knowledge is needed by every token (common syntax, frequent words, basic co
 
 $$y = \sum_{j=1}^{S} \mathrm{FFN}^{(s)}_j(x) + \sum_{i \in \mathcal{T}} g_i\, \mathrm{FFN}^{(r)}_i(x) .$$
 
-The shared expert holds the common part; routed experts are free to specialize. DeepSeekMoE 16B (2.8B active) matched Llama 2 7B with about 40% of its computation. DeepSeek-V2, V3, V4 and Kimi K2 all use one shared expert; Llama 4 Maverick uses one shared plus one routed expert per token.
+The shared expert holds the common part; routed experts are free to specialize. DeepSeekMoE 16B (2.8B active) matched Llama 2 7B with about 40% of its computation. DeepSeekMoE 16B and DeepSeek-V2 use two shared experts; DeepSeek-V3, V4 and Kimi K2 use one; Kimi K3 uses two; Llama 4 Maverick uses one shared plus one routed expert per token.
 
-Not everyone agrees. Qwen3 dropped the shared expert that Qwen2.5-MoE had ("Unlike Qwen2.5-MoE, the Qwen3-MoE design excludes shared experts"), and gpt-oss has none. Qwen3-Next brought one back. The honest summary in 2026: shared experts are a cheap, safe default; their benefit is real but small, and it interacts with how you balance load (next section).
+Not everyone agreed. Qwen3 dropped the shared expert that Qwen2.5-MoE had ("Unlike Qwen2.5-MoE, the Qwen3-MoE design excludes shared experts"), and gpt-oss has none. But Qwen brought it back in Qwen3-Next and kept it in Qwen3.5, Qwen3.6 and Qwen4 (8 or 10 routed + 1 shared). The 2026 summary: one shared expert is the default; its benefit is real but small, and it interacts with how you balance load (next section).
 
 ## Load balancing
 
@@ -178,10 +183,7 @@ Not everyone agrees. Qwen3 dropped the shared expert that Qwen2.5-MoE had ("Unli
 
 At initialization the router is random, so some experts get slightly more tokens. Those experts receive more gradient, get better, get higher scores, and attract even more tokens. Left alone, this positive feedback ends in **routing collapse**: a few experts do all the work and the rest are dead parameters. Imbalance also hurts hardware: with expert parallelism (below) each GPU holds a subset of experts, and the step takes as long as the most loaded GPU.
 
-So there are two separate goals, and it helps to keep them apart:
-
-1. **Quality**: all experts should be used and trained (no dead experts).
-2. **Systems**: per-device load in a step should be even (no stragglers, no overflow).
+So there are two separate goals: **quality** (every expert is used and trained) and **systems** (per-device load in a step is even, with no stragglers or overflow).
 
 ### The auxiliary load-balancing loss
 
@@ -199,6 +201,14 @@ The catch is the coefficient. Switch used $\alpha = 10^{-2}$; Qwen3's config set
 
 A second subtlety is *where* you compute $f_i$. Frameworks usually compute the loss per micro-batch on each GPU, and a micro-batch holds only a few sequences, so the loss effectively forces every *sequence* to use all experts evenly. A code file is then pushed to spread over the "poetry" experts too. Qwen's "Demons in the detail" paper (Qiu et al., 2025) synchronizes $f_i$ across all micro-batches and computes a **global-batch** balance loss instead. This balances at the corpus level, lets domain experts emerge, and improved perplexity and downstream scores in their tests up to 42.8B total parameters. Qwen3 uses it.
 
+Mistral Large 4 (2026) picks a middle scope: the **expert-parallel (EP) group**, the GPUs that exchange tokens with each other (next section). Its counts measure exactly what makes a step slow, the tokens arriving at each GPU, and it beat the other scopes in Mistral's imbalance-vs-perplexity comparisons. The cost: the loss now depends on the parallel layout, so a small ablation with a different EP layout is not a faithful proxy.
+
+| Where $f_i$ is computed | What it balances | Effect |
+|---|---|---|
+| Each micro-batch (a few sequences) | every sequence | suppresses domain specialization |
+| Each EP group | tokens arriving per GPU | targets stragglers directly; tied to the parallel layout |
+| Global batch | the whole corpus | best specialization; needs one small all-reduce of counts |
+
 ### Auxiliary-loss-free balancing with a routing bias
 
 Wang et al. (Aug 2024) proposed removing the trade-off entirely. Give each expert a bias $b_i$ that is added to its score **only for selection**:
@@ -211,7 +221,7 @@ $$b_i \leftarrow b_i + u \cdot \mathrm{sign}(\bar{c} - c_i),$$
 
 where $\bar c$ is the mean count and $u$ the update rate. Overloaded experts get a lower bias and lose marginal tokens; underloaded experts gain them. The bias is not a learned parameter and gets no gradient, and it never touches the gate values, so it does not distort the function the expert computes. It is a feedback controller, not a loss. Example with $u = 0.1$: counts $[10, 2, 6]$ (mean 6) give bias updates $[-0.1, +0.1, 0]$.
 
-DeepSeek-V3 uses this with $u = \gamma = 0.001$ for the first 14.3T tokens and $0$ for the last 500B, plus a tiny **complementary sequence-wise loss** ($\alpha = 10^{-4}$) only to stop extreme imbalance inside a single sequence. In their ablations the bias method beat a pure aux-loss baseline on most benchmarks at both 15.7B and 228.7B total parameters. Kimi K2 and DeepSeek-V4 configs list the same method (`topk_method: noaux_tc`).
+DeepSeek-V3 uses this with $u = \gamma = 0.001$ for the first 14.3T tokens and $0$ for the last 500B, plus a tiny **complementary sequence-wise loss** ($\alpha = 10^{-4}$) only to stop extreme imbalance inside a single sequence. In their ablations the bias method beat a pure aux-loss baseline on most benchmarks at both 15.7B and 228.7B total parameters. Kimi K2 and DeepSeek-V4 configs list the same method (`topk_method: noaux_tc`), and the V4 report keeps the same numbers: bias update speed 0.001 and sequence-wise loss weight 0.0001. Kimi K3 (Jul 2026) keeps the bias idea but sets each bias from a quantile of the router-score distribution ("Quantile Balancing") instead of the $\pm u$ sign rule, and freezes it at inference.
 
 ### Capacity factor and token dropping
 
@@ -233,7 +243,14 @@ Routers are a known source of training instability: one large logit makes the so
 
 $$\mathcal{L}_z = c_z \cdot \frac{1}{T} \sum_{t=1}^{T} \Big(\log \sum_{i=1}^{E} e^{u_{i,t}}\Big)^2, \qquad c_z = 10^{-3},$$
 
-which penalizes large router logits without changing which expert wins. Other common tricks: compute router logits and softmax in fp32 even when the rest is bf16; keep the first one to three layers dense (DeepSeek-V3: 3, Kimi K2: 1) because early-layer routing is hard to learn and those layers see the rawest token signal; and initialize the router with small weights. M12 covers the general z-loss on the output softmax.
+which penalizes large router logits without changing which expert wins. Other common tricks: compute router logits and softmax in fp32 even when the rest is bf16; and initialize the router with small weights. M12 covers the general z-loss on the output softmax.
+
+**The first layers.** Early-layer routing is hard to learn, because those layers see little more than the token identity. Two answers:
+
+- **Keep them dense.** DeepSeek-V3 makes its first 3 layers dense MLPs, Kimi K2 its first 1.
+- **Hash routing** (DeepSeek-V4, 2026). Every layer is an MoE, but in the first 3 MoE layers a fixed hash of the input **token ID** picks the experts. There is no learned router to collapse, and those layers still hold many experts' worth of parameters. The idea dates from Hash Layers (Roller et al., 2021).
+
+**Anticipatory routing** (DeepSeek-V4) is a recovery tool. After a loss spike, training rolls back briefly and runs for a while with features computed from the current parameters $\theta_t$ but routing indices from older parameters $\theta_{t-\Delta t}$, which decouples router updates from expert updates. It costs about 20% extra wall-clock time, so it is on only after spikes.
 
 ## Expert parallelism and all-to-all
 
@@ -281,6 +298,10 @@ Three tricks make EP practical:
 
 Fine-grained experts make the problem harder (more destinations per token) and the EP group size is a design choice. Kimi K2 picked the smallest feasible EP size (16) so that EP communication could be fully overlapped with computation, which also relaxed balance constraints.
 
+### Latent MoE: shrink what you send
+
+Dispatch bytes scale with $k \cdot d$. **LatentMoE** (NVIDIA Nemotron 3 Super, Apr 2026) shrinks $d$: a shared down-projection maps each token to a latent width $\ell < d$ before dispatch, the routed experts work in that space, and an up-projection after combine maps back. Router and shared expert stay at full width. All-to-all bytes and expert weight reads fall by $d/\ell$, and the savings buy more experts and a larger $k$. Nemotron 3 Super uses $d = 4096$, $\ell = 1024$, 512 experts and top-22; Kimi K3 halves the width (3,584 of 7,168). In the worked example above, $\ell = d/4$ turns 0.70 GB per GPU per layer into 0.18 GB at the same $k$.
+
 ## MoE inference trade-offs
 
 ### Memory vs compute
@@ -301,7 +322,15 @@ For Qwen3-30B-A3B ($k/E = 8/128$): $B = 1$ touches 6.25% of experts, $B = 8$ abo
 
 Arithmetic intensity makes this concrete. A BF16 matrix multiply over $b$ tokens does $2b$ FLOPs per weight and reads 2 bytes per weight, so its intensity is $b$ FLOPs per byte. An H100's ridge point is $989 / 3.35 \approx 295$ FLOPs per byte. To be compute-bound, each expert needs about 300 tokens per step, which for Qwen3-30B-A3B means $B \approx 295 \times 128 / 8 \approx 4{,}700$ tokens in flight. Below that, MoE decoding wastes compute while waiting on memory.
 
-This is why large-scale MoE serving uses **wide EP**: spread experts over many GPUs so each GPU holds few experts and receives tokens from a huge combined batch. DeepSeek-V3's decoding setup used 320 GPUs (EP320, one expert per GPU, 64 GPUs for redundant and shared experts) and reports that per-expert batches are "usually within 256 tokens". It also duplicates hot experts (32 **redundant experts** in prefill) and re-balances them from live statistics about every 10 minutes. Small deployments get the low-latency benefit; big deployments need EP engineering to get the throughput benefit. M18 covers batching and quantization in depth.
+This is why large-scale MoE serving uses **wide EP**: spread experts over many GPUs so each GPU holds few experts and receives tokens from a huge combined batch. DeepSeek-V3's decoding setup used 320 GPUs (EP320, one expert per GPU, 64 GPUs for redundant and shared experts) and reports that per-expert batches are "usually within 256 tokens". It also duplicates hot experts (32 **redundant experts** in prefill) and re-balances them from live statistics about every 10 minutes. Small deployments get the latency benefit; throughput at scale needs EP engineering (M18).
+
+## Conditional memory: a second sparsity axis
+
+An MoE is **conditional compute**: each token runs only some of the weights. But much stored knowledge is lookup-like ("after *New York* comes *City* or *Times*"), and recalling it with matrix multiplies is wasteful. **Conditional memory** adds a huge embedding table indexed by the last few tokens (an N-gram), so recall costs a table read, not FLOPs.
+
+**Engram** (DeepSeek, Jan 2026) hashes the last 2-3 token IDs (suffix N-grams) into large embedding tables, scales the looked-up vector by a sigmoid gate computed from the current hidden state (so memory that conflicts with the context is switched off), and adds it to the residual stream at one or two early layers (layer 2 worked best alone). Because the address depends only on token IDs, the rows a batch needs are known before the forward pass reaches that layer, so the table can live in host (CPU) memory and be prefetched over PCIe while earlier layers compute; offloading a 100B-parameter table cost at most 2.8% throughput in their test. The key finding is a **U-shaped allocation law**: at a fixed total parameter budget, moving some parameters from experts into Engram memory lowers the loss, up to a point. An Engram model with 27B parameters beat an MoE baseline matched in both parameters and FLOPs (for example MMLU +3.4, BBH +5.0).
+
+Qwen shipped it: Qwen3.8-Flash-Next (Aug 2026) adds 51B of N-gram tables to a 125B-total, 6B-active MoE, and **Qwen4-35B-A3B** (Dec 2026) adds 20B (one layer at layer 2, 10M bigram and trigram entries) to a 35B-total, 3B-active MoE. Qwen's design report is also the caution: trading experts for N-gram slots at a fixed budget gave the lowest loss at about 25% in tables but no clear downstream gain, and a bigger N-gram vocabulary kept lowering loss while accuracy saturated. So count N-gram tables separately from "total parameters" (they cost host memory and PCIe bandwidth, not HBM or FLOPs), and judge them on benchmarks, not loss alone.
 
 ## Dense 32B vs MoE 30B-A3B: which should you build?
 
@@ -316,12 +345,15 @@ This is why large-scale MoE serving uses **wide EP**: spread experts over many G
 | Llama 4 Maverick (Apr 2025) | 400B | 17B | n/a | 128 / 1 / 1 | alternating dense and MoE layers |
 | Kimi K2 (Jul 2025) | 1.04T | 32B | 61 (1 dense) | 384 / 8 / 1 | sparsity 48, 64 heads, MuonClip |
 | gpt-oss-120b (Aug 2025) | 116.8B | 5.1B | 36 | 128 / 4 / 0 | softmax over top-4, MXFP4 experts |
-| gpt-oss-20b (Aug 2025) | 20.9B | 3.6B | 24 | 32 / 4 / 0 | runs in 16 GB |
-| Qwen3-Next-80B-A3B (Sep 2025) | 80B | 3B | 48 | 512 / 10 / 1 | hybrid linear attention (M09) |
-| DeepSeek-V4-Pro (Apr 2026) | 1.6T | 49B | 61 | 384 / 6 / 1 | FP4 expert weights in release, Muon |
-| DeepSeek-V4-Flash (Apr 2026) | 284B | 13B | 43 | 256 / 6 / 1 | 1M context |
+| Qwen3.5-397B-A17B (Feb 2026) | 397B | 17B | 60 | 512 / 10 / 1 | hybrid Gated DeltaNet, multimodal |
+| Nemotron 3 Super (Apr 2026) | 120.6B | 12.7B | 88 | 512 / 22 / shared | LatentMoE, hybrid Mamba |
+| DeepSeek-V4-Flash (Apr 2026) | 284B | 13B | 43 | 256 / 6 / 1 | sqrt-softplus, 3 hash-routed layers |
+| DeepSeek-V4-Pro (Apr 2026) | 1.6T | 49B | 61 | 384 / 6 / 1 | same design, FP4 experts |
+| Kimi K3 (Jul 2026) | 2.8T | 104B | 93 | 896 / 16 / 2 | half-width latent MoE |
+| Mistral Large 4 (2026) | ~1T | 49B (52B with embeddings) | n/a | 128 / 4 / 1 | per-EP-group balance loss |
+| Qwen4-35B-A3B (Dec 2026) | 35B + 20B N-gram | 3B | 40 | 256 / 8 / 1 | N-gram tables, hybrid attention |
 
-The trend from 2024 to 2026 is clear: more and smaller experts, $E/k$ from 4 (Mixtral) to 32-64, a single shared expert or none, bias-based or global-batch balancing, and no token dropping.
+The trend from 2024 to 2026 is clear: more and smaller experts, $E/k$ from 4 (Mixtral) to about 23-64, one shared expert (Qwen and Kimi K3 aside), bias-based or global/EP-group balancing, no token dropping, and FP4 expert weights for serving.
 
 ### Worked comparison
 
@@ -344,19 +376,25 @@ Read this table carefully. At **equal training compute**, the MoE wins clearly: 
 1. **What is fixed: compute or memory?** If you have a fixed GPU-hour budget and want the best model, choose MoE. If you must serve on a fixed memory footprint (one 80 GB GPU, a laptop) with the best quality per byte, choose dense, or an MoE with aggressive expert quantization like gpt-oss.
 2. **Can you build the systems?** MoE training needs grouped GEMMs, all-to-all, EP-aware checkpointing, balance monitoring and more hyperparameters. Megatron-LM and TorchTitan support it (M13), but it is the riskiest part of a first run. Dense is the safer first build.
 3. **Do you have the data?** A 3B-active MoE trained with the compute of a dense 32B on 15T tokens would want about 150T tokens, far more than any open high-quality corpus. Equal-compute comparisons push you toward larger active counts (10-20B active), that is, toward a 100-200B total MoE, which is no longer a 30-40B model.
-4. **What will people do with it?** Fine-tuning, LoRA and quantization tooling are simpler for dense models. MoE fine-tuning must keep balance and often freezes the router.
+4. **What will people do with it?** Fine-tuning and quantization tooling are simpler for dense models.
 
-A reasonable 2026 default for a solo or small-team "30-40B" build is a dense 32B (OLMo 3 32B and Qwen3-32B show this is still competitive), with a small MoE (for example 1B active / 7B total, like OLMoE) as a side project to learn the machinery. If your compute budget is large and your systems team is strong, a ~30-40B-*active* MoE with 200-300B total is where the frontier labs are.
+A reasonable 2026 default for a solo or small-team "30-40B" build is a dense 32B (OLMo 3 32B and Qwen3-32B show this is still competitive), with a small MoE (for example 1B active / 7B total, like OLMoE) as a side project to learn the machinery. If your compute budget is large and your systems team is strong, a ~30-50B-*active* MoE with several hundred billion total parameters is where the frontier labs are.
+
+Two 2026 data points sharpen the choice. Qwen ships a 35B-A3B shape at your size (Qwen3.6 in April, Qwen4 in December): a strong *serving* design, given Qwen-scale data and tooling. And DeepSeek-V4-Flash (13B active, 284B total) on 32T tokens costs $6 \times 13\text{B} \times 32\text{T} \approx 2.5 \times 10^{24}$ FLOPs, less than a dense 32B on 15T tokens ($2.9 \times 10^{24}$). The compute of a dense 32B buys either that, or a 13B-active MoE with about 9× the total parameters, if you have 32T tokens and the EP engineering.
 
 ## How frontier labs do it
 
-- **DeepSeek-V3 (Dec 2024)**: 671B total / 37B active; 256 fine-grained routed experts of width 2048 plus 1 shared, top-8, sigmoid scores normalized over the selected experts; auxiliary-loss-free bias balancing ($\gamma = 0.001$) plus a sequence-wise loss with $\alpha = 10^{-4}$; node-limited routing to 4 nodes; no token dropping; trained with EP64 across 8 nodes, 16-way pipeline parallel and ZeRO-1, no tensor parallelism. Served with EP32 for prefill and EP320 for decode, with redundant hot experts.
-- **Qwen3 (May 2025)**: 30B-A3B and 235B-A22B, both 128 experts with 8 active, no shared experts, global-batch load-balancing loss. Reports that MoE bases match dense bases with 1/5 of the activated parameters on the same data, and Qwen3-30B-A3B beats Qwen2.5-14B-Base with 1/5 of the activated non-embedding parameters.
+- **DeepSeek-V3 (Dec 2024)**: the reference design: 256 + 1 shared, top-8 sigmoid, bias balancing plus a tiny sequence-wise loss, node-limited routing, dropless; trained with EP64, 16-way pipeline parallel and ZeRO-1, no tensor parallelism; served with EP32 (prefill) and EP320 (decode).
+- **Qwen3 (May 2025)**: 128 experts, 8 active, no shared expert, global-batch balance loss; MoE bases match dense bases with 1/5 of the activated parameters, and Qwen3-30B-A3B is comparable to Qwen3-14B-Base.
 - **Kimi K2 (Jul 2025)**: 1.04T / 32B; a sparsity scaling study found that at fixed active parameters, sparsity 48 needs about 1.69× fewer FLOPs than sparsity 8 to reach the same validation loss; they halved attention heads to 64 to save long-context inference cost; EP16 in training.
 - **gpt-oss (Aug 2025)**: 117B / 5.1B and 21B / 3.6B, top-4, softmax over the selected experts, MoE weights (90%+ of parameters) released in MXFP4 so the 120B fits in 80 GB.
 - **Llama 4 (Apr 2025)**: Meta's first MoE generation; Maverick alternates dense and MoE layers and uses 1 shared + 1 routed expert of 128. Meta reports the 2T-total Behemoth teacher was trained in FP8 on 32K GPUs.
-- **DeepSeek-V4 (Apr 2026)**: Pro (1.6T / 49B) and Flash (284B / 13B), 6 routed + 1 shared per token, aux-loss-free routing in the released configs, Muon optimizer, pretrained on more than 32T tokens; experts released in FP4.
-- **Open and research**: OLMoE-1B-7B (2024, 7B total / 1B active, fully open with data and logs) is the best small MoE to read code from; Qwen3-Next (2025) combines 512 experts with hybrid linear attention.
+- **DeepSeek-V4 (Apr 2026)** ([report](https://arxiv.org/abs/2606.19348)): 6 routed + 1 shared; sqrt-softplus scores; hash routing in the first 3 MoE layers instead of dense layers; the V3 balancing recipe unchanged; anticipatory routing after spikes; Muon; 32-33T tokens; routed experts quantization-aware-trained to FP4.
+- **Qwen3.5 to Qwen4 (Feb-Dec 2026)**: shared expert restored, MoE paired with 3:1 Gated DeltaNet hybrid attention (M09), and N-gram tables off the GPU in Qwen4.
+- **Kimi K3 (Jul 2026)** ([report](https://arxiv.org/abs/2607.24653)): 896 routed / 16 active / 2 shared, half-width latent routed path, quantile bias balancing.
+- **NVIDIA Nemotron 3 Super (Apr 2026)** ([report](https://arxiv.org/abs/2604.12374)): LatentMoE, 512 experts top-22 at 1/4 width; hybrid Mamba-attention; NVFP4 pretraining (M12).
+- **Mistral Large 4 (2026)** ([model card and report](https://huggingface.co/mistralai/Mistral-Large-4-1T-A52B)): 128 routed + 1 shared, top-4, granularity 4 chosen on wall-clock speed, per-EP-group balance loss.
+- **Open and research**: OLMoE-1B-7B (2024, 7B total / 1B active, fully open with data and logs) is the best small MoE to read code from; Qwen4-35B-A3B (Apache 2.0) is the open MoE closest to your target size.
 
 ## Common mistakes and misconceptions
 
@@ -380,7 +418,6 @@ LAB_TARGET=exercise uv run pytest tests/labs/test_l07_moe.py      # your attempt
 
 ## Read more
 
-- [Outrageously Large Neural Networks: The Sparsely-Gated Mixture-of-Experts Layer](https://arxiv.org/abs/1701.06538) — Shazeer et al., 2017. The modern sparse MoE layer, noisy top-k gating and the first balancing losses.
 - [GShard](https://arxiv.org/abs/2006.16668) — Lepikhin et al., 2020. Top-2 routing, expert capacity and the first large-scale expert-parallel sharding.
 - [Switch Transformers](https://arxiv.org/abs/2101.03961) — Fedus, Zoph, Shazeer, 2021. Top-1 routing, the $\alpha E \sum f_i P_i$ loss, capacity factor, selective precision for the router.
 - [ST-MoE: Designing Stable and Transferable Sparse Expert Models](https://arxiv.org/abs/2202.08906) — Zoph et al., 2022. The router z-loss and a practical guide to MoE instabilities.
@@ -391,22 +428,19 @@ LAB_TARGET=exercise uv run pytest tests/labs/test_l07_moe.py      # your attempt
 - [Demons in the Detail: On Implementing Load Balancing Loss for Training Specialized Mixture-of-Expert Models](https://arxiv.org/abs/2501.11873) — Qiu et al. (Qwen), 2025. Why micro-batch balance losses kill specialization; global-batch fix.
 - [DeepSeek-V3 Technical Report](https://arxiv.org/abs/2412.19437) — 2024. Sigmoid routing, node-limited routing, EP, DualPipe, and inference deployment of a 671B MoE.
 - [OLMoE: Open Mixture-of-Experts Language Models](https://arxiv.org/abs/2409.02060) — Muennighoff et al., 2024. Fully open small MoE with many ablations; the best code to read.
-- [DeepEP](https://github.com/deepseek-ai/DeepEP) — DeepSeek, 2025. Open-source all-to-all dispatch/combine kernels for expert parallelism.
+- [DeepSeek-V4: Towards Highly Efficient Million-Token Context Intelligence](https://arxiv.org/abs/2606.19348) — DeepSeek, 2026. Sqrt-softplus affinities, hash-routed early layers, anticipatory routing and FP4 experts at 1.6T scale.
+- [Conditional Memory via Scalable Lookup: A New Axis of Sparsity for Large Language Models](https://arxiv.org/abs/2601.07372) — Cheng et al. (DeepSeek), 2026. Engram N-gram memory and the U-shaped experts-vs-memory allocation law.
 
 ## Key terms
 
-- **Mixture of experts (MoE)** — A layer with many expert MLPs and a router that sends each token to a few of them.
-- **Expert** — One MLP (usually SwiGLU) inside an MoE layer.
+- **Mixture of experts (MoE)** — A layer with many expert MLPs (usually SwiGLU) and a router that sends each token to a few of them.
 - **Router (gate)** — A linear layer that scores every expert for a token; its top-k scores choose the experts and set their weights.
-- **Total parameters** — All parameters stored, including every expert.
-- **Active parameters** — The parameters one token uses in a forward pass; they set FLOPs per token.
-- **Top-k gating** — Keeping the $k$ highest-scoring experts per token and zeroing the rest.
+- **Total vs active parameters** — Everything stored (sets memory) vs what one token uses (sets FLOPs per token).
 - **Sparsity ($E/k$)** — Routed experts divided by routed experts per token.
 - **Fine-grained experts** — Many narrow experts with more of them active, giving more combinations at the same cost.
 - **Shared expert** — An expert every token always uses, holding common knowledge.
 - **Routing collapse** — A failure where a few experts take most tokens and the rest stop learning.
 - **Load-balancing (auxiliary) loss** — $\alpha E \sum_i f_i P_i$, which pushes routing toward uniform load.
-- **Global-batch balance loss** — The balance loss computed with expert counts synchronized over the whole batch, not per micro-batch.
 - **Auxiliary-loss-free balancing** — A per-expert bias added to scores only for selection and updated by $\pm u$ from load counts.
 - **Capacity factor** — The multiplier on balanced load that sets each expert's token buffer size.
 - **Token dropping** — Skipping tokens that overflow an expert's capacity; modern recipes are dropless.
@@ -415,4 +449,8 @@ LAB_TARGET=exercise uv run pytest tests/labs/test_l07_moe.py      # your attempt
 - **All-to-all (dispatch / combine)** — The collective that sends tokens to their experts' GPUs and brings results back.
 - **Node-limited routing** — Restricting each token's experts to a few nodes to cap cross-node traffic.
 - **Grouped GEMM** — One kernel that runs many small matrix multiplies of different sizes, used to run all local experts at once.
-- **Redundant experts** — Extra copies of hot experts placed on other GPUs at inference to balance load.
+- **Sqrt-softplus gating** — DeepSeek-V4's router score $\sqrt{\ln(1+e^{u})}$: positive, per-expert, and not saturating like a sigmoid.
+- **Hash routing** — Choosing experts by a fixed hash of the token ID instead of a learned router; DeepSeek-V4 uses it in its first 3 MoE layers.
+- **Anticipatory routing** — Computing routing indices with older parameters $\theta_{t-\Delta t}$ to damp router-expert feedback after a loss spike.
+- **LatentMoE** — Routed experts that run in a projected latent width $\ell < d$, cutting all-to-all bytes and weight reads by $d/\ell$.
+- **Conditional memory (Engram, N-gram embeddings)** — Large hashed N-gram embedding tables read by lookup, a sparsity axis that adds parameters without FLOPs or HBM.

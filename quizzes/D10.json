@@ -1,0 +1,488 @@
+{
+  "lesson": "D10",
+  "questions": [
+    {
+      "id": "D10-q01",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "Loss masking",
+      "prompt": "You render a ChatML conversation (system, user, assistant, user, assistant) for SFT. Which tokens should have real labels (not $-100$)?",
+      "options": [
+        {
+          "text": "Every token, because more supervised tokens give a stronger training signal.",
+          "correct": false,
+          "why": "More loss tokens is not better here: loss on user and system tokens teaches the model to write user turns and system prompts. The goal is to model the assistant only."
+        },
+        {
+          "text": "Only the last assistant reply, because earlier replies are context.",
+          "correct": false,
+          "why": "Training only on the last reply throws away supervised tokens. The standard choice trains on every assistant turn; the earlier ones are valid targets given their own history."
+        },
+        {
+          "text": "The content of both assistant turns plus their `<|im_end|>` tokens.",
+          "correct": true,
+          "why": "Correct. Assistant content and the end-of-turn token get loss. Without loss on `<|im_end|>` the model never learns to stop."
+        },
+        {
+          "text": "The content of both assistant turns, but not `<|im_end|>`, because it is a special token.",
+          "correct": false,
+          "why": "Special tokens are still tokens the model must produce. If the end-of-turn token gets no loss, the model does not learn when to stop and runs on into a fake next turn."
+        }
+      ],
+      "explanation": "Loss masking sets labels to $-100$ on everything the model should not learn to produce (system, user, tool outputs, role headers). Assistant content and its end-of-turn token keep their labels. The loss is the mean over those trained tokens only."
+    },
+    {
+      "id": "D10-q02",
+      "type": "numeric",
+      "difficulty": 2,
+      "ref": "Worked example: how many tokens get loss",
+      "prompt": "A ChatML conversation has a 200-token system prompt, two user messages of 50 tokens each and two assistant replies of 400 tokens each. Each message adds a header `<|im_start|>role\\n` of 3 tokens and a tail `<|im_end|>\\n` of 2 tokens. Under standard loss masking, how many tokens get loss?",
+      "answer": 802,
+      "tolerance": 0.001,
+      "unit": "tokens",
+      "common_errors": [
+        {
+          "value": 800,
+          "why": "You left out the two `<|im_end|>` tokens. The end-of-turn token must get loss, or the model never learns to stop: 2 x (400 + 1) = 802."
+        },
+        {
+          "value": 810,
+          "why": "You gave loss to all 5 template tokens of each assistant message (header, `<|im_end|>` and the newline): $2 \\times (400 + 5) = 810$. Only the content and `<|im_end|>` get loss; the role header and the newline after `<|im_end|>` are masked."
+        },
+        {
+          "value": 1125,
+          "why": "This is the total length of the rendered conversation. System, user and template tokens are masked; only assistant content plus `<|im_end|>` count."
+        },
+        {
+          "value": 804,
+          "why": "You also trained on the newline after `<|im_end|>`: $2 \\times (400 + 2) = 804$. That newline is a separator the template inserts, not something the model must generate; mask it."
+        }
+      ],
+      "explanation": "Total tokens: (200 + 5) + 2(50 + 5) + 2(400 + 5) = 1,125. Trained tokens: 2 x (400 + 1) = 802, which is 71.3% of the sequence. SFT compute budgets and loss averaging should count trained tokens, not total tokens."
+    },
+    {
+      "id": "D10-q03",
+      "type": "mcq",
+      "difficulty": 3,
+      "ref": "Chat templates",
+      "prompt": "Qwen3's chat template keeps the `<think>` content only for the turn after the last user query; earlier turns' reasoning is dropped. You render your multi-turn SFT data with every turn's reasoning kept. What goes wrong?",
+      "options": [
+        {
+          "text": "Nothing, as long as the reasoning text is correct; the template is only a display format.",
+          "correct": false,
+          "why": "The template is not a display detail: the model only sees the rendered tokens. Training contexts that differ from inference contexts cost accuracy."
+        },
+        {
+          "text": "The model trains on contexts (old reasoning in the history) that it never sees at inference, so train and inference inputs do not match.",
+          "correct": true,
+          "why": "Correct. At inference the earlier thinking is gone. Render training data the same way, usually by splitting a multi-turn example into one sample per assistant turn with earlier thinking removed."
+        },
+        {
+          "text": "The loss becomes undefined, because `<think>` tokens cannot be masked.",
+          "correct": false,
+          "why": "Masking works on any token. The issue is not the loss computation but the mismatch between the training context and the inference context."
+        },
+        {
+          "text": "The model loses its non-thinking mode, because any `<think>` block in the history disables `/no_think`.",
+          "correct": false,
+          "why": "The mode flags work per turn and are not disabled by history. The real problem is that the history at training time contains text that is never present at inference."
+        }
+      ],
+      "explanation": "Use one template everywhere: SFT, preference tuning, RL and inference. For history-dropping templates, split each multi-turn example into one sample per assistant turn, render each with the earlier reasoning removed, and train on the last assistant turn of each sample."
+    },
+    {
+      "id": "D10-q04",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "Magpie",
+      "prompt": "How does Magpie get user prompts without any seed tasks?",
+      "options": [
+        {
+          "text": "It asks an aligned model to rewrite each Alpaca instruction into a harder one.",
+          "correct": false,
+          "why": "That is Evol-Instruct (in-depth evolving). Magpie needs no existing instructions at all."
+        },
+        {
+          "text": "It gives an aligned chat model only the template up to the start of a user message, and the model writes a plausible user query.",
+          "correct": true,
+          "why": "Correct. The model has seen many conversations, so it completes the user slot with a query from its learned distribution. The query is then sent back in the normal way to get a response."
+        },
+        {
+          "text": "It samples real user conversations from a public chat service, such as WildChat.",
+          "correct": false,
+          "why": "WildChat is a source of real human prompts, used in Tulu 3. Magpie's prompts are generated by the model, not collected from users."
+        },
+        {
+          "text": "It conditions a generator on one of 1 billion personas extracted from web text.",
+          "correct": false,
+          "why": "That is Persona Hub. Personas add diversity to generation; Magpie instead uses only the empty user slot of the chat template."
+        }
+      ],
+      "explanation": "Magpie: feed `<|start_header_id|>user<|end_header_id|>\\n\\n` to Llama-3-Instruct, take the generated query, then generate the answer. It made 4M instructions, filtered to 300K. You inherit the generator's license and biases, and you must filter hard."
+    },
+    {
+      "id": "D10-q05",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "Diversity and difficulty",
+      "prompt": "Your post-training plan is SFT, then large-scale online RL. Llama 4 (2025) removed more than 50% of its SFT data that a Llama judge tagged as easy (95% for Behemoth). What was the stated reason?",
+      "options": [
+        {
+          "text": "SFT on easy data over-constrained the model and limited exploration during the later online RL stage.",
+          "correct": true,
+          "why": "Correct. Meta reported that SFT and DPO can over-constrain the model; pruning easy data kept SFT small and hard so that RL had room to explore."
+        },
+        {
+          "text": "Easy examples were mostly contaminated with benchmark test items.",
+          "correct": false,
+          "why": "Contamination is handled by decontamination against benchmarks, not by difficulty tags. Meta's reason was about the effect of SFT on the later RL stage."
+        },
+        {
+          "text": "The GPU budget did not allow training on the full SFT set.",
+          "correct": false,
+          "why": "SFT is a tiny fraction of pretraining compute, so cost is not the binding constraint. The reason was quality of the starting point for RL."
+        },
+        {
+          "text": "Easy examples teach new facts, which causes hallucination.",
+          "correct": false,
+          "why": "The facts-vs-format issue is about responses stating facts the base model does not know, regardless of difficulty. Llama 4's pruning targeted easy prompts because they add little and restrict RL exploration."
+        }
+      ],
+      "explanation": "When RL follows SFT, SFT's job is format and a good start, not maximum imitation. Llama 4 pruned 50% of easy SFT data (95% for Behemoth); s1 and Qwen3 also drop prompts the model already solves. Keep SFT small, hard and diverse."
+    },
+    {
+      "id": "D10-q06",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "LIMA and the superficial alignment hypothesis",
+      "prompt": "LIMA fine-tuned a 65B LLaMA on 1,000 curated examples and did well in human evaluations of general chat. What is the right lesson for a 32B model's SFT plan?",
+      "options": [
+        {
+          "text": "1,000 excellent examples are enough for everything, so the SFT set should never be larger.",
+          "correct": false,
+          "why": "LIMA's evaluation was mostly general chat. Skills with many sub-skills (tool formats, languages, safety boundaries, long reasoning) need more coverage. Tulu 3 (about 940K) and DeepSeek-R1 (about 800K) are large because they cover many skills."
+        },
+        {
+          "text": "Curate before you scale: a few thousand excellent, diverse examples teach format and style better than many mediocre ones, but broad skill coverage still needs more data.",
+          "correct": true,
+          "why": "Correct. The quality result is real for style and format; coverage of many distinct skills is what makes real mixes large."
+        },
+        {
+          "text": "SFT data quality does not matter because knowledge comes from pretraining.",
+          "correct": false,
+          "why": "The superficial alignment hypothesis says knowledge comes from pretraining, not that quality does not matter. LIMA worked precisely because the 1,000 examples were carefully curated."
+        },
+        {
+          "text": "SFT should be replaced by RLHF, since LIMA used RLHF to reach GPT-4-level preference rates.",
+          "correct": false,
+          "why": "LIMA used no RLHF at all; that was part of its point. Its answers were equal to or preferred over GPT-4 in 43% of cases with SFT alone."
+        }
+      ],
+      "explanation": "LIMA supports the superficial alignment hypothesis: alignment mostly teaches format and style. Take 'curate before you scale', not 'stop at 1,000'. s1 showed the same pattern for reasoning: 1,000 selected examples gave 50.0 on AIME24 vs 53.3 for the full 59K pool."
+    },
+    {
+      "id": "D10-q07",
+      "type": "multi",
+      "difficulty": 2,
+      "ref": "Diversity and difficulty",
+      "prompt": "Which statements match s1's selection ablation (1,000 examples chosen from a 59K pool, scored on AIME24)? Select all that apply.",
+      "options": [
+        {
+          "text": "The combined method (quality, then difficulty, then diversity) scored 50.0.",
+          "correct": true,
+          "why": "Correct. The three filters in order gave the best 1K subset."
+        },
+        {
+          "text": "A random 1K subset scored 36.7, well below the combined method.",
+          "correct": true,
+          "why": "Correct. Random selection loses about 13 points against careful selection at the same size."
+        },
+        {
+          "text": "Choosing only the longest reasoning traces was the best single criterion, matching the combined method.",
+          "correct": false,
+          "why": "Longest traces alone scored 33.3, below even random. Trace length is a useful difficulty signal, but not sufficient on its own."
+        },
+        {
+          "text": "Selecting for diversity alone scored 26.7.",
+          "correct": true,
+          "why": "Correct. Diversity alone was the weakest; no single criterion works, their combination does."
+        },
+        {
+          "text": "Difficulty was defined as questions the Qwen2.5-32B model answers correctly.",
+          "correct": false,
+          "why": "The reverse: s1 removed questions that Qwen2.5-7B-Instruct or Qwen2.5-32B-Instruct already solve. Questions the model can already answer teach little."
+        }
+      ],
+      "explanation": "s1: quality filter (59,029 → 51,581), difficulty filter (drop anything Qwen2.5-7B or -32B solves, → 24,496), then diversity sampling over about 50 domains. Combined 50.0; random 36.7; longest 33.3; diversity only 26.7. Quality, difficulty and diversity must be used together."
+    },
+    {
+      "id": "D10-q08",
+      "type": "numeric",
+      "difficulty": 2,
+      "ref": "Rejection sampling",
+      "prompt": "A teacher solves a prompt in a fraction $p = 0.2$ of independent samples. You draw $N = 8$ samples and keep the prompt if at least one is correct. What is the probability (in %) that the prompt is kept?",
+      "answer": 83.22,
+      "tolerance": 0.01,
+      "unit": "%",
+      "common_errors": [
+        {
+          "value": 16.78,
+          "why": "This is $(1-p)^N = 0.8^8$, the probability that all 8 samples fail. The keep probability is 1 minus this."
+        },
+        {
+          "value": 160,
+          "why": "$Np = 1.6$ is the expected number of correct samples, not a probability. A probability cannot exceed 100%; use $1-(1-p)^N$."
+        },
+        {
+          "value": 20,
+          "why": "This is the per-sample pass rate. Drawing more samples raises the chance that at least one passes."
+        }
+      ],
+      "explanation": "$P(\\text{keep}) = 1 - (1-p)^N = 1 - 0.8^8 = 1 - 0.168 = 0.832$, so 83.2%. On average each kept prompt has $Np = 1.6$ correct samples to choose from."
+    },
+    {
+      "id": "D10-q09",
+      "type": "numeric",
+      "difficulty": 3,
+      "ref": "Rejection sampling",
+      "prompt": "For a hard slice of prompts the teacher's per-sample pass rate is $p = 0.02$. How many samples per prompt $N$ (an integer) do you need so that at least 95% of the prompts keep at least one correct trace?",
+      "answer": 149,
+      "tolerance": 0.003,
+      "unit": "samples",
+      "common_errors": [
+        {
+          "value": 47.5,
+          "why": "You divided $q/p = 0.95/0.02$. The keep probability is not linear in $N$; solve $1-(1-p)^N \\ge q$, which gives $N \\ge \\ln(1-q)/\\ln(1-p)$."
+        },
+        {
+          "value": 50,
+          "why": "$1/p = 50$ is the expected number of samples until the first success. At $N = 50$ only $1 - 0.98^{50} = 63.6\\%$ of prompts are kept, far below 95%."
+        },
+        {
+          "value": 3,
+          "why": "You used $\\ln q$ instead of $\\ln(1-q)$: $\\ln 0.95 / \\ln 0.98 = 2.5$. The condition is that the all-fail probability $(1-p)^N$ is at most $1 - q = 0.05$."
+        }
+      ],
+      "explanation": "Need $(1-p)^N \\le 1-q$, so $N \\ge \\ln(0.05)/\\ln(0.98) = -2.996 / -0.0202 = 148.3$, round up to 149. This is about 3 times the 50 samples that intuition from $1/p$ suggests, which is why very hard prompts are often sent to RL instead of rejection sampling."
+    },
+    {
+      "id": "D10-q10",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "What makes a good reasoning dataset",
+      "prompt": "You must choose a teacher for long-CoT distillation into your 32B model. Teacher A scores higher on benchmarks than Teacher B. What did OpenThoughts' experiments suggest you should do?",
+      "options": [
+        {
+          "text": "Always use Teacher A, because a stronger model always gives better traces.",
+          "correct": false,
+          "why": "OpenThoughts found QwQ-32B a better teacher than DeepSeek-R1, although R1 scores higher. Benchmark strength does not predict how well a student learns from the traces."
+        },
+        {
+          "text": "Run small SFT experiments with traces from each teacher and pick the one whose students score best.",
+          "correct": true,
+          "why": "Correct. Teacher quality is an empirical question about the student, so test it with small controlled runs."
+        },
+        {
+          "text": "Mix both teachers' traces for every question, because more teachers always give more diversity.",
+          "correct": false,
+          "why": "OpenThoughts found that a few good sources beat many. Mixing is not automatically better; measure it."
+        },
+        {
+          "text": "Use Teacher B only if it is smaller, because smaller teachers write shorter traces.",
+          "correct": false,
+          "why": "Size and trace length are not the selection rule. The rule is: measure the student's performance after SFT on each teacher's traces."
+        }
+      ],
+      "explanation": "OpenThoughts ran over 1,000 experiments: a better model is not always a better teacher (QwQ-32B beat DeepSeek-R1 as a teacher), sampling many answers per question helps, few good question sources beat many, and difficulty filtering by LLM labels or response length works."
+    },
+    {
+      "id": "D10-q11",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "Tool calls in the template",
+      "prompt": "In a function-calling SFT example, which parts should get loss?",
+      "options": [
+        {
+          "text": "The tool's JSON output, so the model learns what tools return.",
+          "correct": false,
+          "why": "If the model learns to produce tool outputs, it learns to invent tool results instead of waiting for the real ones. Tool outputs are masked."
+        },
+        {
+          "text": "The assistant's tool call and its final answer that uses the result, but not the tool output.",
+          "correct": true,
+          "why": "Correct. The model should learn to write the exact call and to use the returned data; the environment writes the output."
+        },
+        {
+          "text": "Only the final answer, because the tool call is machine-generated syntax.",
+          "correct": false,
+          "why": "The call is exactly what the model must learn to produce in an exact, parseable format. Masking it removes the main signal of tool-use data."
+        },
+        {
+          "text": "The tool schemas in the system message, so the model memorizes the available tools.",
+          "correct": false,
+          "why": "Schemas are input context. The model should read schemas given at inference, not memorize a fixed set of tools."
+        }
+      ],
+      "explanation": "Train on the assistant's calls and final answer; mask the system prompt with tool schemas, the user turns and the tool responses. SmolLM3 masked loss on user turns and on tool-call results."
+    },
+    {
+      "id": "D10-q12",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "Safety and refusal data",
+      "prompt": "Your SFT safety data has 50K harmful prompts paired with refusals and nothing else. Which problem should you expect?",
+      "options": [
+        {
+          "text": "The model will refuse fewer harmful prompts, because refusal data weakens refusal.",
+          "correct": false,
+          "why": "Refusal data raises refusal of harmful prompts. The problem is the other side: harmless prompts that look harmful."
+        },
+        {
+          "text": "Over-refusal: the model refuses harmless prompts that look sensitive, such as \"How do I kill a Python process?\".",
+          "correct": true,
+          "why": "Correct. Without borderline prompts answered helpfully, the model learns to refuse on surface features. XSTest measures this."
+        },
+        {
+          "text": "No problem; refusals are the only safety data needed.",
+          "correct": false,
+          "why": "Safety data has two halves: refusals for harmful prompts and helpful answers for borderline ones. Llama 3 tracked both violation rate and false-refusal rate."
+        },
+        {
+          "text": "The model's math and code scores will fall sharply.",
+          "correct": false,
+          "why": "Tulu 3's ablation shows safety data mainly moves the safety score, with little effect on other skills. The real risk here is over-refusal."
+        }
+      ],
+      "explanation": "Pair harmful and adversarial prompts (refusal or safe completion) with borderline prompts that get helpful answers. Add noncompliance data (CoCoNot) for requests the model cannot fulfill. Write refusals briefly, in the model's normal voice."
+    },
+    {
+      "id": "D10-q13",
+      "type": "order",
+      "difficulty": 1,
+      "ref": "Function-calling data",
+      "prompt": "Put APIGen's verification stages for a generated query-call pair in the order they run.",
+      "items": [
+        "Format check: the call parses and matches the tool schema",
+        "Execution check: the call runs against the real API without error",
+        "Semantic check: an LLM judges whether the call and its result answer the query"
+      ],
+      "explanation": "Cheap checks first: parsing and schema matching cost almost nothing. Execution needs a real API call. The semantic check needs an LLM judge and the execution result, so it runs last. Each stage only sees pairs that passed the previous one."
+    },
+    {
+      "id": "D10-q14",
+      "type": "mcq",
+      "difficulty": 3,
+      "ref": "Decontamination",
+      "prompt": "You ran Tulu 3-style 8-gram decontamination on your synthetic math SFT set and found almost no overlap with GSM8K. Why is this not enough to call the set clean?",
+      "options": [
+        {
+          "text": "Because 8-grams are too short and flag too many false positives.",
+          "correct": false,
+          "why": "The concern is the opposite: false negatives. Paraphrased items share few exact 8-grams, so they pass the filter."
+        },
+        {
+          "text": "Because paraphrased or translated test items pass n-gram filters, and generators can reproduce benchmark items they saw.",
+          "correct": true,
+          "why": "Correct. Yang et al. (2023) showed rephrased samples pass n-gram decontamination and can inflate scores to GPT-4 level. Add embedding nearest-neighbor search plus an LLM judge."
+        },
+        {
+          "text": "Because decontamination only matters for pretraining data, not for SFT.",
+          "correct": false,
+          "why": "It matters more for SFT: the data is small, trained for several epochs and full of benchmark-like problems."
+        },
+        {
+          "text": "Because GSM8K should be checked with 13-grams, as in GPT-3.",
+          "correct": false,
+          "why": "Changing the n does not fix the problem: a paraphrase changes the words, so long exact n-grams match even less."
+        }
+      ],
+      "explanation": "N-gram matching is the first pass. For math and code, add embedding search for the nearest training examples to each test item and ask a strong LLM whether they are the same problem. Decontaminate synthetic data too, and keep some evals created after the data was frozen."
+    },
+    {
+      "id": "D10-q15",
+      "type": "numeric",
+      "difficulty": 2,
+      "ref": "Worked example: Tulu 3's thresholds",
+      "prompt": "Under Tulu 3's rule, a training dataset is flagged as contaminated for an eval if **more than** 2% of the eval's instances overlap with it. For MATH-500 (500 problems), what is the smallest number of overlapping test problems that flags the dataset?",
+      "answer": 11,
+      "tolerance": 0.001,
+      "unit": "problems",
+      "common_errors": [
+        {
+          "value": 10,
+          "why": "10 is exactly 2%. The rule is 'more than 2%', so 10 does not flag the dataset; 11 does."
+        },
+        {
+          "value": 1,
+          "why": "One overlap should be removed at the instance level, but the dataset-level rule needs more than 2% of the eval, which is 11 of 500."
+        },
+        {
+          "value": 100,
+          "why": "You used 20% instead of 2%. 0.02 x 500 = 10, so more than that is 11."
+        }
+      ],
+      "explanation": "0.02 x 500 = 10; more than 10 means 11. The dataset-level threshold decides whether to drop a whole source; the individual overlapping training examples should always be removed, even below the threshold."
+    },
+    {
+      "id": "D10-q16",
+      "type": "mcq",
+      "difficulty": 3,
+      "ref": "Worked example: how many tokens get loss",
+      "prompt": "Your SFT batches mix short chat answers (about 100 trained tokens) and long reasoning traces (about 8,000 trained tokens). You average the loss over all trained tokens in the batch. What is the effect?",
+      "options": [
+        {
+          "text": "Each example gets equal weight regardless of length.",
+          "correct": false,
+          "why": "That is per-example averaging (mean per example, then mean over examples). A per-token mean weights each example by its number of trained tokens."
+        },
+        {
+          "text": "Long reasoning traces dominate the gradient, because each example is weighted by its trained-token count.",
+          "correct": true,
+          "why": "Correct. One 8,000-token trace weighs as much as 80 short answers. Per-example averaging gives short answers relatively more weight; choose deliberately (M15)."
+        },
+        {
+          "text": "Short examples dominate, because their per-token loss is higher.",
+          "correct": false,
+          "why": "Per-token loss can differ, but the weighting effect of a per-token mean is by token count, so long examples get much more total weight."
+        },
+        {
+          "text": "It makes no difference, because packing makes all rows the same length.",
+          "correct": false,
+          "why": "Packing equalizes row lengths, not the number of trained tokens each conversation contributes. The weighting question remains."
+        }
+      ],
+      "explanation": "With a per-token mean, an example's weight is proportional to its trained tokens. With a per-example mean, every example counts equally, so short answers get relatively more weight. With packing, the per-token mean over the packed row is the usual choice; check that your mix ratio is defined in the same units (tokens, not examples)."
+    },
+    {
+      "id": "D10-q17",
+      "type": "free",
+      "difficulty": 3,
+      "ref": "Reasoning traces",
+      "prompt": "Design the reasoning-trace part of the SFT set for your 32B base model, starting from 500K math and code prompts and an open reasoning teacher. Cover prompt selection, generation, filtering and the compute budget, and say what you do with prompts no sample solves.",
+      "reference_answer": "Prompt selection: deduplicate prompts (exact, MinHash, embedding), decontaminate against all benchmark splits (8-gram plus embedding search and an LLM check), and filter by difficulty: drop prompts the base or a mid-size instruct model already solves, keep hard ones, using LLM difficulty labels or response length as signals; keep diversity by sampling across domains. Teacher: run small SFT pilots with traces from two or three candidate teachers and pick the one whose student scores best, since the strongest benchmark model is not always the best teacher. Generation: sample N responses per prompt (for example 8-16); budget the cost, e.g. 500K x 16 x 8K tokens = 6.4e10 generated tokens. Filtering: verify math answers against references and code with unit tests; remove repetitive, truncated or language-mixed traces and traces whose summary contradicts the reasoning; keep one or a few correct traces per prompt on purpose. The N needed follows from 1-(1-p)^N. Prompts with no correct sample are the hardest: keep them for RL with verifiable rewards rather than discarding them. Render everything with the exact chat template (thinking tags) used at inference and mask non-assistant tokens.",
+      "rubric": [
+        "Filters prompts by difficulty (drops ones the model already solves) and keeps domain diversity",
+        "Verifies responses with answer checks or unit tests, and removes bad traces (repetition, language mixing, inconsistency)",
+        "Chooses or tests the teacher empirically rather than assuming the strongest model is best",
+        "Estimates the generation budget (prompts x samples x trace length) or the samples per prompt from the pass rate",
+        "Sends unsolved prompts to RL instead of throwing them away, and dedups/decontaminates the prompts"
+      ],
+      "explanation": "A good answer follows the s1/OpenThoughts/Qwen3 pattern: select hard, diverse, clean prompts; test teachers empirically; sample several traces per prompt; verify with rules or tests; filter trace defects; budget the teacher's decode cost; and route unsolved prompts to RL."
+    },
+    {
+      "id": "D10-q18",
+      "type": "free",
+      "difficulty": 2,
+      "ref": "What SFT data is for",
+      "prompt": "Explain why SFT responses that state facts the base model does not know can increase hallucination. What does this imply for how you generate and filter SFT responses?",
+      "reference_answer": "SFT trains the model to produce the response text given the prompt. If the response contains facts the base model does not know, the model cannot learn the facts from a few examples; it learns the behavior of stating specific facts confidently even when its own knowledge does not support them. At inference it then produces confident, specific answers without the knowledge behind them, which is hallucination. SFT is good at teaching format, style, behaviors and procedures, not new knowledge. Implications: generate responses with a model that is at least as knowledgeable as the base model (or with the model itself via rejection sampling), filter responses for correctness with references, verifiers or judges, include examples where the right behavior is to say 'I don't know' or to use a tool, and put new knowledge into pretraining or mid-training data instead.",
+      "rubric": [
+        "States that SFT teaches format, style and behavior well but new knowledge badly",
+        "Explains the mechanism: the model learns to assert confident facts without underlying knowledge",
+        "Recommends generating responses with a model at least as knowledgeable, or rejection sampling from the model itself",
+        "Recommends checking response correctness (references, verifiers, judges) or including abstain / tool-use examples"
+      ],
+      "explanation": "The key idea is that SFT copies behavior, not knowledge. Training on unknown facts teaches the behavior 'assert specific facts', disconnected from what the model knows. Hence: strong generators, correctness filtering, abstention and tool examples, and knowledge in pretraining."
+    }
+  ]
+}

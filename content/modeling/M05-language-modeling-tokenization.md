@@ -67,7 +67,7 @@ The shift by one is the whole trick: input position $t$ is trained to predict th
 During training, the model sees the **true** prefix $x_{<t}$ at every position, never its own samples. This is **teacher forcing**. It has two consequences.
 
 1. **Parallelism.** Because every prefix is known in advance, all $T$ predictions in a sequence are computed in one forward pass. A causal mask (M06) makes sure position $t$ cannot look at positions $> t$, so the $T$ predictions are independent problems that share computation. This is why training on a 4,096- or 8,192-token sequence costs one pass, while generating 8,192 tokens costs 8,192 sequential steps.
-2. **Exposure bias.** At inference time the model conditions on its own earlier outputs, which it never saw during training. Errors can compound. In practice this matters less than early sequence-to-sequence papers feared: large models trained on huge corpora see enough variety, and post-training (SFT, RL; see M15 and M17) trains on the model's own outputs.
+2. **Exposure bias.** At inference time the model conditions on its own earlier outputs, which it never saw during training. Errors can compound. In practice this matters less than early sequence-to-sequence papers feared, and RL post-training (M17) trains on the model's own outputs.
 
 Teacher forcing does not mean the model "cheats": the target at position $t$ is never part of its own input.
 
@@ -113,7 +113,7 @@ An $n$-gram model conditions on the previous $n-1$ symbols. Its table has $V^n$ 
 - The context is capped at $n-1$ symbols, so long-range dependencies (a variable defined 500 tokens earlier) are invisible.
 - There is no sharing between similar contexts: "the cat sat" and "the kitten sat" are unrelated rows.
 
-Neural LMs solve the last two problems by mapping contexts to dense vectors (Bengio et al., 2003) and, with attention, by reading the whole context (M06). n-grams are not dead, though. They are a useful sanity baseline for a new data pipeline or tokenizer, KenLM 5-gram perplexity is still used as a data-quality filter (see D05), and **infini-gram** (Liu et al., 2024) uses suffix arrays to serve unbounded-$n$ counts over trillions of tokens — useful for contamination checks and for analyzing what a corpus contains.
+Neural LMs solve the last two problems by mapping contexts to dense vectors (Bengio et al., 2003) and, with attention, by reading the whole context (M06). n-grams are not dead, though. They are a useful sanity baseline for a new data pipeline or tokenizer, KenLM 5-gram perplexity is still used as a data-quality filter (see D05), and **infini-gram** (Liu et al., 2024) uses suffix arrays to serve unbounded-$n$ counts over trillions of tokens — useful for contamination checks and for analyzing what a corpus contains. In 2026 n-grams also came back *inside* the network: DeepSeek's **Engram** (January 2026) adds hashed n-gram embedding tables looked up in $O(1)$, and Qwen4-35B-A3B (December 2026) ships one at layer 2, so attention and MLPs spend less capacity on local statistics (M11).
 
 ## Measuring a language model: perplexity and bits-per-byte
 
@@ -251,7 +251,7 @@ merges = train_bpe(text, 270)
 print(encode("the cat sat", merges))   # 11 bytes -> 3 tokens
 ```
 
-Two details matter. Words are counted once with a frequency (`Counter`), so the trainer does not loop over every occurrence. And `decode` may produce bytes that are not valid UTF-8 (for example if a model emits half of a multi-byte character), which is why `errors="replace"` is there.
+Two details matter. Words are counted once with a frequency (`Counter`), not looped over per occurrence. And `decode` may produce bytes that are not valid UTF-8 (for example if a model emits half of a multi-byte character), which is why `errors="replace"` is there.
 
 ### WordPiece
 
@@ -261,12 +261,12 @@ Two details matter. Words are counted once with a frequency (`Counter`), so the 
 
 The **Unigram** language model tokenizer (Kudo, 2018) works top-down. Start with a large candidate vocabulary (for example all frequent substrings). Model a string's probability as the product of independent token probabilities, $p(\mathbf{s}) = \prod_i p(s_i)$, fit the $p(s_i)$ with EM over all possible segmentations, then repeatedly delete the tokens whose removal hurts the corpus likelihood least, until the target size is reached. Encoding picks the most probable segmentation with the Viterbi algorithm. Because it defines a distribution over segmentations, you can also *sample* segmentations during training (**subword regularization**), which makes models more robust to segmentation noise.
 
-**SentencePiece** (Kudo and Richardson, 2018) is a library, not an algorithm: it implements both BPE and Unigram, treats the input as a raw stream (whitespace becomes the visible symbol `▁`, so no language-specific pre-splitting is needed), and supports **byte fallback** (characters outside the vocabulary are encoded as their UTF-8 bytes). Llama 1 and 2 used SentencePiece BPE with 32k tokens, split all numbers into single digits and used byte fallback; Gemma 3 uses a SentencePiece tokenizer with split digits, preserved whitespace and byte-level encodings, with a 262k vocabulary.
+**SentencePiece** (Kudo and Richardson, 2018) is a library, not an algorithm: it implements both BPE and Unigram, treats the input as a raw stream (whitespace becomes the visible symbol `▁`, so no language-specific pre-splitting is needed), and supports **byte fallback** (characters outside the vocabulary are encoded as their UTF-8 bytes). Llama 1 and 2 used SentencePiece BPE with 32k tokens, split all numbers into single digits and used byte fallback; Gemma 3 (2025) and Gemma 4 (July 2026) use the Gemini SentencePiece tokenizer with split digits, preserved whitespace and byte-level encodings, with a 262k vocabulary.
 
 | Algorithm | Direction | Merge/selection criterion | Encode | Used by (examples) |
 |---|---|---|---|---|
 | BPE (char) | bottom-up | most frequent pair | replay merges | original NMT, Llama 2 (via SentencePiece) |
-| Byte-level BPE | bottom-up | most frequent pair over bytes | replay merges | GPT-2/4, Llama 3, Qwen3, DeepSeek-V3, gpt-oss, OLMo 2 |
+| Byte-level BPE | bottom-up | most frequent pair over bytes | replay merges | GPT-2/4, Llama 3, Qwen3/3.5, DeepSeek-V3/V4, gpt-oss, OLMo 2 |
 | WordPiece | bottom-up | likelihood gain $c(ab)/(c(a)c(b))$ | greedy longest match | BERT |
 | Unigram | top-down | prune least-useful tokens (EM) | Viterbi, or sampled | T5, many SentencePiece models |
 
@@ -298,7 +298,7 @@ The important changes: contractions are case-insensitive; **numbers are split in
 - Chat roles and turns for post-training (M15): e.g. `<|im_start|>`/`<|im_end|>` in Qwen, `<|start_header_id|>` in Llama 3, the harmony-format tokens in gpt-oss's `o200k_harmony` (201,088 tokens in total).
 - Fill-in-the-middle markers for code (`<|fim_prefix|>`, `<|fim_middle|>`, `<|fim_suffix|>`), tool-call and "thinking" delimiters, and reserved unused ids for later.
 
-Two rules. First, reserve generously before pretraining: adding ids later means resizing the embedding and output matrices, and new rows start untrained. Llama 3 reserved 256 special ids, which is why its vocabulary is 128,256 rather than 128,000. Second, user text must never be able to produce a special token: if the string "<|im_end|>" typed by a user encodes to the real control token, that is a prompt-injection hole. Tokenizer libraries therefore encode special-token strings as plain text by default, or make it explicit (`tiktoken` raises an error unless you pass `allowed_special`).
+Two rules. First, reserve generously before pretraining: adding ids later means resizing the embedding and output matrices, and new rows start untrained. Llama 3 reserved 256 special ids, which is why its vocabulary is 128,256 rather than 128,000. Second, user text must never be able to produce a special token: if the string "<|im_end|>" typed by a user encodes to the real control token, that is a prompt-injection hole. Tokenizer libraries therefore encode special-token strings as plain text by default, or make it explicit (`tiktoken` raises an error unless you pass `allowed_special`). Because a wrong chat template silently hurts a model, Qwen4 (December 2026) ships its chat format as Python code (`encoding_qwen4.py`) on top of the unchanged Qwen3.5 vocabulary, and keeps a Jinja template only for backward compatibility.
 
 ### Vocabulary size trade-offs
 
@@ -310,15 +310,15 @@ Vocabulary size $V$ trades off three things.
 
 **3. Undertrained rare tokens (favors smaller $V$).** Each embedding row only learns from the tokens where it appears. With a very large vocabulary trained on a corpus that does not match, many rows see few updates; this is where glitch tokens come from (below).
 
-Tao et al. (2024) fit scaling laws that include vocabulary size, training models from 33M to 3B parameters, and found that the compute-optimal vocabulary grows with compute: they predicted Llama 2 70B's optimal vocabulary should have been at least 216k, about 7x its actual 32k. The industry moved the same way: GPT-2 (2019) 50k, Llama 2 (2023) 32k, Llama 3 (2024) 128k, Qwen3 (2025) 151,669, Kimi K2 (2025) 163,840 rows, gpt-oss (2025) 201,088, Gemma 3 (2025) 262k.
+Tao et al. (2024) fit scaling laws that include vocabulary size, training models from 33M to 3B parameters, and found that the compute-optimal vocabulary grows with compute: they predicted Llama 2 70B's optimal vocabulary should have been at least 216k, about 7x its actual 32k. The industry moved the same way: GPT-2 (2019) 50k, Llama 2 (2023) 32k, Llama 3 (2024) 128k, Qwen3 (2025) 151,669, Kimi K2 (2025) 163,840 rows, gpt-oss (2025) 201,088, Qwen3.5 (February 2026) 248,320 rows, Gemma 3/4 (2025-2026) 262k. Bigger is not mandatory, though: DeepSeek-V4 (April 2026, up to 1.6T parameters) kept DeepSeek-V3's 128K vocabulary and only added a few special tokens.
 
 A practical guide for a 30-40B model:
 
 | Vocabulary | When it fits |
 |---|---|
 | ~32k | Small models (< 1B), English-only, or tight memory. Leaves compression on the table at 32B scale. |
-| ~100k-160k | The common 2024-2026 choice for 7-70B multilingual + code models (Llama 3, Qwen3, DeepSeek-V3, OLMo 2, Kimi K2). Embedding cost is a few percent of a 32B model. |
-| ~200k-262k | Strong multilingual coverage (Gemma 3, gpt-oss). Costs more embedding parameters; pays off if many languages matter. |
+| ~100k-160k | The common 2024-2026 choice for multilingual + code models (Llama 3, Qwen3, DeepSeek-V3/V4, OLMo 2, Kimi K2). Embedding cost is a few percent of a 32B model. |
+| ~200k-262k | Strong multilingual coverage (gpt-oss, Qwen3.5/3.6/Qwen4, Gemma 3/4). Costs more embedding parameters; pays off if many languages matter. |
 
 ### Worked example: what vocabulary size costs a 32B model
 
@@ -338,6 +338,7 @@ The tokenizer is trained on a sample (typically a few to tens of GB of text) of 
 - Compression (bytes per token) on held-out data per language and per domain (web, code, math).
 - Fertility (tokens per word) per language, against a reference tokenizer.
 - Token frequency in the actual pretraining data: tokens that never or almost never occur are glitch-token candidates; remove them or retrain.
+- The same tokenizer files everywhere: pretraining, post-training and serving. OLMo 2 had to retrain its first instruct models because their `tokenizer.json` had lost the base model's pre-tokenization logic. Diff the files; do not trust the class name.
 
 ## Tokenizer pitfalls
 
@@ -346,10 +347,10 @@ The tokenizer is trained on a sample (typically a few to tens of GB of text) of 
 How digits are split shapes how a model does arithmetic. Three common schemes:
 
 - **Unconstrained BPE** (GPT-2): "1234567" may become `123`, `45`, `67` in one context and `12`, `345`, `67` in another, so the same digit position lands in different tokens.
-- **Single digits** (Llama 1/2 and Gemma 3, whose tokenizers split digits): every digit is its own token. Consistent, but numbers become long.
-- **Groups of up to 3 digits, left to right** (GPT-4's `cl100k_base`, Llama 3, OLMo 2): consistent and short, but the grouping starts from the left, so "1234" is `123` `4` while place value is aligned from the right.
+- **Single digits** (Llama 1/2, Gemma 3/4, and Qwen3/3.5, whose regex uses a lone `\p{N}`): every digit is its own token. Consistent, but numbers become long.
+- **Groups of up to 3 digits, left to right** (GPT-4's `cl100k_base`, Llama 3, OLMo 2, DeepSeek-V3/V4): consistent and short, but the grouping starts from the left, so "1234" is `123` `4` while place value is aligned from the right.
 
-Singh and Strouse (2024) showed that this alignment matters: GPT-3.5 and GPT-4 were much more accurate at addition when commas forced right-to-left 3-digit groups (for GPT-4 in their study, 84.4% → 98.9% accuracy on their addition task) because the digits of the addends and the answer then line up in tokens.
+Concretely, `12345678 + 987654 = 13333332` is 26 tokens for the Qwen3.5 tokenizer and 12 for DeepSeek-V4's (`123 456 78 + 987 654 = 133 333 32`). Singh and Strouse (2024) showed that alignment matters: GPT-3.5 (`gpt-3.5-turbo-0301`, 8-shot) added numbers correctly 75.6% of the time with the default left-to-right groups and 97.8% when commas forced right-to-left groups, because the digits of the addends and the answer then line up in tokens. The effect was weaker, but still present, in GPT-4.
 
 ### Whitespace and code
 
@@ -366,6 +367,8 @@ Code is whitespace-heavy. Tokenizers that do not merge runs of spaces (GPT-2's w
 - the model does more sequential steps per word in $X$, and gets less training signal per token of budget.
 
 The fix is in tokenizer training: put enough non-English data in the tokenizer's training sample and give it enough vocabulary. Llama 3 added 28k tokens for non-English languages to a 100k `tiktoken` base and reported better compression and downstream results with no impact on English tokenization.
+
+The pre-tokenization regex matters as much as the vocabulary. In Unicode, the vowel signs and the virama of Devanagari, Tamil and other Indic scripts are *combining marks* (category `\p{M}`), not letters (`\p{L}`). Qwen3's letter rule `[^\r\n\p{L}\p{N}]?\p{L}+` therefore cuts "विशाल" into three pre-tokens at its marks, and no merge can ever join them. Qwen3.5 (February 2026) changed the rule to `[\p{L}\p{M}]+` and grew the vocabulary from 151,669 to about 248k entries (248,320 embedding rows). Measured with the released tokenizer files on one sentence each: Hindi went from 52 to 21 tokens (139 bytes), Tamil from 66 to 28 (156 bytes), and English stayed at 12. The larger vocabulary helps, but without the regex change no vocabulary size could have merged across the marks.
 
 ### Glitch tokens and under-trained tokens
 
@@ -396,9 +399,15 @@ BLT's patch boundaries come from a separately trained entropy model with a hand-
 - A **ratio loss** pushes the fraction of selected positions toward a target compression ratio, so you control how many bytes, on average, form a chunk.
 - A decoder upsamples chunk outputs back to byte positions for next-byte prediction. The whole thing can be stacked into multiple stages (bytes → chunks → larger chunks).
 
-Trained on 100B tokens of FineWeb-Edu and compared at matched compute against GPT-3-Large/XL-sized BPE transformers, a 1-stage byte-level H-Net beat the BPE transformer, and a 2-stage H-Net matched a BPE transformer about twice its size on downstream averages by the paper's description (the paper's own table puts the 870M 2-stage model level with the 1.3B transformer). The gains were larger on Chinese, code and DNA, where BPE heuristics are weaker.
+Trained on 100B tokens of FineWeb-Edu at compute matched to GPT-3-Large/XL-sized BPE transformers, a 1-stage byte-level H-Net beat the BPE transformer, and the 870M-parameter 2-stage H-Net matched the 1.3B transformer on downstream averages. The gains were larger on Chinese, code and DNA, where BPE heuristics are weaker.
 
-Where this leaves you, December 2026: byte-level and dynamic-chunking models are serious research, and they have been shown at up to about 8B parameters. Every open frontier-class model you would compare against (Llama, Qwen, DeepSeek, Kimi, Gemma, gpt-oss, OLMo) still uses a byte-level BPE or SentencePiece tokenizer with 100k-262k entries. For your first 30-40B model, use a well-tested BPE tokenizer and report BPB so you can compare to anything later.
+### Where byte-level models stand, December 2026
+
+- **Scale.** From-scratch, compute-controlled comparisons stop at about 8B parameters (BLT; Aleph Alpha's hierarchical autoregressive transformer, HAT, at 7B). The largest public tokenizer-free model is a *conversion*: in July 2025 Aleph Alpha released a 70B HAT whose 80-layer backbone was initialized from Llama 3.1 70B, with new byte encoder and decoder layers trained on about 118B words. Its chunks are words found by a fixed Unicode word-splitting rule, not learned boundaries.
+- **Decoding speed** is the practical blocker: the local decoder still emits one byte per step. Fast BLT (Meta and Stanford, May 2026) adds a block-wise diffusion objective so that BLT can emit several bytes per step, and reports an estimated memory-bandwidth cost more than 50% below BLT.
+- **No frontier adoption.** Every open frontier-class model you would compare against (Llama, Qwen3.5/Qwen4, DeepSeek-V4, Kimi, Gemma 4, gpt-oss, OLMo) still uses a byte-level BPE or SentencePiece tokenizer with 100k-262k entries.
+
+For your first 30-40B model, use a well-tested BPE tokenizer and report BPB so you can compare to anything later.
 
 ## How frontier labs do it
 
@@ -408,20 +417,23 @@ Where this leaves you, December 2026: byte-level and dynamic-chunking models are
 | Llama 3 / 3.1 (2024) | `tiktoken` byte-level BPE | 128k (+256 special = 128,256) | 100k from `tiktoken` + 28k non-English; 3.17 → 3.94 chars/token in English vs Llama 2 |
 | OLMo 2 (2024-25) | byte-level BPE | `cl100k`-based, ~100k (embedding padded to 100,352 rows) | adopted GPT-4's pre-tokenizer and vocabulary, citing Tao et al.; gains on a 1B ablation |
 | DeepSeek-V3 (Dec 2024) | byte-level BPE | 128K (embedding 129,280 rows) | pretokenizer tuned for multilingual compression; combined punctuation+newline tokens, randomly split during training to fight token-boundary bias |
-| Qwen3 (2025) | byte-level BPE | 151,669 (embedding 151,936 rows) | same tokenizer family since Qwen 1; 119 languages |
-| Gemma 3 (2025) | SentencePiece | 262k | split digits, preserved whitespace, byte-level encodings; shared with Gemini 2.0 |
+| DeepSeek-V4 (Apr 2026) | V3 tokenizer | 128K (129,280 rows) | a few new special tokens for context construction; V3's token splitting and fill-in-the-middle kept; 3-digit number groups |
+| Qwen3 (2025) | byte-level BPE | 151,669 (embedding 151,936 rows) | same tokenizer family since Qwen 1; single digits; 119 languages |
+| Qwen3.5 / 3.6 / Qwen4 (Feb-Dec 2026) | byte-level BPE | ~248k (248,320 rows) | combining marks joined to letters in the regex; 201 languages and dialects; Qwen4 adds a separate 10M-entry n-gram embedding table (M11) |
+| Gemma 3 (2025), Gemma 4 (Jul 2026) | SentencePiece | 262k | split digits, preserved whitespace, byte-level encodings; shared with Gemini |
 | gpt-oss (Aug 2025) | `o200k_harmony` byte-level BPE | 201,088 | `o200k` (GPT-4o) plus harmony chat-format tokens |
 | Kimi K2 (2025) | not described in the report | 163,840 embedding rows in the released config | an example of a ~160k vocabulary at 1T total parameters |
 
 Patterns worth copying:
 
 - **Byte-level BPE with a GPT-4-style regex** is the default. SentencePiece remains common at Google.
-- **Vocabulary 128k-262k** for models in the 7B-1T range; nobody training a new 30B+ model in 2025-2026 uses 32k.
-- **Train the tokenizer on the pretraining mixture**, with extra weight on languages and code you care about, and measure compression per language.
+- **Vocabulary 128k-262k** for models in the 7B-1.6T range; 32k vocabularies (Llama 2 era) are superseded for any new 30B+ model.
+- **Keep the tokenizer across generations.** DeepSeek used one tokenizer from V3 to V4; Qwen kept one tokenizer family from Qwen 1 to Qwen3, then one tokenizer from Qwen3.5 to Qwen4. A new tokenizer means re-tokenizing all data and new ablations, so labs change it rarely and on purpose (Qwen3.5's change came with the move to 201 languages).
+- **Train the tokenizer on the pretraining mixture**, with extra weight on languages and code you care about, and measure compression per language. Check that the regex does not split words inside a script (combining marks).
 - **Pad the embedding** to a multiple of 64 or 128 for matmul efficiency (Qwen3 151,669 → 151,936 rows).
 - **Reserve special tokens** up front for chat, tools, thinking and FIM.
 - **Report bits-per-byte** when comparing models with different tokenizers; the BLT and H-Net papers both do.
-- **Research direction:** SuperBPE (Liu et al., 2025) lets late merges cross whitespace, giving "superword" tokens; at a fixed 200k vocabulary it encoded text with up to 33% fewer tokens and an 8B model trained with it improved downstream averages. Byte-level models (BLT, H-Net) remove the tokenizer completely. Neither is standard in released frontier models yet.
+- **Research direction:** SuperBPE (Liu et al., 2025) lets late merges cross whitespace, giving "superword" tokens; at a fixed 200k vocabulary it encoded text with up to 33% fewer tokens and an 8B model trained with it improved downstream averages. Byte-level models (BLT, H-Net, HAT) remove the tokenizer completely. Neither is standard in released frontier models as of December 2026.
 
 ## Common mistakes and misconceptions
 
@@ -429,10 +441,10 @@ Patterns worth copying:
 - "Teacher forcing means the model sees the answer" → The target at position $t$ is never in the input at position $t$; the causal mask and the one-position shift guarantee it. Teacher forcing only means the *prefix* is the true text, not the model's samples.
 - "A bigger vocabulary is free compression" → Each row costs $d$ parameters twice (input and output if untied), the output head costs $2dV$ FLOPs per token, and rare tokens are under-trained. The optimum grows with compute; 128k-160k is typical at 30B.
 - "The tokenizer is a preprocessing detail you can fix later" → The vocabulary, regex and special tokens are baked into the embedding matrix and into every token the model has seen. Changing them means retraining or an expensive vocabulary-transfer procedure.
-- "Byte-level BPE and character-level BPE are the same" → Byte-level BPE starts from 256 bytes, so it can never produce an unknown token; character-level BPE starts from Unicode characters and needs `<UNK>` or byte fallback for rare characters.
 - "Splitting numbers into digits is obviously best" → It is consistent but makes numbers long; 3-digit groups are shorter but should align with place value. Measure arithmetic on small ablations before choosing.
 - "Glitch tokens are a model bug" → They are a data mismatch: tokens frequent in the tokenizer's training data but rare in the model's. Train both on the same mixture and audit token counts.
-- "Tokenizer-free models have already replaced BPE" → As of December 2026 they are research results at up to about 8B parameters; released frontier models still use BPE or SentencePiece.
+- "Tokenizer-free models have already replaced BPE" → As of December 2026, from-scratch comparisons reach about 8B parameters and the largest public model (70B HAT) is a conversion of Llama 3.1; released frontier models still use BPE or SentencePiece.
+- "Vocabulary size is the only knob for multilingual fertility" → The pre-tokenization regex sets hard limits: if it splits words at combining marks, no merge can repair it (Qwen3 → Qwen3.5 Hindi: 52 → 21 tokens per sentence).
 
 ## Lab
 
@@ -456,7 +468,7 @@ LAB_TARGET=exercise uv run pytest tests/labs/test_l02_bpe.py      # your attempt
 - [Byte Latent Transformer: Patches Scale Better Than Tokens (Pagnoni et al., 2024)](https://arxiv.org/abs/2412.09871) — entropy patching and FLOP-controlled byte-level scaling to 8B.
 - [Dynamic Chunking for End-to-End Hierarchical Sequence Modeling (Hwang et al., 2025)](https://arxiv.org/abs/2507.07955) — H-Net: learned chunk boundaries.
 - [SuperBPE: Space Travel for Language Models (Liu et al., 2025)](https://arxiv.org/abs/2503.13423) — superword tokens that cross whitespace.
-- [Infini-gram (Liu et al., 2024)](https://arxiv.org/abs/2401.17377) — unbounded n-gram counts over trillions of tokens with suffix arrays.
+- [Fast Byte Latent Transformer (Kallini et al., 2026)](https://arxiv.org/abs/2605.08044) — block-wise diffusion and self-speculation to fix slow byte-by-byte decoding.
 
 ## Key terms
 
@@ -480,3 +492,5 @@ LAB_TARGET=exercise uv run pytest tests/labs/test_l02_bpe.py      # your attempt
 - **Token boundary bias** — distortion when a prompt ends mid-way through what would normally be one token (e.g. a trailing space).
 - **Entropy patching** — BLT's method of starting a new byte patch where a small byte LM finds the next byte hard to predict.
 - **Dynamic chunking** — H-Net's learned, differentiable method of choosing chunk boundaries inside the model.
+- **Combining mark** — a Unicode character (category `\p{M}`, e.g. a Devanagari vowel sign) that attaches to the preceding letter; a regex that treats it as a non-letter splits words.
+- **HAT** — hierarchical autoregressive transformer: a byte encoder pools each word into one vector for a large backbone, and a byte decoder predicts the next word's bytes.

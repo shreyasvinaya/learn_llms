@@ -88,7 +88,7 @@
     {
       "id": "O02-q04",
       "type": "numeric",
-      "difficulty": 2,
+      "difficulty": 1,
       "prompt": "Mixed-precision AdamW needs about 16 bytes per parameter of model state (weights, grads, FP32 master weights, two Adam moments). For a 32B model fully sharded (FSDP / ZeRO-3) across 64 GPUs, how many GB of model state does each GPU hold? (Ignore activations; use 1 GB = $10^9$ bytes.)",
       "answer": 8.0,
       "tolerance": 0.02,
@@ -195,7 +195,7 @@
         {
           "text": "Whether the 32B run will be free of loss spikes with your parallelism layout",
           "correct": true,
-          "why": "Right. Spikes get more frequent with size (OLMo 2 observed this), and parallelism/communication only show up at scale. That is what the 7B rehearsal and early-32B monitoring are for."
+          "why": "Right. Stability depends on scale and on the parallel layout, and neither exists at 1B: Marin's spikes appeared in its 32B run, and communication or sharding bugs only show up on hundreds of GPUs. That is what the 7B rehearsal and early-32B monitoring are for."
         },
         {
           "text": "Which of two web-filtering pipelines gives better data",
@@ -265,7 +265,7 @@
         {
           "text": "Check for test-set contamination in the cooldown data and compare scores across prompt formats",
           "correct": true,
-          "why": "Right. A big gain on one benchmark only is a contamination alarm. Marin's first 32B cooldown leaked GSM8K test items via a cached data bundle, which distorted GSM8K under the default prompt."
+          "why": "Right. A big gain on one benchmark only is a contamination alarm. Marin's first 32B cooldown leaked GSM8K test items through a cached data bundle; the model learned the leaked format, so GSM8K became strongly prompt-format-dependent. Comparing prompt formats exposes exactly this."
         },
         {
           "text": "Publish the result; cooldowns often give large jumps",
@@ -289,32 +289,32 @@
     {
       "id": "O02-q11",
       "type": "mcq",
-      "difficulty": 1,
-      "prompt": "In Marin's 32B run, which change finally ended the repeated loss spikes?",
+      "difficulty": 3,
+      "ref": "RL and post-training risks (new in 2026)",
+      "prompt": "Your GRPO run on a 30B MoE uses vLLM for rollouts and FSDP for training. Reward climbs for about 100 steps, then collapses. You log the per-token ratio $\\pi_{\\text{train}}/\\pi_{\\text{rollout}}$ on the sampled tokens *before* any update (same weights in both engines) and see a long tail far from 1. What is the most likely cause, and the first fix?",
       "options": [
         {
-          "text": "Switching to a Qwen3-style architecture with QK-norm (warm-started from the existing checkpoint)",
+          "text": "Train-inference mismatch; mask or truncate extreme-ratio tokens and replay the rollout's expert routes",
           "correct": true,
-          "why": "Right. Spikes disappeared entirely after the switch, after a one-time loss penalty that recovered in ~10B tokens."
+          "why": "Right. With identical weights the ratio should be 1. A long tail means the engines compute different probabilities (kernels, precision, and for MoE different expert routing), so the 'on-policy' update is off-policy. Truncated importance sampling or token masking, routing replay and matched precision are the standard fixes; log the train-vs-rollout KL every step."
         },
         {
-          "text": "Tighter gradient clipping (1.0 → 0.2)",
+          "text": "The learning rate is too high; halve it and restart from the last good checkpoint",
           "correct": false,
-          "why": "It softened spikes but did not remove them. Clipping treats the symptom (big gradients), not the cause (attention-logit growth)."
+          "why": "A too-high LR shows up as large changes between consecutive policies. It cannot make two engines disagree on the same weights before any update, which is what the logged ratio measures. Halving the LR would only slow the collapse."
         },
         {
-          "text": "Skipping bad steps and restarting from earlier checkpoints",
+          "text": "Reward hacking; add a reward-hack classifier and filter the flagged episodes",
           "correct": false,
-          "why": "Partial mitigation only; the spikes came back. Rewinding hides root causes."
+          "why": "Reward hacking makes reward rise while true quality does not; it does not change the probabilities two engines assign to the same tokens. A hack classifier is good practice, but it does not fix this signal."
         },
         {
-          "text": "Switching the optimizer to Muon",
+          "text": "The GRPO group is too small, so advantages are noisy; sample 64 answers per prompt",
           "correct": false,
-          "why": "Marin tried Muon; it gave temporary relief and then diverged. (Kimi K2 made Muon stable by adding QK-clip, which is again a fix on query-key logits.)"
+          "why": "Noisy advantages slow learning but do not create a systematic gap between rollout and training probabilities. Bigger groups cost more rollouts and leave the mismatch in place."
         }
       ],
-      "explanation": "Lesson: fix root causes in the architecture/optimizer (QK-norm, QK-clip, z-loss), and test the fix before the main run. Marin's own takeaway was that testing QK-norm earlier would have saved compute.",
-      "ref": "Training instabilities"
+      "explanation": "Diagnose with the measurement: a ratio far from 1 on identical weights means the rollout engine and the trainer disagree. In 2025-2026 this train-inference mismatch was the main cause of RL collapse, worst for MoE because a small numeric difference can flip the chosen expert. Fixes: truncated importance sampling or masking of extreme-ratio tokens, rollout routing replay, and the same precision in rollout and training."
     },
     {
       "id": "O02-q12",
@@ -343,7 +343,7 @@
           "why": "lighteval runs benchmarks; it does not train models."
         }
       ],
-      "explanation": "Stack: datatrove (data) → Megatron-LM / TorchTitan (pretraining) → TRL (SFT/DPO) → verl / OpenRLHF (RL) → vLLM / SGLang (serving) → lighteval / Inspect (eval).",
+      "explanation": "Stack: datatrove (data) → Megatron-LM / TorchTitan (pretraining) → TRL (SFT/DPO) → verl / OpenRLHF / slime / NeMo RL (RL and on-policy distillation, with environments from NeMo Gym, OpenEnv or verifiers) → vLLM / SGLang (serving and rollouts) → lighteval / Inspect (eval).",
       "ref": "One tool per stage"
     },
     {
@@ -379,32 +379,32 @@
     {
       "id": "O02-q14",
       "type": "mcq",
-      "difficulty": 1,
-      "prompt": "You want to study a recipe where the weights, all pretraining/mid-training/post-training data and the training code of a 32B *reasoning* model are released. Which should you read first?",
+      "difficulty": 2,
+      "ref": "Glue you must build yourself",
+      "prompt": "You trained your own 160K-entry BPE tokenizer for your 32B model. You now want to improve the model with on-policy distillation that matches full next-token distributions (as DeepSeek-V4 does), using a strong open teacher that has a different 152K-entry tokenizer. What is the main problem?",
       "options": [
         {
-          "text": "OLMo 3 (Think 32B)",
+          "text": "The two models predict distributions over different token sets, so the per-token KL is not defined",
           "correct": true,
-          "why": "Right. OLMo 3 releases the full model flow (Dolma 3, Dolmino, Longmino, Dolci, code, checkpoints) including the 32B Think model."
+          "why": "Right. Token-level distillation compares the teacher's and the student's probability for each next token, which needs the same vocabulary. Without a shared tokenizer you must fall back to sequence-level distillation (SFT on teacher text) or a special cross-tokenizer alignment method."
         },
         {
-          "text": "Qwen3-32B",
+          "text": "On-policy distillation only works when the teacher is smaller than the student",
           "correct": false,
-          "why": "Qwen3 releases weights and a technical report but not the training data; it is open-weight, not fully open."
+          "why": "Backwards. The teacher is normally the stronger, larger model; the student learns from its token-level judgements."
         },
         {
-          "text": "DeepSeek-R1",
+          "text": "The student's bigger vocabulary needs too much GPU memory for the logits",
           "correct": false,
-          "why": "R1 is open-weight with a detailed paper, but its data is not released and it is a 671B MoE, not a 32B model."
+          "why": "A 160K vs 152K vocabulary changes logit memory by about 5%. Size is not the issue; even two vocabularies of equal size with different merges would not line up."
         },
         {
-          "text": "SmolLM3",
+          "text": "Nothing; KL divergence can compare any two probability distributions",
           "correct": false,
-          "why": "SmolLM3 is fully open but 3B, not 32B. Great for reproducing at small scale, not the 32B reasoning reference."
+          "why": "KL compares two distributions over the *same* outcomes. Token 1,234 in one vocabulary is a different string from token 1,234 in the other, so the comparison is meaningless without an alignment."
         }
       ],
-      "explanation": "Use fully open recipes (OLMo, SmolLM, Marin) to see every decision, and open-weight reports (Qwen3, DeepSeek, Kimi, Llama) for ideas proven at larger scale.",
-      "ref": "Open recipes to study closely"
+      "explanation": "Plan distillation early: if you want logit-level or on-policy distillation from an open teacher, either adopt that teacher's tokenizer or pick a teacher family that shares yours. Sequence-level distillation (SFT on teacher outputs) works across tokenizers but loses the dense per-token signal."
     },
     {
       "id": "O02-q15",
@@ -441,12 +441,12 @@
       "type": "free",
       "difficulty": 3,
       "prompt": "You have a $3M compute budget at $2 per H100-hour and must release a dense model in about 9 months. Propose the model size, pretraining tokens, cluster size and how you split the budget. Show the key calculation.",
-      "reference_answer": "$3M / $2 = 1.5M H100-hours. Reserve ~20% (~300K) for ablations (125M/1B), a 7B rehearsal (~60K), mid-training/long context (~50K), RL (~100K) and failures, leaving ~1.2M GPU-hours for the main run. At 40% MFU each H100 delivers 3.96e14 FLOP/s, so the main run gives 1.2e6 × 3600 × 3.96e14 ≈ 1.7e24 FLOPs. With C = 6ND: a 32B model gets D ≈ 1.7e24 / (6 × 32e9) ≈ 8.9T tokens (~280 tokens/param, well above Chinchilla's 640B); a ~20B model would get ~14T tokens. I would pick 32B on ~9T tokens (comparable to OLMo 2/Marin 32B's ~6T, so competitive) or ~24-27B if inference cost matters more. Cluster: 1.2M GPU-hours on 512 H100s ≈ 98 days, fitting a ~9-month plan with 2 months of data work/ablations before and ~2 months of post-training/eval after; 1,024 GPUs would halve the run time if available. Keep dense to reduce risk.",
+      "reference_answer": "$3M / $2 = 1.5M H100-hours. Reserve ~25% (~400K) for ablations (125M/1B, ~5K), a 7B rehearsal (~60K), mid-training and long context (~50K), RL specialists plus distillation (~120K, about 10% of the main run, as DeepSeek-V3.2's >10% suggests), evals (~20K) and failures/restarts (~110K), leaving ~1.1M GPU-hours for the main run. At 40% MFU each H100 delivers 3.96e14 FLOP/s, so the main run gives 1.1e6 × 3600 × 3.96e14 ≈ 1.6e24 FLOPs. With C = 6ND: a 32B model gets D ≈ 1.6e24 / (6 × 32e9) ≈ 8.2T tokens (~250 tokens/param, far above Chinchilla's 640B and above OLMo 3 32B's 5.5T); a ~20B model would get ~13T tokens. I would pick 32B on ~8T tokens, or ~24B if inference cost matters more. Cluster: 1.1M GPU-hours on 512 H100s ≈ 90 days, which fits a ~9-month plan with ~2.5 months of data work and ablations before and ~2 months of post-training and evals after; 1,024 GPUs would halve the run time if available. Keep it dense to reduce risk (OLMo 3 32B cost about $2.75M end to end, a useful sanity check).",
       "rubric": [
-        "Converts budget to GPU-hours correctly (~1.5M) and reserves a explicit share for ablations, rehearsal, post-training and failures",
-        "Uses C = 6ND with a stated MFU to derive tokens for the chosen size (e.g. ~9T tokens for 32B at 40% MFU on ~1.2M GPU-hours)",
-        "Compares the token count to Chinchilla (20N) and/or published 32B runs to justify it",
-        "Chooses a cluster size and shows wall-clock fits the 9-month timeline (e.g. 512 GPUs ≈ 3+ months)",
+        "Converts budget to GPU-hours correctly (~1.5M) and reserves an explicit share for ablations, rehearsal, post-training including RL, and failures",
+        "Uses C = 6ND with a stated MFU to derive tokens for the chosen size (e.g. ~8T tokens for 32B at 40% MFU on ~1.1M GPU-hours)",
+        "Compares the token count to Chinchilla (20N) and/or published 32B runs (OLMo 3 32B 5.5T, Marin ~6.4T) to justify it",
+        "Chooses a cluster size and shows wall-clock fits the 9-month timeline (e.g. 512 GPUs ≈ 3 months)",
         "Justifies dense vs MoE or model size with a risk/inference argument"
       ],
       "explanation": "The key chain is dollars → GPU-hours → reserve for non-main work → FLOPs via MFU → tokens via 6ND → check against Chinchilla and peers → cluster size from wall-clock.",

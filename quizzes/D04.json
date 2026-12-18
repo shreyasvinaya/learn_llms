@@ -1,0 +1,484 @@
+{
+ "lesson": "D04",
+ "questions": [
+  {
+   "id": "D04-q01",
+   "type": "mcq",
+   "difficulty": 1,
+   "ref": "Memorization and privacy",
+   "prompt": "Kandpal et al. (2022) measured how often a model regenerates a training sequence as a function of how many times that sequence appears in the training data. What did they find for a sequence present 10 times versus once?",
+   "options": [
+    {
+     "text": "It is generated about 1,000× more often: the effect is superlinear in the duplicate count.",
+     "correct": true,
+     "why": "Correct. Ten copies give roughly a thousand times more regeneration, not ten times. This is why a few heavily duplicated sequences (licenses, personal data copied across sites) dominate verbatim regurgitation."
+    },
+    {
+     "text": "It is generated about 10× more often: regeneration is proportional to the number of copies.",
+     "correct": false,
+     "why": "This assumes each copy adds the same amount of memorization (linear growth). The measured relation is superlinear: 10 copies gave about 1,000× more regeneration."
+    },
+    {
+     "text": "There is no measurable difference, because models memorize only very long documents.",
+     "correct": false,
+     "why": "Memorization depends strongly on duplication, not only on length. Carlini et al. (2022) also found it grows log-linearly with duplicate count, model size and prompt length."
+    },
+    {
+     "text": "It is generated less often, because the model learns to generalize away from repeated text.",
+     "correct": false,
+     "why": "Repetition does not cause the model to avoid the text; it does the opposite. More copies mean more gradient steps on the same tokens, so more verbatim recall."
+    }
+   ],
+   "explanation": "Kandpal et al. found that a sequence present 10 times is on average generated about 1,000× more often than one present once. Memorization grows superlinearly with duplication, and larger models memorize more (Carlini et al., 2022). Deduplication is therefore the main lever against verbatim regurgitation, which matters more at 32B than at 1B."
+  },
+  {
+   "id": "D04-q02",
+   "type": "mcq",
+   "difficulty": 2,
+   "ref": "Wasted compute and worse models",
+   "prompt": "Muennighoff et al. (2023) found that repeating a whole dataset for up to about 4 epochs is almost as good as fresh data. Hernandez et al. (2022) found that repeating 0.1% of the data 100 times degraded an 800M model to the level of a 400M model. How do these fit together?",
+   "options": [
+    {
+     "text": "Uniform repetition (every document a few times) is mild; skewed repetition (a few documents hundreds of times) is harmful. Dedup removes the skewed kind so epochs can be chosen on purpose.",
+     "correct": true,
+     "why": "Correct. The harm comes from uncontrolled, skewed duplication. Planned epochs repeat everything equally a small number of times."
+    },
+    {
+     "text": "They contradict each other; one of the two papers must have a bug.",
+     "correct": false,
+     "why": "They test different things: uniform multi-epoch training versus a small subset repeated many times. Both results hold at the same time."
+    },
+    {
+     "text": "Repetition only hurts small models; at 800M and above it is harmless.",
+     "correct": false,
+     "why": "Hernandez et al. saw the damage at 800M parameters, and memorization grows with model size. Larger models are not immune to skewed repetition."
+    },
+    {
+     "text": "The difference is the tokenizer: Hernandez et al. used a byte-level tokenizer that amplifies repeats.",
+     "correct": false,
+     "why": "The tokenizer is not the explanation. The key variable is the distribution of repetition: a few documents many times versus all documents a few times."
+    }
+   ],
+   "explanation": "Uncontrolled web duplicates make a few documents appear hundreds or thousands of times. That skewed repetition wastes compute and drives memorization out of proportion to its share of tokens. Repeating a whole deduplicated dataset up to about 4 times is nearly as good as new data. Deduplicate first, then decide repetition deliberately (D07)."
+  },
+  {
+   "id": "D04-q03",
+   "type": "numeric",
+   "difficulty": 2,
+   "ref": "Hashing documents",
+   "prompt": "You deduplicate $4\\times10^{9}$ documents by exact hashing with a 64-bit hash. Using the birthday bound, how many pairs of *different* documents do you expect to collide (and so be wrongly treated as duplicates)?",
+   "answer": 0.4337,
+   "tolerance": 0.03,
+   "unit": "pairs",
+   "common_errors": [
+    {
+     "value": 0.8674,
+     "why": "You used $n^2/2^B$ and forgot the factor 1/2 from $\\binom{n}{2} \\approx n^2/2$. The bound is $n^2/2^{B+1}$."
+    },
+    {
+     "value": 1862645149.0,
+     "why": "That is the result for a 32-bit hash ($n^2/2^{33}$). With 64 bits the denominator is $2^{65}$."
+    },
+    {
+     "value": 2.17e-10,
+     "why": "You used $n/2^B$, the chance that one new item collides with a fixed value. Collisions grow with the number of pairs, which is about $n^2/2$."
+    }
+   ],
+   "explanation": "$E[\\text{collisions}] \\approx n^2/2^{B+1} = (4\\times10^9)^2 / 2^{65} = 1.6\\times10^{19} / 3.69\\times10^{19} \\approx 0.43$. Less than one wrongly deleted document in four billion: 64-bit hashes are enough here, 32-bit hashes (about $1.9\\times10^9$ collisions) are not."
+  },
+  {
+   "id": "D04-q04",
+   "type": "numeric",
+   "difficulty": 2,
+   "ref": "Worked example: the OLMo 3 funnel",
+   "prompt": "Your heuristic-filtered web pool has 40B documents. Exact dedup removes 67% of the documents. MinHash dedup then removes 23% of the remaining documents. Substring dedup then removes 14% of text bytes but almost no whole documents. How many documents are left, in billions?",
+   "answer": 10.164,
+   "tolerance": 0.02,
+   "unit": "billion documents",
+   "common_errors": [
+    {
+     "value": 4.0,
+     "why": "You added the removal rates (67% + 23% = 90%). Each rate applies to what is left after the previous stage, so they multiply: 40 × 0.33 × 0.77."
+    },
+    {
+     "value": 8.741,
+     "why": "You also removed 14% of documents for the substring stage. Substring dedup cuts repeated spans inside documents (14% of bytes); it removes almost no whole documents."
+    },
+    {
+     "value": 13.2,
+     "why": "You stopped after exact dedup (40 × 0.33). MinHash then removes 23% of those 13.2B documents."
+    },
+    {
+     "value": 30.8,
+     "why": "You applied only the MinHash stage (40 × 0.77) and forgot the exact-dedup stage that removes 67% first."
+    }
+   ],
+   "explanation": "Stages remove fractions of what is left, so survival rates multiply: 40B × (1 − 0.67) × (1 − 0.23) = 40 × 0.33 × 0.77 ≈ 10.16B documents. Substring dedup changes bytes, not document count. OLMo 3's real funnel: 38.7B → 12.8B → 9.8B → 9.7B documents, 36.5T bytes, a 75% reduction. The cheap exact pass does most of the work, so the expensive MinHash runs on a third of the data."
+  },
+  {
+   "id": "D04-q05",
+   "type": "numeric",
+   "difficulty": 2,
+   "ref": "Bloom filters at scale",
+   "prompt": "You want a Bloom filter for $2\\times10^{11}$ paragraph hashes with a false-positive rate $\\varepsilon = 10^{-3}$, using the optimal number of hash functions. How much memory does it need, in gigabytes ($10^9$ bytes)?",
+   "answer": 359.4,
+   "tolerance": 0.02,
+   "unit": "GB",
+   "common_errors": [
+    {
+     "value": 2875.5,
+     "why": "You computed bits and called them bytes. $m$ is in bits; divide by 8."
+    },
+    {
+     "value": 249.1,
+     "why": "You used $\\log_2(1/\\varepsilon)$ bits per item and forgot the factor $1/\\ln 2 \\approx 1.44$. Optimal is $m/n = \\ln(1/\\varepsilon)/(\\ln 2)^2 \\approx 1.44\\log_2(1/\\varepsilon)$."
+    },
+    {
+     "value": 172.7,
+     "why": "You used $\\ln(1/\\varepsilon)$ bits per item and dropped the $(\\ln 2)^2$ in the denominator."
+    }
+   ],
+   "explanation": "Bits per item $m/n = \\ln(1/\\varepsilon)/(\\ln 2)^2 = 6.908/0.4805 = 14.38$ bits, with $k^* = (m/n)\\ln 2 \\approx 10$ hash functions. Total $= 2\\times10^{11} \\times 14.38 / 8 \\approx 359$ GB. Compare 8 bytes per item for a hash set: 1,600 GB."
+  },
+  {
+   "id": "D04-q06",
+   "type": "mcq",
+   "difficulty": 1,
+   "ref": "MinHash: the estimator and its proof",
+   "prompt": "Why is $\\Pr[\\min_h(A) = \\min_h(B)] = J(A,B)$ when $h$ is a random permutation of shingles?",
+   "options": [
+    {
+     "text": "The element of $A \\cup B$ with the smallest hash is uniformly random in $A \\cup B$, and the two minima are equal exactly when that element is in $A \\cap B$.",
+     "correct": true,
+     "why": "Correct. That gives probability $|A\\cap B|/|A\\cup B|$, which is the Jaccard similarity."
+    },
+    {
+     "text": "Because the minimum hash of a set is proportional to the set size, so equal minima mean equal sizes.",
+     "correct": false,
+     "why": "Equal sizes do not mean similar sets, and the minimum is not proportional to size. The argument is about which element of the union gets the smallest hash."
+    },
+    {
+     "text": "Because the hash of a document is the sum of its shingle hashes, and sums of similar sets are close.",
+     "correct": false,
+     "why": "That describes a different (and broken) idea. MinHash takes a minimum, and equality of minima is an exact event with probability $J$."
+    },
+    {
+     "text": "Because two minima are equal whenever the sets share at least one shingle.",
+     "correct": false,
+     "why": "Sharing one shingle is not enough: the shared shingle must be the minimum over the whole union. If the union's minimum is in only one set, the minima differ."
+    }
+   ],
+   "explanation": "Let $x^*$ be the element of $A\\cup B$ with the smallest hash. Under a random permutation it is uniform over the union. If $x^* \\in A\\cap B$, it is the minimum of both sets; otherwise only one set contains it, and the minima differ. So the probability is $|A\\cap B|/|A\\cup B| = J$."
+  },
+  {
+   "id": "D04-q07",
+   "type": "numeric",
+   "difficulty": 2,
+   "ref": "MinHash: the estimator and its proof",
+   "prompt": "Two documents have true Jaccard similarity $J = 0.5$. You estimate it with a MinHash signature of $k = 256$ hash functions. What is the standard deviation of the estimate $\\hat J$?",
+   "answer": 0.03125,
+   "tolerance": 0.02,
+   "common_errors": [
+    {
+     "value": 0.0009765625,
+     "why": "That is the variance $J(1-J)/k$. Take the square root to get the standard deviation."
+    },
+    {
+     "value": 0.015625,
+     "why": "You divided $J(1-J)$ by $\\sqrt{k}$ without taking the square root of $J(1-J)$. The formula is $\\sqrt{J(1-J)/k}$."
+    },
+    {
+     "value": 0.001953125,
+     "why": "You used $J/k$. Each hash gives a Bernoulli($J$) outcome with variance $J(1-J)$; the mean of $k$ of them has variance $J(1-J)/k$."
+    }
+   ],
+   "explanation": "$\\hat J$ is the mean of $k$ independent Bernoulli($J$) indicators, so $\\operatorname{SD} = \\sqrt{J(1-J)/k} = \\sqrt{0.25/256} = 0.5/16 = 0.03125$. To halve the error you need 4× more hash functions."
+  },
+  {
+   "id": "D04-q08",
+   "type": "numeric",
+   "difficulty": 3,
+   "ref": "LSH banding: probability of collision",
+   "prompt": "An LSH index uses $b = 20$ bands of $r = 5$ rows. What is the probability that a pair of documents with Jaccard similarity $s = 0.4$ becomes a candidate pair? (Give a probability between 0 and 1.)",
+   "answer": 0.186,
+   "tolerance": 0.02,
+   "common_errors": [
+    {
+     "value": 0.814,
+     "why": "That is $(1-s^r)^b$, the probability that the pair is *not* a candidate. The candidate probability is one minus this."
+    },
+    {
+     "value": 0.2048,
+     "why": "You used the union bound $b\\,s^r$. It overestimates because bands can match together; the exact value is $1-(1-s^r)^b$."
+    },
+    {
+     "value": 5.5e-08,
+     "why": "You swapped $b$ and $r$: $1-(1-s^{20})^5$. Here $r = 5$ rows per band, so each band matches with probability $s^5$."
+    }
+   ],
+   "explanation": "One band matches with probability $s^r = 0.4^5 = 0.01024$. All 20 bands fail with probability $(1-0.01024)^{20} = 0.814$. So $P = 1 - 0.814 = 0.186$. With threshold $(1/20)^{1/5} = 0.55$, this setting still turns about 19% of pairs at $s = 0.4$ into candidates: verification is needed."
+  },
+  {
+   "id": "D04-q09",
+   "type": "mcq",
+   "difficulty": 3,
+   "ref": "Choosing b and r",
+   "prompt": "You can afford $k = 120$ hash functions. You want to catch at least 90% of pairs with $s = 0.8$, while fewer than 10% of pairs with $s = 0.5$ become candidates. Which $(b, r)$ meets both targets?",
+   "options": [
+    {
+     "text": "$b = 15$ bands, $r = 8$ rows",
+     "correct": true,
+     "why": "Correct. $P(0.8) = 1-(1-0.8^8)^{15} = 0.936$ and $P(0.5) = 0.057$. Threshold $(1/15)^{1/8} = 0.71$, a bit below 0.8, as the design rule says."
+    },
+    {
+     "text": "$b = 12$ bands, $r = 10$ rows",
+     "correct": false,
+     "why": "Its threshold 0.78 sits almost on top of 0.8, so many targets fall on the slope: $P(0.8) = 0.744$, missing about 26%. Put the threshold a bit below the target to limit false negatives."
+    },
+    {
+     "text": "$b = 20$ bands, $r = 6$ rows",
+     "correct": false,
+     "why": "More bands push the curve left: $P(0.8) = 0.998$ is great, but $P(0.5) = 0.27$, far above 10%. Too many false-positive candidates."
+    },
+    {
+     "text": "$b = 6$ bands, $r = 20$ rows",
+     "correct": false,
+     "why": "This swaps bands and rows. Threshold $(1/6)^{1/20} = 0.91$, so $P(0.8) = 0.067$: it misses over 90% of the duplicates you want."
+    }
+   ],
+   "explanation": "Compute $P(s) = 1-(1-s^r)^b$ at both targets. Only (15, 8) gives $P(0.8) > 0.9$ and $P(0.5) < 0.1$. Rule: choose the threshold $(1/b)^{1/r}$ a little below your target similarity, then check the S-curve at the points you care about."
+  },
+  {
+   "id": "D04-q10",
+   "type": "multi",
+   "difficulty": 2,
+   "ref": "From candidate pairs to clusters",
+   "prompt": "LSH has produced candidate pairs. Which statements about turning them into duplicate clusters are true? Select all that apply.",
+   "options": [
+    {
+     "text": "Verifying candidates with the true Jaccard (or edit similarity) removes LSH false positives before clustering.",
+     "correct": true,
+     "why": "Correct. LSH is probabilistic; Lee et al. kept a pair only if Jaccard and edit similarity were both above 0.8."
+    },
+    {
+     "text": "Union-find merges pairs transitively: if A≈B and B≈C, then A, B, C form one cluster.",
+     "correct": true,
+     "why": "Correct. Connected components are transitive, which is why long chains of small edits can join quite different documents."
+    },
+    {
+     "text": "Saving each cluster's size as metadata is useful later for rehydration (upsampling).",
+     "correct": true,
+     "why": "Correct. FineWeb2 keeps each kept document's cluster size so it can upsample (rehydrate) good documents later."
+    },
+    {
+     "text": "Every pair of documents in a union-find cluster has Jaccard similarity above the threshold.",
+     "correct": false,
+     "why": "Transitivity breaks this: A and C can both be similar to B but not to each other. Only directly linked pairs are guaranteed to be similar."
+    },
+    {
+     "text": "Every candidate pair is a true duplicate, so verification only wastes compute.",
+     "correct": false,
+     "why": "Candidates include pairs below the threshold (the area under the S-curve to the left). Without verification they delete good documents."
+    }
+   ],
+   "explanation": "The steps are: verify candidates, cluster verified pairs with union-find (transitive), keep one document per cluster (FineWeb: random; OLMo 3: most recent), and record cluster size. Clusters are not cliques: members can be less similar than the threshold to each other."
+  },
+  {
+   "id": "D04-q11",
+   "type": "mcq",
+   "difficulty": 2,
+   "ref": "Suffix arrays in one picture",
+   "prompt": "What is the suffix array (1-indexed start positions) of the string `abab`?",
+   "options": [
+    {
+     "text": "(3, 1, 4, 2)",
+     "correct": true,
+     "why": "Correct. Suffixes: abab(1), bab(2), ab(3), b(4). Sorted: ab(3) < abab(1) < b(4) < bab(2)."
+    },
+    {
+     "text": "(1, 3, 2, 4)",
+     "correct": false,
+     "why": "This puts abab before ab. In lexicographic order a prefix comes before any longer string that starts with it, so ab(3) comes first."
+    },
+    {
+     "text": "(1, 2, 3, 4)",
+     "correct": false,
+     "why": "That is the unsorted list of positions. The suffix array is the positions ordered by the sorted suffixes."
+    },
+    {
+     "text": "(4, 3, 2, 1)",
+     "correct": false,
+     "why": "This sorts by suffix length, shortest first. The order is lexicographic: all suffixes starting with a come before those starting with b."
+    }
+   ],
+   "explanation": "List suffixes with their start positions, sort them lexicographically, read off positions: (3, 1, 4, 2). Note that the two suffixes beginning with the repeated substring `ab` (positions 3 and 1) are adjacent. That property lets one linear scan find all repeats of length at least $L$."
+  },
+  {
+   "id": "D04-q12",
+   "type": "mcq",
+   "difficulty": 2,
+   "ref": "What it removes",
+   "prompt": "On C4, Lee et al.'s ExactSubstr (remove every span of at least 50 tokens that occurs more than once) removed 7.18% of tokens. What does it remove that MinHash document dedup misses?",
+   "options": [
+    {
+     "text": "Repeated spans, such as a long disclaimer or footer, inside documents that are otherwise unique.",
+     "correct": true,
+     "why": "Correct. Document-level MinHash keeps a unique article even if it carries a 300-word shared footer; ExactSubstr cuts the footer out."
+    },
+    {
+     "text": "Paraphrased documents that share meaning but no wording.",
+     "correct": false,
+     "why": "ExactSubstr needs verbatim matches of 50 tokens. Paraphrases with no shared wording need semantic methods such as SemDeDup."
+    },
+    {
+     "text": "Whole duplicate documents only; it never edits a document.",
+     "correct": false,
+     "why": "The opposite: it removes spans and so edits documents, leaving holes. That is its main side effect."
+    },
+    {
+     "text": "Benchmark questions that appear exactly once in the training data.",
+     "correct": false,
+     "why": "A span seen once is not repeated, so ExactSubstr keeps it. Benchmark text needs explicit decontamination against eval sets (D13)."
+    }
+   ],
+   "explanation": "ExactSubstr works on spans, not documents. It overlaps with near-dup removal (77% of NearDup-removed documents also had a 50-token verbatim match) but also cleans boilerplate inside unique documents. Cost: a suffix array more than 4× the text size, so trillion-token corpora are processed in shards."
+  },
+  {
+   "id": "D04-q13",
+   "type": "mcq",
+   "difficulty": 1,
+   "ref": "SemDeDup",
+   "prompt": "Which kind of redundancy does SemDeDup catch that MinHash on word 5-grams usually cannot?",
+   "options": [
+    {
+     "text": "The same content rewritten in different words, for example 50 rewordings of one product ad.",
+     "correct": true,
+     "why": "Correct. Rewordings share few 5-grams, so their Jaccard is low, but their embeddings are close."
+    },
+    {
+     "text": "Byte-identical copies of a page at two URLs.",
+     "correct": false,
+     "why": "Exact copies are caught by the cheapest method, a hash of normalized text. You do not need embeddings for them."
+    },
+    {
+     "text": "A 200-word footer repeated inside a million unique pages.",
+     "correct": false,
+     "why": "That is repeated substring boilerplate, handled by suffix arrays or line/paragraph dedup, not by document embeddings."
+    },
+    {
+     "text": "Pages in a language that the language identifier missed.",
+     "correct": false,
+     "why": "That is a language-ID problem (D03), not a duplication problem."
+    }
+   ],
+   "explanation": "SemDeDup embeds documents, clusters them with k-means, and removes pairs with cosine similarity $\\ge 1-\\epsilon$ inside each cluster. It catches semantic duplicates with no shared n-grams, at the cost of an embedding pass and the risk of merging different documents on the same topic."
+  },
+  {
+   "id": "D04-q14",
+   "type": "mcq",
+   "difficulty": 3,
+   "ref": "The FineWeb finding",
+   "prompt": "FineWeb deduplicated 96 Common Crawl snapshots globally. In the 2013-48 snapshot about 31B tokens were kept and about 460B removed, and a model trained on the *removed* data did better than one trained on the kept data. What is the best explanation?",
+   "options": [
+    {
+     "text": "Good pages are re-crawled in many snapshots, so global dedup removes them from old snapshots, while spam and auto-generated pages are new each crawl and survive.",
+     "correct": true,
+     "why": "Correct. Global dedup shifts old snapshots toward unique junk. Per-snapshot dedup kept the duplicate count as an implicit quality signal and matched RefinedWeb."
+    },
+    {
+     "text": "The MinHash threshold was set too low, so it removed many non-duplicates at random.",
+     "correct": false,
+     "why": "Random over-removal would make kept and removed data look alike. The removed data was systematically better, which points to a quality bias, not noise."
+    },
+    {
+     "text": "The kept data was too small to train on, so any 31B-token model is worse than a 460B-token one.",
+     "correct": false,
+     "why": "Size is not the explanation: FineWeb compared the two slices with the same ablation setup and confirmed by inspection that the kept data had more ads, keyword lists and bad formatting. It is a quality effect."
+    },
+    {
+     "text": "Deduplication always lowers quality, so the lesson is to skip it.",
+     "correct": false,
+     "why": "Per-snapshot dedup helped. And OLMo 3 and DeepSeek dedup globally with success because they add quality classifiers and upsampling afterwards."
+    }
+   ],
+   "explanation": "Duplicate count correlates with quality on the web: popular pages are copied and re-crawled. Global dedup deletes that signal. FineWeb, with only heuristic filters after dedup, saw the effect directly; pipelines that add quality classifiers and rehydration (OLMo 3, FineWeb2) can dedup globally."
+  },
+  {
+   "id": "D04-q15",
+   "type": "free",
+   "difficulty": 3,
+   "ref": "DeepSeek's opposite choice and how to reconcile it",
+   "prompt": "FineWeb rejected global dedup, but DeepSeek LLM (89.8% removed across 91 dumps) and OLMo 3 (38.7B → 9.7B documents) dedup globally and train strong models. Reconcile these results, and state the dedup policy you would use for the web part of a 15T-token corpus for a 32B model.",
+   "reference_answer": "Global dedup removes duplicate copies and with them the signal that duplicate count carries: good pages are re-crawled and copied, junk is often unique. FineWeb followed dedup only with heuristic filters, so global dedup left old snapshots full of unique junk and models got worse. DeepSeek and OLMo 3 follow global dedup with quality classifiers and remixing/quality-based upsampling, which restore a quality signal and choose repetition deliberately. Policy: URL dedup (most recent), exact hash dedup, global MinHash (for example 5-gram shingles, b and r with threshold near 0.75) with verification, keep cluster sizes as metadata, substring/line dedup for boilerplate, then quality classifiers and rehydration/upsampling of high-quality documents (a few repeats at most), chosen by small-model ablations, followed by benchmark decontamination. Report unique tokens after fuzzy dedup.",
+   "rubric": [
+    "Explains that duplicate count correlates with quality (good pages re-crawled, junk unique) and that global dedup removes this signal.",
+    "Explains why FineWeb saw harm: only heuristic filters after dedup, nothing restored the quality signal.",
+    "Explains why DeepSeek/OLMo 3 still work: quality classifiers and deliberate upsampling after global dedup.",
+    "Gives a concrete policy: global dedup plus saved cluster sizes plus quality-based rehydration (or a justified per-snapshot alternative).",
+    "Mentions validating choices with small-model ablations or measuring unique tokens, and decontamination as a separate step."
+   ],
+   "explanation": "The two results are consistent once you see what comes after dedup. Dedup removes the duplicate-count quality signal; if quality classifiers and upsampling replace it (DeepSeek, OLMo 3, FineWeb2 rehydration), global dedup gives a clean base. If nothing replaces it (FineWeb's experiment), global dedup hurts."
+  },
+  {
+   "id": "D04-q16",
+   "type": "order",
+   "difficulty": 1,
+   "ref": "Pipeline order and tools",
+   "prompt": "Put these steps of a 2026 web-data dedup pipeline in the recommended order.",
+   "items": [
+    "URL dedup, keeping the most recent version",
+    "Exact document dedup on normalized text hashes",
+    "MinHash + LSH near-duplicate dedup, saving cluster sizes",
+    "Substring or line/paragraph dedup of boilerplate",
+    "Quality filtering, then rehydration/upsampling and mixing",
+    "Decontamination against benchmarks"
+   ],
+   "explanation": "Cheapest and largest-reduction steps go first: URL dedup needs no text, exact hashing is one pass and shrinks the pool before the costly MinHash shuffle (OLMo 3's exact pass removed 67%). Substring dedup comes after document dedup so copies of whole documents do not count as repeated spans. Quality filtering and rehydration use the saved cluster sizes. Decontamination comes last, on the final training data."
+  },
+  {
+   "id": "D04-q17",
+   "type": "free",
+   "difficulty": 2,
+   "ref": "LSH banding: probability of collision",
+   "prompt": "Derive the probability that two documents with Jaccard similarity $s$ become an LSH candidate pair when the signature is split into $b$ bands of $r$ rows. Then explain what increasing $r$ and increasing $b$ each do to the S-curve.",
+   "reference_answer": "One MinHash row matches with probability s. A band matches only if all r rows match: s^r (independent hash functions). A band fails with probability 1 - s^r, all b bands fail with probability (1 - s^r)^b, so the pair is a candidate with probability P(s) = 1 - (1 - s^r)^b. The curve is S-shaped with its steep part near t ≈ (1/b)^(1/r). Increasing r makes each band harder to match: the curve moves right (higher threshold) and gets steeper, fewer false positives, more false negatives. Increasing b gives more chances to match: the curve moves left, fewer false negatives, more false positives and more candidates to verify. Cost grows with k = b·r hash functions.",
+   "rubric": [
+    "Uses the MinHash property: one row matches with probability s.",
+    "Gets s^r for a band (all rows) and (1 - s^r)^b for all bands failing, so P = 1 - (1 - s^r)^b.",
+    "States the threshold approximation (1/b)^(1/r) or describes the S-shape.",
+    "Correctly says larger r shifts the curve right/steeper and larger b shifts it left, with the false-positive/false-negative trade-off."
+   ],
+   "explanation": "The derivation needs only independence of the hash functions. The design consequence: pick the threshold a bit below your target similarity, check the curve at the similarities you care about, and keep k = br within your compute budget."
+  },
+  {
+   "id": "D04-q18",
+   "type": "mcq",
+   "difficulty": 2,
+   "ref": "Cost model and a worked example",
+   "prompt": "In a MinHash dedup of 5 billion documents with $k = 112$ hashes ($b = 14$, $r = 8$), which part usually dominates wall-clock time on a cluster?",
+   "options": [
+    {
+     "text": "The distributed shuffle that groups (band key, document id) records so equal keys meet on one worker.",
+     "correct": true,
+     "why": "Correct. That is a sort of about $7\\times10^{10}$ records across machines; hashing is embarrassingly parallel by comparison."
+    },
+    {
+     "text": "Computing the 112 hashes per shingle, because it cannot be parallelized.",
+     "correct": false,
+     "why": "Hashing is about $5.6\\times10^{14}$ cheap integer operations, but each document is independent, so it scales across CPUs or GPUs."
+    },
+    {
+     "text": "Holding all signatures in RAM on one machine.",
+     "correct": false,
+     "why": "Signatures are about 2-4.5 TB and are written to disk, not held in one machine's RAM. Sharding avoids that limit."
+    },
+    {
+     "text": "Comparing all pairs of documents.",
+     "correct": false,
+     "why": "LSH exists to avoid all-pairs comparison ($\\sim10^{19}$ pairs). Only candidate pairs inside buckets are compared."
+    }
+   ],
+   "explanation": "Signatures: $5\\times10^9 \\times 112 \\times 8$ bytes $= 4.48$ TB on disk. Band keys: $7\\times10^{10}$ records to shuffle. The shuffle dominates, and running exact dedup first shrinks it (OLMo 3: -67% before MinHash)."
+  }
+ ]
+}

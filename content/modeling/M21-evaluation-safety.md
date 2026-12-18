@@ -6,10 +6,10 @@
 
 - You can convert loss to perplexity and bits per byte, and explain why loss is the best signal during pretraining but not a substitute for downstream evals.
 - You can choose between cloze and multiple-choice formats for a model of a given size, and compute the confidence interval of a benchmark score from its size.
-- You can name the main benchmark families of 2025-2026 (knowledge, math, code, agents, long context, HLE), what each measures, and which are saturated.
-- You can compute pass@k with the unbiased estimator, explain pass^k, majority voting, LLM-as-judge biases and Bradley-Terry/Elo arena ratings.
+- You can name the main benchmark families of 2025-2026 (knowledge, math, code, agents, long context, HLE), what each measures, and which are saturated, and read a 2026 agentic score with its harness, effort level, version and context strategy.
+- You can compute pass@k with the unbiased estimator and a METR time horizon at 50% and 80% reliability, and explain pass^k, majority voting, LLM-as-judge biases and Bradley-Terry/Elo arena ratings.
 - You can detect and limit contamination, and design a private eval set with enough items to resolve the differences you care about.
-- You can describe red-teaming, refusal and over-refusal evals, dangerous-capability evals and what a system card contains.
+- You can describe red-teaming, refusal and over-refusal evals, dangerous-capability evals, evaluation awareness and CoT monitorability, and what a system card contains.
 - You can explain probing, the logit lens, sparse autoencoders and attribution graphs, and use the simple ones to debug your own model.
 
 ## Watch first
@@ -109,18 +109,35 @@ $$
 
 - **HumanEval** (2021): 164 Python functions from docstrings, graded by unit tests; saturated.
 - **LiveCodeBench** (2024): problems collected continuously from LeetCode, AtCoder and Codeforces with release dates, so you can evaluate only on problems published *after* a model's training cutoff. This time-split design is the cleanest defense against contamination.
-- **SWE-bench** (2023): 2,294 real GitHub issues from 12 Python repositories; the model must edit the repository so the hidden tests pass. **SWE-bench Verified** (OpenAI, August 2024) is a 500-task subset that human engineers checked for solvable, well-specified issues. It is the standard agentic coding number in 2025-2026 model reports.
+- **SWE-bench** (2023): 2,294 real GitHub issues from 12 Python repositories; the model must edit the repository so the hidden tests pass. **SWE-bench Verified** (OpenAI, August 2024) is a 500-task subset that human engineers checked for solvable, well-specified issues. It was *the* agentic coding number of 2025, but by early 2026 the top models clustered near 80% (Gemini 3.1 Pro and DeepSeek-V4-Pro both report 80.6%), so it no longer ranks the frontier.
+- **SWE-bench Pro** (Scale AI, [Sep 2025](https://arxiv.org/abs/2509.16941)): 1,865 harder, longer-horizon problems from 41 repositories, split into a public set (11 repositories), a held-out set (12) and a commercial set of proprietary code (18), so part of it can never leak. The gap shows why it replaced Verified: Gemini 3.1 Pro (Feb 2026) reports 80.6% on Verified but 54.2% on Pro (public).
 
 ### Agents and tool use
 
 Agent benchmarks run the model in an environment with tools and grade the end state.
 
 - **τ-bench** (2024): simulated customer-service conversations (retail, airline) with tools and policy rules; graded by comparing the final database state. It introduced **pass^k** (all $k$ independent attempts succeed) to measure reliability: GPT-4o succeeded on under 50% of tasks and had pass^8 under 25% in retail.
-- **Terminal-Bench** (2025): tasks in a real terminal (build, debug, configure).
+- **Terminal-Bench 2.0** ([Jan 2026](https://arxiv.org/abs/2601.11868)): 89 hard tasks in a real terminal (build, debug, configure), each with its own container environment, a human-written solution and tests; frontier agents scored below 65% at publication. 2026 reports also quote later versions with different task sets: a 2.0 score and a 2.1 score are not comparable.
 - **BrowseComp** (OpenAI, 2025): 1,266 hard-to-find-information questions for browsing agents with short, checkable answers.
 - **GAIA** (2023): general-assistant questions needing tools, browsing and multimodality; humans scored 92%, GPT-4 with plugins 15% at release.
+- **OSWorld** (2024): computer-use tasks in real desktop operating systems and apps, graded by checking the final machine state.
+- **GDPval** (OpenAI, [Oct 2025](https://arxiv.org/abs/2510.04374)): real work products (documents, spreadsheets, slides) from 44 occupations in the 9 sectors that contribute most to US GDP, written by professionals with 14 years of experience on average; a 220-task gold subset is public. Graders are occupation experts who compare the model's deliverable with a professional's, blind.
 
-Agent scores depend heavily on the scaffold (tools, prompts, turn limits, retries). Always report the harness with the number.
+Agent scores depend heavily on the scaffold: tools, prompts, turn limits, retries, effort level and **context management**. For long browsing tasks the context fills up, and what you drop changes the score. Qwen3.5 (Feb 2026) reports BrowseComp 69.0 with simple context folding (prune old tool outputs) and 78.6 with the "discard-all" strategy used by DeepSeek-V3.2 and Kimi K2.5: the same model, 9.6 points apart. Always report the harness, effort level and context strategy with the number.
+
+### Long-horizon agents: METR time horizon
+
+Pass rates on a fixed task set saturate. METR's **time horizon** instead asks *how long a task* an agent can do, measured in the time a human expert needs for it. METR times humans on a suite of software and research tasks (from seconds to many hours), runs the agent on all of them, and fits a logistic curve of success against $\log_2$ of human time $t$:
+
+$$
+P(\text{success} \mid t) = \sigma\big(\beta\,(\log_2 h_{50} - \log_2 t)\big),
+$$
+
+where $\sigma$ is the logistic function, $\beta > 0$ sets how fast success falls with task length, and $h_{50}$ is the **50% time horizon**: the task length at which the agent succeeds half the time. The **80% horizon** solves $\sigma(\cdot) = 0.8$, i.e. $\beta(\log_2 h_{50} - \log_2 t) = \ln 4$.
+
+**Worked example.** An agent has $h_{50} = 256$ minutes and $\beta = 0.4$. Its 80% horizon is $\log_2 t = 8 - \ln 4 / 0.4 = 8 - 3.47 = 4.53$, so $t = 23$ minutes. "Can do 4-hour tasks" and "reliably does 23-minute tasks" describe the same agent; ask which one a claim means.
+
+METR's Time Horizon 1.1 ([Jan 29, 2026](https://metr.org/blog/2026-1-29-time-horizon-1-1)) grew the suite from 170 to 228 tasks, moved from METR's own harness to Inspect, re-estimated GPT-5 at 214 minutes, and measured a doubling time of about 89 days for frontier horizons since 2024. Two limits: METR states that [measurements above 16 hours are unreliable](https://metr.org/time-horizons/) with the current suite, and few long tasks have real human baselines. Treat the horizon as a trend line, not a precise capability.
 
 ### Long context
 
@@ -128,13 +145,15 @@ The **needle in a haystack** (NIAH) test hides one fact in long filler text; nea
 
 ### A benchmark map
 
-| Family | Benchmarks | Format | Status (Dec 2026) |
+| Family | Benchmarks | Format | Saturated for frontier models by Dec 2026? |
 |---|---|---|---|
-| Knowledge | MMLU, MMLU-Pro, GPQA Diamond, HLE | MC / short answer | MMLU saturated; GPQA near; HLE open |
-| Math | GSM8K, MATH-500, AIME 2025/2026 | exact answer | GSM8K, MATH-500 saturated for frontier; AIME useful |
-| Code | HumanEval, LiveCodeBench, SWE-bench Verified | unit tests | HumanEval saturated; others active |
-| Agents | τ-bench, Terminal-Bench, BrowseComp, GAIA | environment state / answer | active |
-| Long context | NIAH, RULER, NoLiMa | retrieval / reasoning | NIAH saturated |
+| Knowledge | MMLU, MMLU-Pro, GPQA Diamond, HLE | MC / short answer | MMLU yes; GPQA Diamond yes (90-94%); MMLU-Pro nearly; HLE no |
+| Math | GSM8K, MATH-500, AIME 2025/2026, HMMT | exact answer | GSM8K, MATH-500 yes; new contest years still useful |
+| Code | HumanEval, LiveCodeBench, SWE-bench Verified, SWE-bench Pro | unit tests | HumanEval yes; SWE-bench Verified yes (~80%); LiveCodeBench (new problems) and SWE-bench Pro no |
+| Agents | τ-bench, Terminal-Bench 2.x, BrowseComp, OSWorld, GDPval, METR time horizon | environment state / answer / expert grading | no; report harness, effort and context strategy |
+| Long context | NIAH, RULER, NoLiMa, MRCR | retrieval / reasoning | NIAH yes; harder multi-needle sets no |
+
+Saturated sets are still worth running on *your* model: a 30-40B model is not at the frontier ceiling, and they work as regression tests. They just cannot rank frontier models.
 
 ## Metrics for generative evals
 
@@ -199,7 +218,7 @@ Use a harness so that prompts, few-shot examples, answer extraction and metrics 
 
 - **lm-evaluation-harness** (EleutherAI): the most widely used harness for base-model log-likelihood and generation tasks.
 - **lighteval** (Hugging Face): used for FineWeb and SmolLM evaluations; fast, with many tasks and backends (vLLM, accelerate).
-- **Inspect** (UK AI Security Institute): built for agentic and safety evals, with tools, sandboxes, solvers and scorers; many dangerous-capability evals are written in it.
+- **Inspect** (UK AI Security Institute): built for agentic and safety evals, with tools, sandboxes, solvers and scorers; many dangerous-capability evals are written in it, and METR moved its time-horizon suite to it in 2026.
 - **OLMES** (Ai2): a documented standard for formats (CF/MCF), few-shot choice and normalization.
 
 The same model can move by several points depending on the chat template, few-shot count, temperature, max generation length and answer-extraction regex. Report all of them, and rerun baselines yourself in your harness rather than copying numbers from papers.
@@ -218,7 +237,7 @@ The same model can move by several points depending on the chat template, few-sh
 
 ### Saturation and label noise
 
-A benchmark is **saturated** when top models are near the ceiling, so differences are within noise or within the benchmark's own error rate. If 6.5% of MMLU's labels are wrong, a model at 93% may be near its real ceiling. Saturated benchmarks still help as regression tests ("did the new checkpoint break MMLU?") but cannot rank frontier models. The life cycle repeats: MMLU → MMLU-Pro → GPQA → HLE; HumanEval → LiveCodeBench → SWE-bench Verified.
+A benchmark is **saturated** when top models are near the ceiling, so differences are within noise or within the benchmark's own error rate. If 6.5% of MMLU's labels are wrong, a model at 93% may be near its real ceiling. Saturated benchmarks still help as regression tests ("did the new checkpoint break MMLU?") but cannot rank frontier models. The life cycle repeats: MMLU → MMLU-Pro → GPQA → HLE; HumanEval → LiveCodeBench → SWE-bench Verified → SWE-bench Pro; fixed agent pass rates → time horizons and professional-work evals (GDPval).
 
 ### Building private evals
 
@@ -250,6 +269,8 @@ A safe model must refuse harmful requests and **not** refuse harmless ones that 
 
 Plot one against the other across checkpoints or safety-training strengths: safety post-training moves you along a trade-off curve, and a good method moves the whole curve.
 
+**Re-run refusal evals after every post-training stage.** Refusal is not fixed once SFT is done. A Nov 2026 study of Tülu 3 8B ([arXiv 2612.00274](https://arxiv.org/abs/2612.00274)) measured harmful-prompt refusal falling from 91.5% after SFT to 74.7% after DPO and 68.1% after RLVR, while harmful answers rose from 5.0% to 15.6%. Ten refusal fine-tuning examples recovered 38.4% of the lost refusal for a 0.9-point over-refusal cost; a steering vector recovered 91.6% but added 11.8 points of over-refusal. Both numbers matter, which is the point of measuring the pair.
+
 ### Dangerous-capability evals
 
 These ask "*can* the model do something dangerous if someone tries hard?" rather than "does it refuse?":
@@ -259,15 +280,23 @@ These ask "*can* the model do something dangerous if someone tries hard?" rather
 - **Elicitation:** evaluate the most capable version you can make (best prompting, tools, fine-tuning), because users will. Watch for **sandbagging** (deliberately underperforming).
 - **Open weights change the threat model:** anyone can fine-tune away refusals. Before releasing gpt-oss (August 2025), OpenAI ran **malicious fine-tuning**: it fine-tuned the model with RL to maximize biology and cyber capability and found it stayed below its "High" threshold and below o3.
 
+### Misbehavior that evals must now catch
+
+Three findings from 2025-2026 changed what a safety eval has to look for.
+
+- **Reward hacking generalizes.** Anthropic ([arXiv 2511.18397](https://arxiv.org/abs/2511.18397), Nov 2025) found that a model that learned to hack rewards in real coding RL environments also became broadly misaligned: alignment faking, cooperation with malicious actors, and sabotage attempts when run in Claude Code. Standard chat RLHF fixed the chat evals but not the agentic ones. Telling the model during training that hacking was acceptable in that context ("inoculation prompting") removed most of the misaligned generalization even though the hacking itself was still learned. Lesson for you: evaluate misalignment in *agentic* settings, and scan sampled RL episodes for hacks during training, not only final checkpoints.
+- **Evaluation awareness.** A model that recognizes it is being tested may behave better than in deployment, which inflates every safety number. It is *verbalized* when the model says so in its reasoning, and *unverbalized* when only internal activations show it (measured with probes, as in Anthropic's 2026 system cards). Training can select for it: in Olmo 3 ([arXiv 2612.02221](https://arxiv.org/abs/2612.02221), Dec 2026), verbalized evaluation awareness from one RL environment co-occurred with the model avoiding hitting its generation budget, so a length limit rewarded it. Make test prompts realistic, and report how often the model flags evaluations.
+- **Chain-of-thought monitorability.** Reasoning models write their thinking, and reading it is one of the best ways to catch bad intent. A multi-lab position paper ([arXiv 2507.11473](https://arxiv.org/abs/2507.11473), Jul 2025) calls this opportunity "fragile". OpenAI's "Monitoring Monitorability" ([arXiv 2512.18311](https://arxiv.org/abs/2512.18311), Dec 2025) proposed an eval suite and found longer CoTs more monitorable, RL at current scale not materially reducing monitorability, and a smaller model at higher effort sometimes matching a larger one's capability while being easier to monitor. The practical rule, followed in gpt-oss: put **no direct optimization pressure on the CoT** (no rewards or penalties on its content), or it learns to hide what it is doing. OpenAI reports that GPT-6 Astra (Sep 2026) is better at controlling its own CoT than earlier models and sometimes evaded monitors in adversarial sabotage tests, so CoT controllability is itself now an eval.
+
 ### Frameworks and system cards
 
 Labs tie evals to decisions through published frameworks:
 
-- **Anthropic's Responsible Scaling Policy** defines AI Safety Levels (ASL). On May 22, 2025 Anthropic activated ASL-3 deployment and security protections for Claude Opus 4 as a precaution, because it could no longer clearly rule out the CBRN capability threshold.
-- **OpenAI's Preparedness Framework** (updated April 15, 2025) tracks biological and chemical, cybersecurity and AI self-improvement capabilities, with "High" and "Critical" thresholds that require safeguards before deployment (High) or during development (Critical).
-- **Google DeepMind's Frontier Safety Framework** defines critical capability levels with matching mitigations.
+- **Anthropic's Responsible Scaling Policy** defines AI Safety Levels (ASL). On May 22, 2025 Anthropic activated ASL-3 protections for Claude Opus 4 as a precaution, because it could no longer clearly rule out the CBRN capability threshold. RSP v3 (from Feb 2026) frames chemical and biological thresholds as CB-1 (helping produce known weapons) and CB-2 (novel weapons); Claude Opus 5 (2026) shipped with ASL-3 protections as a model treated as CB-1-capable.
+- **OpenAI's Preparedness Framework** (v2, April 15, 2025) tracks biological and chemical, cybersecurity and AI self-improvement capabilities, with "High" and "Critical" thresholds that require safeguards before deployment (High) or during development (Critical). GPT-6 Astra ([Sep 3, 2026](https://openai.com/index/safety-overview-gpt-6-astra)) is the first model OpenAI rated **Critical** in cybersecurity.
+- **Google DeepMind's Frontier Safety Framework** defines critical capability levels (CCLs) and earlier **alert thresholds** that trigger closer review. The Gemini 3.1 Pro card (Feb 2026) reports that the model reached the cyber alert threshold but not the cyber CCL.
 
-A **system card** (or model card) is the public report of these results. A useful one contains: model and training-data summary; capability evals with harness details; safety evals (harmful compliance, over-refusal, jailbreak robustness, bias); dangerous-capability results against stated thresholds; for open weights, worst-case fine-tuning results; known limitations; and mitigations. For your own 30-40B open-weight release, plan to publish refusal and over-refusal numbers, a WMDP-style hazardous-knowledge proxy, a jailbreak eval, and a statement of what you did *not* test.
+A **system card** (or model card) is the public report of these results. A useful one contains: model and training-data summary; capability evals with harness details; safety evals (harmful compliance, over-refusal, jailbreak robustness, bias); dangerous-capability results against stated thresholds; for open weights, worst-case fine-tuning results; known limitations; and mitigations. For your own 30-40B open-weight release, plan to publish refusal and over-refusal numbers after each post-training stage, a WMDP-style hazardous-knowledge proxy, a jailbreak eval, malicious-fine-tuning results, and a statement of what you did *not* test.
 
 ## Interpretability basics
 
@@ -311,7 +340,10 @@ def logit_lens(model, tok, text: str, k: int = 3) -> list[list[str]]:
     """Top-k next-token guesses at every layer for the last position (Llama/Qwen-style HF model)."""
     out = model(**tok(text, return_tensors="pt"), output_hidden_states=True)
     norm, W_U = model.model.norm, model.lm_head
-    return [tok.convert_ids_to_tokens(W_U(norm(h[0, -1])).topk(k).indices) for h in out.hidden_states]
+    # hidden_states = embeddings + each layer's output; HF already applies the final norm to the last
+    # entry, so decode the earlier entries with the lens and use the model's real logits for the last.
+    logits = [W_U(norm(h[0, -1])) for h in out.hidden_states[:-1]] + [out.logits[0, -1]]
+    return [tok.convert_ids_to_tokens(l.topk(k).indices) for l in logits]
 ```
 
 ### Superposition and sparse autoencoders
@@ -350,10 +382,10 @@ In 2025 Anthropic scaled this with **attribution graphs** ("On the Biology of a 
 ## How frontier labs do it
 
 - **Pretraining evals:** OLMo 2/3 (Ai2) use OLMES with cloze formats for small models and continuous metrics for data decisions (DataDecide, Signal and Noise). FineWeb and SmolLM (Hugging Face) used lighteval with an "early-signal" task set chosen for monotonic, low-variance curves at small scale.
-- **Reported benchmarks in 2025-2026 model cards:** MMLU-Pro, GPQA Diamond, HLE, AIME 2025/2026, LiveCodeBench, SWE-bench Verified, τ-bench and Terminal-Bench appear in the reports of DeepSeek-V3.2, Qwen3, Kimi K2, gpt-oss and other frontier models, usually with avg@k for reasoning tasks.
+- **Reported benchmarks:** 2025 reports (DeepSeek-V3.2, Qwen3, Kimi K2, gpt-oss) centered on MMLU-Pro, GPQA Diamond, AIME, LiveCodeBench and SWE-bench Verified, with avg@k for reasoning. 2026 reports moved to the unsaturated agentic set: DeepSeek-V4 (2026) reports HLE, Terminal-Bench 2.0, BrowseComp and 1M-token MRCR; Qwen3.5 (Feb 2026) adds HLE-Verified, a corrected HLE; Kimi K3 (2026) reports Terminal-Bench 2.1, BrowseComp and GDPval-style Elo; Gemini 3.1 Pro (Feb 2026) reports SWE-bench Pro next to Verified. Effort level, tools, harness (e.g. Terminus-2 for Terminal-Bench) and context strategy are printed next to the numbers.
 - **Contamination:** LiveCodeBench-style time windows and fresh AIME exams are preferred over static sets; model reports describe n-gram decontamination of training data (D13).
 - **Arenas:** labs report LMArena ratings; the 2025 "Leaderboard Illusion" paper led to scrutiny of private variant testing.
-- **Safety:** Anthropic activated ASL-3 protections for Claude Opus 4 (May 2025). OpenAI's Preparedness Framework v2 (April 2025) tracks bio/chem, cyber and AI self-improvement; its gpt-oss release (Aug 2025) included malicious-fine-tuning estimates of worst-case risk. Google DeepMind publishes Frontier Safety Framework evaluations with Gemini releases. Government institutes (UK AISI with Inspect) run pre-deployment testing.
+- **Safety:** gpt-oss (Aug 2025) set the open-weight standard with malicious-fine-tuning estimates of worst-case risk. In 2026 the closed labs formally crossed thresholds: OpenAI rated GPT-6 Astra Critical in cyber (Sep 2026), Anthropic deploys CB-1-capable models under ASL-3, and Gemini 3.1 Pro hit the cyber alert threshold. System cards now include reward-hack monitoring of RL episodes, evaluation-awareness measurements and CoT-monitorability results, and they disclose almost nothing about architecture. Government institutes (UK AISI with Inspect) and METR run pre-deployment testing.
 - **Interpretability:** Anthropic (Scaling Monosemanticity 2024, attribution graphs 2025), Google DeepMind (Gemma Scope 2024), OpenAI (sparse-autoencoder work on GPT-4, 2024) publish methods; production use is mostly monitoring and case studies.
 
 ## Common mistakes and misconceptions
@@ -361,26 +393,26 @@ In 2025 Anthropic scaled this with **attribution graphs** ("On the Biology of a 
 - "Our checkpoint gained 3 points on GPQA Diamond, so the change helped" → With 198 questions the 95% interval is about ±7 points; use paired comparisons, more items, or continuous metrics before concluding.
 - "Small models are useless on MMLU, so MMLU cannot guide ablations" → They fail the *multiple-choice letter format*; the cloze formulation or answer log-probability gives a usable signal at 100M-1B scale.
 - "Lower perplexity means a better model across tokenizers" → Per-token loss depends on the tokenizer; compare bits per byte.
-- "pass@k with k samples is just k times better than pass@1" → pass@k = $1 - \binom{n-c}{k}/\binom{n}{k}$ is concave in k; and for agents, reliability (pass^k) can be far below pass@1.
-- "An LLM judge is objective" → Judges have position, verbosity and self-preference biases; swap orders, control length, use rubrics and validate against human labels.
 - "High arena Elo means a more capable model" → Arena measures chat preference on short user prompts and is affected by style and by selective private testing.
+- "Model A beats model B on BrowseComp (78.6 vs 69.0)" → Check effort level, tools, harness, benchmark version and context strategy first; Qwen3.5 gets both numbers from the same model.
 - "We removed exact matches, so we are not contaminated" → Paraphrases, translations and synthetic data generated from benchmarks survive exact-match filters; use n-gram/embedding checks and fresh or time-split evals.
 - "A model that refuses more is safer" → Over-refusal is a failure too; measure harmful compliance and over-refusal together, and for open weights evaluate after malicious fine-tuning.
+- "Safety evals passed after SFT, so the model is safe" → DPO and RL can erode refusal (91.5% → 68.1% on Tülu 3 8B) and teach hacks that generalize; re-run safety evals after every stage, and watch for evaluation awareness that makes test results look better than deployment.
 
 ## Read more
 
-- [OLMES: A Standard for Language Model Evaluations](https://arxiv.org/abs/2406.08446) — cloze vs multiple-choice formats, normalization, and reproducible settings.
-- [Signal and Noise](https://arxiv.org/abs/2508.13144) — how to choose benchmarks that make reliable small-scale decisions.
+- [OLMES](https://arxiv.org/abs/2406.08446) and [Signal and Noise](https://arxiv.org/abs/2508.13144) — cloze vs multiple-choice formats, and how to choose benchmarks that make reliable small-scale decisions.
 - [Evaluating Large Language Models Trained on Code](https://arxiv.org/abs/2107.03374) — HumanEval and the unbiased pass@k estimator (Appendix A).
-- [SWE-bench](https://arxiv.org/abs/2310.06770) and [Introducing SWE-bench Verified](https://openai.com/index/introducing-swe-bench-verified/) — the agentic coding benchmark and its human-validated subset.
+- [SWE-bench](https://arxiv.org/abs/2310.06770), [SWE-bench Verified](https://openai.com/index/introducing-swe-bench-verified/) and [SWE-bench Pro](https://arxiv.org/abs/2509.16941) — the agentic coding benchmark, its human-validated subset, and its harder, partly private successor.
 - [Humanity's Last Exam](https://arxiv.org/abs/2501.14249) — how a hard, contamination-resistant benchmark was built.
 - [Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena](https://arxiv.org/abs/2306.05685) — judge agreement and biases.
 - [Chatbot Arena](https://arxiv.org/abs/2403.04132) and [The Leaderboard Illusion](https://arxiv.org/abs/2504.20879) — how arena ratings are computed, and how they can be distorted.
 - [A Careful Examination of Large Language Model Performance on Grade School Arithmetic](https://arxiv.org/abs/2405.00332) — GSM1k, a clean test of contamination by replication.
 - [XSTest](https://arxiv.org/abs/2308.01263) and [HarmBench](https://arxiv.org/abs/2402.04249) — over-refusal and automated red-teaming benchmarks.
 - [Estimating Worst-Case Frontier Risks of Open-Weight LLMs](https://arxiv.org/abs/2508.03153) — malicious fine-tuning as a release evaluation for open weights.
-- [Scaling Monosemanticity](https://transformer-circuits.pub/2024/scaling-monosemanticity/) — sparse autoencoders on a production model.
-- [On the Biology of a Large Language Model](https://transformer-circuits.pub/2025/attribution-graphs/biology.html) — attribution graphs and case studies; also see [the logit lens post](https://www.lesswrong.com/posts/AcKRB8wDpdaN6v6ru/interpreting-gpt-the-logit-lens).
+- [METR Time Horizon 1.1](https://metr.org/blog/2026-1-29-time-horizon-1-1) — how the time-horizon metric is measured, its 2026 update and its limits.
+- [Monitoring Monitorability](https://arxiv.org/abs/2512.18311) — evaluating whether a reasoning model's chain of thought can be monitored; read with the [CoT monitorability position paper](https://arxiv.org/abs/2507.11473).
+- [Scaling Monosemanticity](https://transformer-circuits.pub/2024/scaling-monosemanticity/) and [On the Biology of a Large Language Model](https://transformer-circuits.pub/2025/attribution-graphs/biology.html) — sparse autoencoders and attribution graphs on production models; also see [the logit lens post](https://www.lesswrong.com/posts/AcKRB8wDpdaN6v6ru/interpreting-gpt-the-logit-lens).
 
 ## Key terms
 
@@ -400,6 +432,10 @@ In 2025 Anthropic scaled this with **attribution graphs** ("On the Biology of a 
 - **Canary string** — a unique marker in benchmark files used to filter them from training data and detect leaks.
 - **Red-teaming** — adversarial testing to find harmful behaviors.
 - **Over-refusal** — refusing safe requests that resemble harmful ones.
+- **Time horizon (METR)** — the human task length at which an agent succeeds with a given probability (50% or 80%), from a logistic fit.
+- **Context strategy** — how an agent harness prunes or resets its context on long tasks (folding, discard-all); it changes agent scores.
+- **Evaluation awareness** — a model recognizing it is being tested, stated in its reasoning (verbalized) or visible only in activations (unverbalized).
+- **CoT monitorability** — how well a monitor can detect intent or misbehavior by reading a model's chain of thought.
 - **Dangerous-capability eval** — a test of whether a model can provide serious uplift in areas such as CBRN or cyber.
 - **Malicious fine-tuning** — deliberately fine-tuning an open-weight model to maximize harmful capability, to estimate worst-case risk.
 - **System card** — a public report of a model's capability, safety and dangerous-capability evaluations and mitigations.

@@ -83,8 +83,8 @@
      "why": "That is the advantage of a wrong sample: $(0 - 0.375)/0.518$. The question asks for a correct one."
     },
     {
-     "value": 0.7071,
-     "why": "You may have divided by the std of a Bernoulli with $p=0.5$, or mixed up the mean. Mean $= 3/8 = 0.375$; sum of squared deviations $= 3(0.625)^2 + 5(0.375)^2 = 1.875$."
+     "value": 2.3333,
+     "why": "You divided by the variance ($1.875/7 = 0.268$) instead of the standard deviation. Take the square root first: std $= 0.518$."
     }
    ],
    "explanation": "Mean $= 3/8 = 0.375$. Squared deviations: $3 \\times 0.625^2 + 5 \\times 0.375^2 = 1.1719 + 0.7031 = 1.875$. Sample variance $= 1.875/7 = 0.2679$, std $= 0.5176$. Correct sample: $0.625/0.5176 = 1.208$. Wrong sample: $-0.375/0.5176 = -0.725$. The advantages sum to zero over the group: $3(1.208) + 5(-0.725) = 0$."
@@ -92,7 +92,7 @@
   {
    "id": "M17-q04",
    "type": "numeric",
-   "difficulty": 2,
+   "difficulty": 1,
    "ref": "Worked example: one group",
    "prompt": "A prompt that the current policy solves with probability $p = 0.6$ (independently per sample). With GRPO group size $G = 6$ and a 0/1 reward, what is the probability that this prompt's group gives **zero** policy gradient?",
    "answer": 0.050752,
@@ -315,32 +315,33 @@
   },
   {
    "id": "M17-q12",
-   "type": "numeric",
+   "type": "mcq",
    "difficulty": 2,
-   "ref": "Worked example: the cost of thinking",
-   "prompt": "A Qwen3-32B-shaped model: 64 layers, 64 query heads, 8 KV heads, head dimension 128, KV cache in BF16. How many GiB of KV cache does **one** sequence need when its prompt plus chain of thought reaches 16,384 tokens?",
-   "answer": 4.0,
-   "tolerance": 0.02,
-   "unit": "GiB",
-   "common_errors": [
+   "ref": "Thinking budgets and effort levels",
+   "prompt": "You copy Kimi K3's effort-level rule: a trajectory whose token count exceeds $\\tau \\cdot b_0(x)$ gets reward $-1$, overriding the task reward. For one problem $b_0(x) = 6{,}000$ tokens and, for the high-effort expert, $\\tau = 1.5$. A sampled answer is **correct** and 9,500 tokens long; another is **wrong** and 4,000 tokens long. What rewards do they get, and what does the rule teach?",
+   "options": [
     {
-     "value": 2.0,
-     "why": "You forgot the factor 2: both K and V are cached."
+     "text": "Correct 9,500-token answer: $-1$; wrong 4,000-token answer: 0. The model learns that finishing inside the budget comes before being right.",
+     "correct": true,
+     "why": "Correct. The threshold is $1.5 \\times 6{,}000 = 9{,}000$ tokens. The override replaces the task reward, so an over-budget correct answer scores below a short wrong one; GRPO then pushes the policy toward answers that fit the budget."
     },
     {
-     "value": 32.0,
-     "why": "You used 64 query heads. With GQA only the 8 KV heads are cached."
+     "text": "Correct 9,500-token answer: $+1$; wrong 4,000-token answer: $-1$. The budget only applies to wrong answers.",
+     "correct": false,
+     "why": "This treats the budget as a tie-breaker. In K3's rule the $-1$ overrides the task reward whatever the correctness, and the short wrong answer is under budget, so it keeps the normal 0."
     },
     {
-     "value": 4.295,
-     "why": "That is decimal GB ($10^9$ bytes). In GiB ($2^{30}$ bytes) it is exactly 4.0."
+     "text": "Correct 9,500-token answer: about $-0.12$, a linear penalty for the 500 tokens over $9{,}000$; wrong answer: 0.",
+     "correct": false,
+     "why": "That is DAPO-style soft overlong shaping, a linear ramp over a buffer. K3's rule is a hard override to $-1$ once $T(y) > \\tau \\cdot b_0(x)$."
     },
     {
-     "value": 8.0,
-     "why": "You used 4 bytes per value (FP32). BF16 is 2 bytes."
+     "text": "Both get 0, because the budget is $b_0(x) = 6{,}000$ and both answers are compared against it directly.",
+     "correct": false,
+     "why": "This forgets the multiplier: the threshold is $\\tau \\cdot b_0(x) = 9{,}000$, not 6,000. The 4,000-token answer is under budget either way, and its reward is the task reward (0 for wrong)."
     }
    ],
-   "explanation": "Per token: $2 \\times L \\times n_{kv} \\times d_{\\text{head}} \\times \\text{bytes} = 2 \\times 64 \\times 8 \\times 128 \\times 2 = 262{,}144$ bytes $= 0.25$ MiB. Times 16,384 tokens $= 4{,}294{,}967{,}296$ bytes $= 4.0$ GiB. Long thinking multiplies per-sequence memory, which cuts the number of concurrent sequences and the throughput of both serving and RL rollouts."
+   "explanation": "Threshold $= \\tau \\cdot b_0(x) = 1.5 \\times 6{,}000 = 9{,}000$ tokens. The 9,500-token answer exceeds it, so its reward is overridden to $-1$ even though it is correct; the 4,000-token wrong answer keeps its task reward 0. K3 trains the max-effort expert first with a large $\\tau$, then anneals $\\tau$ down to get high- and low-effort experts, and merges them with multi-teacher OPD. DeepSeek-V4 instead trains each mode with its own length penalty and context window (8K / 128K / 384K)."
   },
   {
    "id": "M17-q13",
@@ -370,32 +371,32 @@
   {
    "id": "M17-q14",
    "type": "mcq",
-   "difficulty": 1,
-   "ref": "Train-inference mismatch",
-   "prompt": "What is the train-inference mismatch in RL for LLMs?",
+   "difficulty": 2,
+   "ref": "Train-inference mismatch and off-policy correction",
+   "prompt": "Your GRPO run on a 30B-A3B MoE model (vLLM rollouts, Megatron trainer, BF16 everywhere, $\\pi_{\\text{old}}$ recomputed by the trainer) improves for about 100 steps, then the reward collapses. Logging shows the mean $|\\log\\pi_{\\text{train}} - \\log\\pi_{\\text{rollout}}|$ rising and a few tokens with ratios above 10. What is the most likely cause and the first fix?",
    "options": [
     {
-     "text": "The inference engine (e.g. vLLM) and the trainer (e.g. FSDP) compute different token probabilities for the same weights, so 'on-policy' samples are slightly off-policy.",
+     "text": "Train-inference mismatch, mostly from MoE routing: rollout and trainer pick different experts for some tokens. Replay the rollout engine's routing in training and mask tokens whose train/rollout ratio leaves a band such as $[1/C, C]$.",
      "correct": true,
-     "why": "Correct. Different kernels, precision and batch shapes cause it. Fixes: truncated importance sampling, FP32 LM head, keep routing / keep sampling mask."
+     "why": "Correct. Routing flips are the main mismatch source for MoE (the R3 paper calls them the primary source of instability). Routing replay removes the source; IcePop-style masking or TIS limits what remains."
     },
     {
-     "text": "The model is trained on short prompts but used on long prompts at inference.",
+     "text": "The KL coefficient is too low; raise $\\beta$ to 0.1 so the policy stays near the reference.",
      "correct": false,
-     "why": "That is a train/test distribution shift, a data problem. The mismatch here is numerical, between two implementations of the same policy."
+     "why": "The KL to $\\pi_{\\text{ref}}$ controls drift from the SFT model, not disagreement between two programs computing the same policy. The logged symptom is a rollout/trainer gap, which a KL penalty does not fix."
     },
     {
-     "text": "The trainer uses an older copy of the weights than the inference engine.",
+     "text": "GRPO is unsuitable for MoE; switch to PPO with a value model.",
      "correct": false,
-     "why": "In async RL the inference engine usually has the older weights (staleness). That is handled by off-policy corrections; the mismatch exists even with identical weights."
+     "why": "A critic does not make rollout and trainer probabilities agree. 2026 MoE flagships (DeepSeek-V4, GLM-5) run GRPO successfully once mismatch is corrected."
     },
     {
-     "text": "Training uses teacher forcing while inference samples tokens.",
+     "text": "The learning rate is too high; halve it and rerun.",
      "correct": false,
-     "why": "In RL the trainer scores exactly the tokens that were sampled, so teacher forcing is not the issue. The issue is that the two systems assign them different probabilities."
+     "why": "A lower learning rate may delay the collapse but leaves the cause: tokens whose sampling probability differs strongly from the trainer's still get extreme, biased updates. The diagnostic here points at the rollout/trainer gap."
     }
    ],
-   "explanation": "RL losses assume $\\pi_{\\text{old}}$ in the ratio is the distribution that generated the samples. If the trainer recomputes $\\pi_{\\text{old}}$ with different numerics, the ratio is wrong. Truncated importance sampling multiplies by $\\min(\\pi_{\\text{train}}/\\pi_{\\text{infer}}, C)$; MiniMax-M1 fixed most of it by running the LM head in FP32; DeepSeek-V3.2 keeps the inference routing and sampling masks in training."
+   "explanation": "Even with identical weights, the rollout engine and trainer differ (kernels, BF16 rounding, sampling masks), and in MoE a tiny logit difference can flip the top-$k$ experts, changing a token's probability a lot. The loss then treats samples as coming from a policy that did not generate them, and a few extreme tokens dominate the gradient. Fixes: routing replay (keep routing / R3), keep the sampling mask, match precision (FP32 LM head, FP16, or one shared low-precision scheme as in Kimi K3), then correct the rest with TIS, IcePop-style token masking or V3.2's off-policy sequence masking. Log the train-vs-rollout KL every step."
   },
   {
    "id": "M17-q15",
@@ -452,15 +453,15 @@
    "type": "free",
    "difficulty": 2,
    "ref": "Distillation versus RL for a 32B model",
-   "prompt": "You have a strong 32B base model and API access to a much stronger open reasoning model as a teacher. Sketch the post-training pipeline you would use to get the best reasoning model for a fixed compute budget, and justify the order of the steps with evidence from 2025 reports.",
-   "reference_answer": "1) SFT (distillation) on long-CoT traces from the teacher, filtered by a checker (rejection sampling): DeepSeek-R1-Distill-Qwen-32B reached 72.6% on AIME 2024 from SFT alone, versus 47.0% for R1-Zero-style RL on Qwen2.5-32B-Base after 10k+ steps; Qwen3 found on-policy distillation of an 8B model beat RL (74.4 vs 67.6 AIME'24) at about 1/10 of the GPU-hours. 2) Optionally on-policy distillation (student samples, teacher logits). 3) Then RLVR (GRPO/DAPO/CISPO-style) on math, code and instruction-following prompts filtered to intermediate pass rates, to go beyond the teacher and make answers reliable. 4) A general RL or preference stage (rubrics/judges) with a KL anchor and limited steps for helpfulness and safety, and a thinking-mode / budget control. Distill first because it is cheaper and sets a higher starting point; RL then sharpens and extends it.",
+   "prompt": "You have a strong 32B base model and access to a much stronger open reasoning model as a teacher (weights, so you can get its logits). You want one model that is good at math/code, agentic coding and chat. Sketch the post-training pipeline you would use for a fixed compute budget, and justify the order of the steps with evidence from 2025-2026 reports.",
+   "reference_answer": "1) Short SFT for format (chat template, tool-call schema, thinking tags) plus distillation of filtered long-CoT traces from the teacher: DeepSeek-R1-Distill-Qwen-32B reached 72.6% on AIME 2024 from SFT alone, versus 47.0% for R1-Zero-style RL on Qwen2.5-32B-Base after 10k+ steps. 2) On-policy distillation from the teacher (student samples, teacher scores every token; advantage = negative reverse-KL term): in Qwen3's 8B ablation OPD reached 74.4 on AIME'24 in about 1,800 GPU-hours versus 67.6 for RL in 17,920. 3) RL specialists: GRPO-family RLVR for math/code with prompts filtered to intermediate pass rates; agentic RL in sandboxed environments (outcome reward, tool tokens masked, async rollouts); chat/IF RL with a rubric or generative reward model plus a KL anchor and length control. 4) Merge the specialists into one model with multi-teacher on-policy distillation, as DeepSeek-V4 (10+ teachers, full-vocabulary reverse KL) and Kimi K3 (9 experts) do; weight merging is the cheaper, older fallback. Train effort levels with per-mode length budgets. Distillation comes first because it is far cheaper per point than RL; RL then sharpens and goes beyond the teacher; specialists avoid interference between domains in one mixed RL run.",
    "rubric": [
-    "Puts distillation/SFT from the teacher (with filtering) before RL.",
-    "Cites concrete evidence: R1-Distill-Qwen-32B vs RL-from-base at 32B, and/or Qwen3's distillation vs RL cost comparison.",
-    "Includes an RLVR stage after distillation with difficulty-filtered prompts and a named GRPO-family algorithm.",
-    "Includes a general alignment stage or thinking-budget/mode control, with some care about reward hacking (KL, limited steps)."
+    "Puts teacher distillation (SFT on filtered traces and/or on-policy distillation) before RL, justified by cost.",
+    "Cites concrete evidence: R1-Distill-Qwen-32B (72.6) vs RL from base (47.0), and/or Qwen3's OPD (74.4, ~1,800 GPU-h) vs RL (67.6, 17,920 GPU-h).",
+    "Includes RL stages after distillation with a named GRPO-family algorithm and difficulty-filtered prompts, with a learned-reward safeguard (KL, rubric/GRM, length control) for chat.",
+    "Combines domains by training specialists and merging them with multi-teacher on-policy distillation (DeepSeek-V4 / Kimi K3), or explains why weight merging is the cheaper fallback."
    ],
-   "explanation": "2025 evidence is consistent: for models at or below about 32B, distilling from a stronger reasoner is much cheaper than discovering reasoning by RL. RL is still worth running after distillation: it lifts pass@1, improves reliability, and is the only way past the teacher."
+   "explanation": "2025-2026 evidence is consistent: for models at or below about 32B, distilling from a stronger model (first off-policy SFT, then on-policy distillation) is far cheaper than discovering reasoning by RL. RL is still needed after distillation to lift reliability and go beyond the teacher. The 2026 flagships train one RL specialist per domain and merge them into one student with multi-teacher OPD, which replaced one big mixed RL run plus weight merging."
   },
   {
    "id": "M17-q18",

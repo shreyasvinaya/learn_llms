@@ -428,15 +428,74 @@
       "type": "free",
       "difficulty": 3,
       "prompt": "You have 256 H100s (8 per node) and want a dense ~32B model for multilingual chat and code, served at up to 64k context. Propose a full architecture config (layers, width, heads, KV heads, head dim, MLP, vocabulary, tying, norms, stability tricks, RoPE, attention pattern) and justify each choice in one line. Then say how you would de-risk it before the full run.",
-      "reference_answer": "Config: 64 layers (divides into 8 pipeline stages of 8, if needed), $d = 5120$ ($d/L = 80$, multiple of 128), 40 query heads (or 64 for more attention capacity) with $d_h = 128$ (kernel sweet spot, enough RoPE frequencies), 8 KV heads (GQA; one KV head per GPU at TP=8; 256 KiB/token KV cache), SwiGLU with $d_{ff} = 27648$ (5.4x, as OLMo 2/3; GQA made attention cheap so put parameters in the MLP), vocabulary 128K-160K BPE trained on the multilingual+code mix, padded to a multiple of 128, untied (embeddings are ~4% of params). Pre-norm RMSNorm (or OLMo 2 output norm), QK-norm (attention-logit growth), z-loss around 1e-4 (output-logit drift), no biases, init N(0, 0.02). RoPE theta 500k for 8k pretraining, then raise theta / YaRN in a long-context mid-training stage to 64k. Attention: full GQA, optionally 3:1 sliding window (4096) to global from the start (OLMo 3) to cut the 64k KV cache from 16 GiB to about 4.75 GiB per sequence; it is hard to add later. Total about 32.5B params, 65 GB bf16 weights, 6N ≈ 2e11 FLOPs/token. De-risk: train the identical architecture at ~1B parameters on 20-100B tokens of the real data mix with the real optimizer at a slightly high learning rate; check smooth loss, monitor max attention logit, output log Z and gradient norm; verify throughput/MFU of the parallel layout on a few nodes; change one thing at a time relative to a known recipe.",
+      "reference_answer": "Config: 64 layers (divides into 8 pipeline stages of 8, if needed), $d = 5120$ ($d/L = 80$, multiple of 128), 40 query heads (or 64 for more attention capacity) with $d_h = 128$ (kernel sweet spot, enough RoPE frequencies), 8 KV heads (GQA; one KV head per GPU at TP=8; 256 KiB/token KV cache), SwiGLU with $d_{ff} = 27648$ (5.4x, as OLMo 2/3; GQA made attention cheap so put parameters in the MLP), vocabulary 128K-160K BPE trained on the multilingual+code mix, padded to a multiple of 128, untied (embeddings are ~4% of params). Pre-norm RMSNorm (or OLMo 2 output norm), QK-norm (attention-logit growth), z-loss around 1e-4 (output-logit drift), no biases, init N(0, 0.02), and gated attention (the 2026 default; +1.68B params, so trim d_ff slightly). RoPE theta 500k for 8k pretraining, then raise theta / YaRN in a long-context mid-training stage to 64k. Attention: full GQA, optionally 3:1 sliding window (4096) to global from the start (OLMo 3) to cut the 64k KV cache from 16 GiB to about 4.75 GiB per sequence; decide it with the proxy runs below, not on perplexity alone. Total about 32.5B params, 65 GB bf16 weights, 6N ≈ 2e11 FLOPs/token. De-risk: train the identical architecture at ~1B parameters on 20-100B tokens of the real data mix with the real optimizer at a slightly high learning rate; check smooth loss, monitor max attention logit, output log Z and gradient norm; verify throughput/MFU of the parallel layout on a few nodes; change one thing at a time relative to a known recipe; compare attention layouts after a short SFT on 64k retrieval and agentic tasks, because KV-saving layouts that match on perplexity can lose there (Mistral Large 4, MiniMax-M2).",
       "rubric": [
         "Gives a complete, internally consistent config in the 30-40B range (about 60-64 layers, d about 5k-6k, d_h 128, GQA with about 8 KV heads, SwiGLU with a stated ratio).",
         "Justifies dimensions with hardware/parallelism constraints (multiples of 128, layers divisible by pipeline stages, KV heads vs tensor-parallel degree).",
         "Includes stability choices (QK-norm, z-loss, no biases, norm placement) with the failure each prevents.",
         "Handles 64k context sensibly: RoPE base plus later extension (YaRN or theta increase) and/or local:global interleaving with the KV-cache effect.",
-        "Proposes a concrete small-scale de-risking plan (proxy model at high LR, monitoring logits and gradient norm)."
+        "Proposes a concrete small-scale de-risking plan (proxy model at high LR, monitoring logits and gradient norm, and long-context/agentic evals after SFT rather than perplexity alone for layout choices)."
       ],
       "explanation": "A safe answer copies the Qwen3-32B / OLMo 2 32B shape (64 layers, $d = 5120$, $d_h = 128$, GQA-8, SwiGLU about 5x, 128-160K untied vocabulary), adds the stability set (QK-norm, z-loss, no biases, pre- or output-norm RMSNorm), handles 64k context with a RoPE base of 500k plus later YaRN or base increase and optionally 3:1 sliding-window layers, keeps every dimension divisible for TP=8 and the pipeline stages, and de-risks with a ~1B proxy of the exact architecture at a slightly high learning rate while monitoring max attention logit, $\\log Z$ and gradient norm.",
+      "ref": "Picking an architecture for your 30-40B model"
+    },
+    {
+      "id": "M10-q17",
+      "type": "numeric",
+      "difficulty": 3,
+      "prompt": "Muse Glimmer 30B has $L = 52$ layers, $d = 6656$, 32 query heads and 2 KV heads with $d_h = 128$, a SwiGLU MLP with $d_{ff} = 19{,}968$, and **gated attention** with an elementwise gate $W_g \\in \\mathbb{R}^{d \\times n_h d_h}$. Count the parameters in the transformer blocks only (no embeddings or LM head; norms are negligible), in **billions**.",
+      "answer": 25.16,
+      "tolerance": 0.01,
+      "unit": "B",
+      "common_errors": [
+        {
+          "value": 23.75,
+          "why": "You left out the gate. Gated attention adds one $d \\times n_h d_h = 6656 \\times 4096$ matrix (27.3M) per layer, 1.42B in total."
+        },
+        {
+          "value": 27.85,
+          "why": "You added the untied embedding and LM head ($2 \\cdot 202{,}048 \\cdot 6656 = 2.69$B). The question asks for the transformer blocks only."
+        },
+        {
+          "value": 26.51,
+          "why": "You added one $V \\times d$ embedding matrix (1.34B). The question asks for the transformer blocks only."
+        },
+        {
+          "value": 18.25,
+          "why": "You counted a two-matrix MLP ($2 d\\, d_{ff}$). SwiGLU has three matrices: $3 d\\, d_{ff}$."
+        }
+      ],
+      "explanation": "Per layer: $W_Q$ and $W_O$ $2 \\cdot 6656 \\cdot 4096 = 54.5$M; $W_K, W_V$ $2 \\cdot 6656 \\cdot 256 = 3.4$M; gate $W_g$ $6656 \\cdot 4096 = 27.3$M; SwiGLU $3 \\cdot 6656 \\cdot 19{,}968 = 398.7$M. Total 483.9M per layer, $\\times 52 = 25.16$B, which matches the 25.16B in transformer blocks reported for Muse Glimmer 30B. The gate costs 5.6% of the block parameters; with only 2 KV heads, K/V projections are tiny.",
+      "ref": "2026 additions to the block"
+    },
+    {
+      "id": "M10-q18",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "Your 1B proxy runs show that a layout with 512-token sliding windows in 3 of 4 layers plus cross-layer KV sharing cuts the KV cache 16x and matches full attention on validation perplexity and MMLU. Your model's main use is long-context agentic coding. What is the right next step?",
+      "options": [
+        {
+          "text": "Adopt it: equal perplexity at 1B means equal downstream quality at 32B, and the 16x KV saving is free.",
+          "correct": false,
+          "why": "This is exactly what Mistral Large 4 assumed. Its 16x KV-saving design (512-token windows, cross-layer sharing, YOCO) was free on perplexity but SFT checkpoints were poor on agentic tasks, and it had to be undone by model surgery."
+        },
+        {
+          "text": "Compare both layouts after a short SFT, on long-context agentic and retrieval tasks at the target context.",
+          "correct": true,
+          "why": "Correct. Mistral Large 4 and MiniMax-M2 both found KV-saving layouts that matched on perplexity and short benchmarks but lost on 128k retrieval and agentic tasks after SFT. Those are the evals that show the difference."
+        },
+        {
+          "text": "Reject it at once: any sliding-window layer always hurts quality, so 2026 models use only full attention.",
+          "correct": false,
+          "why": "Too strong. Gemma 4 31B, Olmo 3 32B and Muse Glimmer 30B all ship local:global layouts with 1-4K windows. The point is to test on the right tasks, not to ban windows."
+        },
+        {
+          "text": "Adopt it, but add QK-norm and z-loss, because the quality risk of KV savings is a training-stability problem.",
+          "correct": false,
+          "why": "QK-norm and z-loss fix logit growth, not lost long-range information. The agentic penalty comes from what the attention layout can see, not from instability."
+        }
+      ],
+      "explanation": "Short-context perplexity and knowledge benchmarks barely depend on long-range attention, so they cannot rank layouts for long-context agentic use. Mistral Large 4's report calls the gap the \"agentic penalty\": SWE-bench Verified fell going from full attention to sliding windows and fell again with cross-layer KV sharing. MiniMax-M2 saw RULER-128K drop from 90 to 72 with a sliding-window hybrid at equal MMLU. Evaluate after SFT, at the target context, on the target kind of task.",
       "ref": "Picking an architecture for your 30-40B model"
     }
   ]

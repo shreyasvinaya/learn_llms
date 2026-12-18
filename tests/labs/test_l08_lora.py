@@ -123,6 +123,7 @@ def test_merge_matches_unmerged(bias: bool) -> None:
     merged = layer.merge()
     assert type(merged) is nn.Linear
     assert (merged.bias is None) == (not bias)
+    assert not any(p.requires_grad for p in merged.parameters()), "merged layer must be frozen"
     torch.testing.assert_close(merged(x), layer(x), rtol=1e-5, atol=1e-5)
     torch.testing.assert_close(merged.weight, base.weight + (5.0 / 3) * layer.lora_B @ layer.lora_A)
     if bias:
@@ -146,6 +147,9 @@ def test_apply_lora_targets_and_param_count() -> None:
     assert trainable == 4 * 4 * (16 + 16)
     assert total == total_before + trainable
     torch.testing.assert_close(model(x), before, rtol=0, atol=0)
+    # Match whole short names, not substrings: "proj" is not "q_proj".
+    other = impl.apply_lora(Toy(), ["proj"], r=4, alpha=8.0)
+    assert not any(isinstance(m, impl.LoRALinear) for m in other.modules())
 
 
 def test_train_then_merge_round_trip() -> None:

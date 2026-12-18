@@ -320,30 +320,30 @@
       "type": "mcq",
       "difficulty": 1,
       "ref": "URL blocklists and toxicity classifiers",
-      "prompt": "What did 'When Bad Data Leads to Good Models' (ICML 2025) find when it pretrained OLMo-1B models with more toxic data?",
+      "prompt": "Your safety team wants Dolma's aggressive toxicity threshold ($\\tau = 0.0004$), which removes about 30% of web content, \"to be safe\". Your run is data-constrained, and the model will later be post-trained to refuse harmful requests and to moderate content. What is the best response?",
       "options": [
         {
-          "text": "Toxic data had no effect at all on the base model's outputs.",
+          "text": "Use the aggressive threshold: removing more toxic text always makes the final model safer, at no cost.",
           "correct": false,
-          "why": "The base model's toxic outputs did increase. The finding is about what happens after detoxification."
+          "why": "Removal has costs. Longpre et al. (2023) found it lowers toxic generations but hurts the model's ability to recognize toxicity and some general performance, and 30% of your tokens is a large loss in a data-constrained run."
         },
         {
-          "text": "The toxicity concept became more linearly represented, so inference-time steering removed toxicity more cleanly while keeping general ability.",
+          "text": "Remove no toxic content at all, because models that see toxic text are easier to detoxify.",
+          "correct": false,
+          "why": "This over-reads Li et al. (ICML 2025). Seeing some toxic text helps the model form a steerable concept of toxicity, but the consensus still removes the worst content (CSAM, explicit sexual content, extreme hate)."
+        },
+        {
+          "text": "Use a permissive threshold that removes only the worst content (Dolma's $\\tau = 0.4$ removed 5.5-7.3%) and control behavior in post-training.",
           "correct": true,
-          "why": "Correct. Seeing enough toxic text helps the model form a clean internal concept of toxicity that post-training or steering can then suppress."
+          "why": "Correct. This keeps tokens, keeps enough toxic text for the model to recognize and moderate it, and leaves behavior to post-training, where Li et al. found models with more toxic pretraining data were easier to steer."
         },
         {
-          "text": "Toxic data improved MMLU scores, so labs should upsample it.",
+          "text": "Replace the classifier with a list of bad words, which is cheaper and more precise.",
           "correct": false,
-          "why": "The paper is about controllability, not about benchmark gains from toxic text. Nobody recommends upsampling it."
-        },
-        {
-          "text": "Any amount of toxic data permanently prevents successful detoxification.",
-          "correct": false,
-          "why": "This is the opposite of the finding. The model with more toxic data was easier to detoxify."
+          "why": "Word lists are cheap but low-precision and biased: C4's list removed African American English documents at 42% versus 6.2% for White-aligned English."
         }
       ],
-      "explanation": "Aggressive toxicity filtering lowers toxic generations of the base model but can leave the model unable to recognize toxicity and harder to steer. Practice in 2025: remove the worst content, keep enough for the model to understand it, and control behavior in post-training."
+      "explanation": "Toxicity filtering trades safety of the base model against tokens and against the model's ability to understand toxicity. Dolma's aggressive threshold removed 29-35% of content; its permissive one 5.5-7.3%. With a later post-training stage, and a need to moderate content, the 2025 practice is: remove the worst, keep enough for the model to recognize it, and control behavior in post-training."
     },
     {
       "id": "D05-q13",
@@ -396,9 +396,9 @@
       "difficulty": 3,
       "ref": "Ensembles and keeping more tokens (Nemotron-CC)",
       "prompt": "You must design the model-based quality filtering for a 32B dense model trained on 15T tokens, of which about 8T should come from English web text. Your deduplicated web pool has about 20T tokens. Describe your scoring and selection design, and justify it with numbers.",
-      "reference_answer": "A single top-10% classifier would leave about 2T tokens and, from experience with DCLM/FineWeb-Edu, only about 1T unique after dedup, so 8T of web would mean roughly 4-8 epochs: too many (repetition gains fade after about 4 epochs). So I would keep more data and weight it by quality. Scoring: train two or three different classifiers: a DCLM-style fastText (OH-2.5 + ELI5 positives vs random web), and one or two FineWeb-Edu-style regression heads on a small frozen encoder, trained on 400-500k pages graded by a permissively licensed LLM with an additive rubric. Distillation keeps the cost near 0.1% of training compute (a 110M encoder over 20T tokens is about 4e21 FLOPs vs about 2.9e24 for training). Convert each score to rank buckets (e.g. 20 vigintiles) and combine with max, so a page survives if any classifier likes it; this raises recall and diversity. Selection: instead of a hard threshold, assign sampling weights that rise with bucket: drop the bottom 30-40%, keep the middle at about 1x, repeat the top buckets 2-4x, and hold some top-bucket data for the annealing stage. Check the result: unique kept tokens (about 12-14T) and the per-bucket epoch count must stay at or below about 4. Optionally rephrase low and high buckets with an LLM for fresh tokens. Validate with proxy runs at matched repetition levels, measure several benchmarks (not only MMLU), and audit what the filters remove by topic and dialect.",
+      "reference_answer": "A single top-10% classifier cut of the 20T deduplicated pool keeps about 2T unique tokens, so 8T of web tokens means about 4 epochs of everything I kept: at the point where repetition stops helping, with no margin, and the best part of the top slice would ideally be seen even more often. So I would keep more data and weight it by quality. Scoring: train two or three different classifiers: a DCLM-style fastText (OH-2.5 + ELI5 positives vs random web), and one or two FineWeb-Edu-style regression heads on a small frozen encoder, trained on 400-500k pages graded by a permissively licensed LLM with an additive rubric. Distillation keeps the cost near 0.1% of training compute (a 110M encoder over 20T tokens is about 4e21 FLOPs vs about 2.9e24 for training). Convert each score to rank buckets (e.g. 20 vigintiles) and combine with max, so a page survives if any classifier likes it; this raises recall and diversity. Selection: instead of a hard threshold, assign sampling weights that rise with bucket: drop the bottom 30-40%, keep the middle at about 1x, repeat the top buckets 2-4x, and hold some top-bucket data for the annealing stage. Check the result: unique kept tokens (about 12-14T) and the per-bucket epoch count must stay at or below about 4. Optionally rephrase low and high buckets with an LLM for fresh tokens. Validate with proxy runs at matched repetition levels, measure several benchmarks (not only MMLU), and audit what the filters remove by topic and dialect.",
       "rubric": [
-        "Computes or estimates unique tokens left by a strict top-10% filter and shows it implies too many epochs for 8T web tokens (cites the roughly 4-epoch limit).",
+        "Computes the unique tokens a strict top-10% cut leaves (about 2T of 20T) and shows that 8T web tokens would need about 4 or more epochs, at or past the roughly 4-epoch limit.",
         "Uses more than one quality signal (e.g. fastText DCLM-style plus an LLM-distilled classifier) and explains a combination rule such as rank buckets with max.",
         "Replaces a hard threshold with quality-dependent sampling weights (drop bottom, repeat top a limited number of times), and checks per-bucket epochs.",
         "Justifies the cost of LLM annotation through distillation with an order-of-magnitude FLOP or GPU-hour estimate.",
@@ -451,6 +451,36 @@
         }
       ],
       "explanation": "Split-view poisoning exploits the gap between what the curator saw and what users later download. Content hashes close that gap. For Common Crawl-based text you get a similar guarantee by working from frozen WARC snapshots that you fetched yourself."
+    },
+    {
+      "id": "D05-q18",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "AI-generated and templated web text",
+      "prompt": "DeepSeek-V4 (2026) added a web filter that removes \"batched auto-generated and templated content\". Why doesn't a DCLM-style fastText quality classifier already remove these pages?",
+      "options": [
+        {
+          "text": "Generated pages get very high perplexity, so they are already removed by any KenLM filter in the pipeline.",
+          "correct": false,
+          "why": "The opposite is usual: fluent generated and templated text tends to get *low* perplexity, which perplexity filters keep. That is one of the known failures of perplexity filtering."
+        },
+        {
+          "text": "The classifier rewards fluent, explanatory style like its positives; generated pages have that style, and the real signal (many pages from one template or batch) is a property across pages that a per-page style score cannot see.",
+          "correct": true,
+          "why": "Correct. A quality classifier scores one page against a style target. Batched generation shows up as structure shared across many pages and bursts of similar domains, so it needs its own detector."
+        },
+        {
+          "text": "Exact deduplication removes them, so the new filter only matters for pages that dedup missed by accident.",
+          "correct": false,
+          "why": "Templated pages differ in their filled-in slots, so they are not exact duplicates, and fuzzy dedup misses those whose slot content differs enough. That is why labs added a dedicated filter."
+        },
+        {
+          "text": "The filter exists for legal reasons: training on AI-generated text is not allowed.",
+          "correct": false,
+          "why": "DeepSeek-V4 gives a quality reason: reducing the risk of model collapse from training on generated text. Deliberate, verified synthetic data is still widely used (D08)."
+        }
+      ],
+      "explanation": "Style-based quality classifiers learn \"looks like a good explanation\", and LLM-generated filler looks exactly like that. The signal that separates batched generated pages is shared structure across many pages (templates, bursts of similar domains), so 2026 pipelines (DeepSeek-V4, GLM-5 for math and science) add a dedicated templated/AI-generated filter alongside quality classifiers."
     }
   ]
 }

@@ -106,7 +106,7 @@
         {
           "text": "50B tokens is far too few: context extension needs at least as many tokens as pretraining.",
           "correct": false,
-          "why": "Fu et al. found about 0.5-5B tokens of good long data enough for retrieval at 128K, and published stages use 40-800B tokens. The budget is not the problem; the data has no long documents."
+          "why": "Fu et al. found 0.5-5B tokens of good long data enough for retrieval, and published stages use 40B to over 1T tokens. The budget is not the problem; the data has no long documents."
         },
         {
           "text": "The varlen kernel skips cross-document blocks, so the model trained on fewer tokens than the 50B the logs show.",
@@ -198,27 +198,26 @@
     {
       "id": "D09-q08",
       "type": "numeric",
-      "difficulty": 1,
-      "ref": "OLMo 2 Dolmino (2024)",
-      "prompt": "In OLMo 2's 50B-token Dolmino mid-training mix, the math sources take 20.8% of the mix. How many billion tokens of math does the 7B model see in one 50B anneal?",
-      "answer": 10.4,
+      "difficulty": 2,
+      "prompt": "In one domain of your corpus, 20% of the tokens are in documents of at least 4K tokens. With per-source length upsampling you give those documents weight $w$ and all shorter documents weight 1, then renormalize inside the domain. What $w$ makes long documents 60% of the domain's tokens?",
+      "answer": 6.0,
       "tolerance": 0.02,
-      "unit": "B tokens",
       "common_errors": [
         {
-          "value": 20.8,
-          "why": "You read the percentage as billions of tokens. 20.8% of 50B is 0.208 x 50B."
+          "value": 3.0,
+          "why": "You divided the target share by the current share ($0.6 / 0.2$). That ignores the renormalization: raising the long weight also grows the denominator. Solve $0.2w / (0.2w + 0.8) = 0.6$."
         },
         {
-          "value": 10.7,
-          "why": "That is the total size of the math sources (about 10.7B). The question asks for the tokens in the 50B mix, which the share gives directly: 0.208 x 50B."
+          "value": 0.1667,
+          "why": "You solved for the weight on the short documents (1/6). The weight w multiplies the long documents; short documents keep weight 1."
         },
         {
-          "value": 31.2,
-          "why": "You multiplied by the three souped runs. Each run sees 10.4B math tokens; souping averages weights, it does not combine data into one run."
+          "value": 1.5,
+          "why": "You used the ratio of the target long share to the target short share ($0.6 / 0.4$). The equation is $0.2w / (0.2w + 0.8) = 0.6$, so $0.08w = 0.48$ and $w = 6$."
         }
       ],
-      "explanation": "0.208 x 50B = 10.4B tokens. Because the math sources total only about 10.7B tokens, the mix uses nearly all of them (about one epoch). Mid-training mixes often use 100% (or several epochs) of small high-value sources and a small share of large web sources (DCLM: 3.23%)."
+      "explanation": "New long share $= 0.2w / (0.2w + 0.8)$. Set it to 0.6: $0.2w = 0.12w + 0.48$, so $0.08w = 0.48$ and $w = 6$. Check: $1.2 / (1.2 + 0.8) = 0.6$. The domain's share of the whole mix does not change; only the length distribution inside it does.",
+      "ref": "Per-source length upsampling"
     },
     {
       "id": "D09-q09",
@@ -315,17 +314,17 @@
       "type": "mcq",
       "difficulty": 3,
       "ref": "Microanneals: testing a data source cheaply",
-      "prompt": "Llama 3's annealing on high-quality math improved the 8B model's GSM8K by 24.0%, but the effect on the 405B model was negligible. You build a 32B model. What is the right conclusion?",
+      "prompt": "Llama 3 put the GSM8K and MATH training sets into the anneal of a pre-trained 8B model and saw validation gains of 24.0% (GSM8K) and 6.4% (MATH); the same kind of anneal gave negligible gains for the 405B model. You build a 32B model. What is the right conclusion?",
       "options": [
         {
           "text": "Annealing does nothing for models above 8B, so skip mid-training for a 32B model.",
           "correct": false,
-          "why": "Every 2024-2026 frontier recipe at 32B and larger (Qwen3, OLMo 3 32B, DeepSeek-V3) still uses a quality anneal. Smaller gains on one benchmark do not mean no gains overall."
+          "why": "Every 2024-2026 recipe at 32B and above (Qwen3, OLMo 3 32B, DeepSeek-V3/V4, GLM-5) still has a quality anneal or mid-training phase. Smaller gains on one benchmark do not mean no gains overall."
         },
         {
           "text": "The 8B gains were caused by contamination, so annealing results are never trustworthy.",
           "correct": false,
-          "why": "Llama 3 excluded benchmark training sets from annealing data for this measurement. The scale effect is real: larger models learn more of these skills from pretraining."
+          "why": "The anneal used the benchmarks' training splits and was scored on validation sets, so it measures in-domain data, not test leakage. The scale effect is real: Llama 3 attributes it to the 405B model's strong in-context learning, which needs no in-domain samples."
         },
         {
           "text": "Use a larger anneal so the 32B model gets the same 24% gain as the 8B model.",
@@ -338,7 +337,7 @@
           "why": "Correct. Gains measured at small scale overstate gains at large scale; microanneals at 1-7B are good for ranking sources, not for predicting the final effect size."
         }
       ],
-      "explanation": "Large models learn more math and code from the main pretraining run, so the anneal has less to add. Microanneals remain useful for ranking and rejecting sources, but effect sizes do not transfer across scale."
+      "explanation": "Large models learn more math from the main pretraining run, so in-domain anneal data adds less. Microanneals at small scale stay useful for ranking and rejecting sources, but effect sizes do not transfer across scale."
     },
     {
       "id": "D09-q13",
@@ -453,6 +452,36 @@
         "Proposes a combination: natural data as the bulk, a small diverse share of synthetic tasks, and evaluation on held-out task types."
       ],
       "explanation": "Natural data is realistic but sparse in long-range dependencies; synthetic tasks are dense but narrow. Recipes use natural long data as the base and a small, diverse amount of synthetic tasks, then check generalization on held-out benchmarks."
+    },
+    {
+      "id": "D09-q18",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "Nemotron 3 Nano (Dec 2025) first ran its long-context phase on batches made only of 512K-token sequences. What did NVIDIA observe, and what did they change?",
+      "options": [
+        {
+          "text": "Long-context scores collapsed, so they dropped the 512K stage and relied on YaRN at inference instead.",
+          "correct": false,
+          "why": "The long-context phase worked; the side effect was on short-context scores. The model reports RULER up to 1M after this phase, so the long stage was kept, not replaced by inference-time scaling."
+        },
+        {
+          "text": "Short-context scores dropped a little, so they trained on a mixture of 512K and 4K sequences, which improved both short- and long-context scores.",
+          "correct": true,
+          "why": "Correct. Keeping short sequences in the long phase protects short-context skill. It matches ProLong (37% short) and OLMo 3 Longmino (66% short)."
+        },
+        {
+          "text": "Nothing changed on short tasks, because short skills are fixed after pretraining; they only added more synthetic retrieval data.",
+          "correct": false,
+          "why": "Short-context skill is not frozen: any long-only phase shifts the model. Synthetic retrieval was only 1% of their blend; the fix was mixing sequence lengths."
+        },
+        {
+          "text": "Training became unstable, so they removed document masking to let 512K rows attend across documents.",
+          "correct": false,
+          "why": "Removing document masking does not address short-context loss, and attending across unrelated packed documents is noise (Zhao et al., ProLong). The reported issue and fix were about sequence-length mix."
+        }
+      ],
+      "explanation": "Nemotron 3 Nano's 121B-token long phase mixed 512K and 4K sequences (blend: 20% long-document QA, 1% synthetic retrieval, 79% Phase-2 pretraining data) after a 512K-only attempt hurt short-context scores. The general rule since ProLong: keep short, high-quality data in every long-context stage.",
+      "ref": "How frontier labs do it"
     }
   ]
 }

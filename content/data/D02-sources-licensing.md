@@ -6,7 +6,7 @@
 
 - You can explain what Common Crawl is, how its crawls are named and released, and what WARC, WAT and WET files contain, and estimate the size of one crawl.
 - You can list the main non-web sources (code, books, papers, Wikipedia, math, forums, patents, government data, transcripts) with their typical license and risk.
-- You can compare the major open corpora (C4, The Pile, RedPajama-v2, Dolma, FineWeb, FineWeb-Edu, FineWeb2, DCLM, Nemotron-CC, The Stack v2, Common Pile) by size, source, filtering and license.
+- You can compare the major open corpora (C4, The Pile, RedPajama-v2, Dolma, FineWeb, FineWeb-Edu, FineWeb2, DCLM, Nemotron-CC, The Stack v2, Common Pile, Common Corpus) by size, source, filtering and license.
 - You can describe the 2025-2026 legal picture: US fair use rulings, the EU text-and-data-mining opt-out and AI Act duties, robots.txt and AI crawler opt-outs, terms of service, and GDPR for personal data.
 - You can write a data card and track per-document provenance so you can answer "where did this come from and may we use it?".
 - You can build a source inventory for your own 30-40B model with token counts, licenses, risk tiers and epoch checks.
@@ -14,10 +14,10 @@
 ## Watch first
 
 - [Stanford CS336 Language Modeling from Scratch, Spring 2026, Lecture 13: Data (Sources, Datasets)](https://www.youtube.com/watch?v=-qm0ln33G24) — Stanford Online, ~82 min. The best single tour of where pretraining data comes from, from BERT's books and Wikipedia to Common Crawl, C4, The Pile and modern filtered web sets, with the legal questions along the way. (The video has embedding turned off, so open it on YouTube.)
-- [Exploring Common Crawl: The Web's Open Archive](https://www.youtube.com/watch?v=f2df6Gxd-Rs) — Extract Summit (Extract Data Live), ~35 min. Watch for how the crawl is organized, the index, and how to pull only the records you need instead of downloading everything.
-- [Consent in Crisis: The Rapid Decline of the AI Data Commons](https://www.youtube.com/watch?v=F0iGBl-zoAs) — Shayne Longpre (Weizenbaum Institute talk), ~37 min. Watch for the robots.txt and terms-of-service audit and why a corpus that was usable in 2023 may not be in 2026.
-- [FineWeb2: One Pipeline to Scale Them All](https://www.youtube.com/watch?v=eboy9NyLed8) — Conference on Language Modeling (COLM 2025), ~13 min. Watch for how one pipeline is adapted to 1,000+ languages.
-- [Large Language Models Meet Copyright Law](https://www.youtube.com/watch?v=MFKV48ikV5E) — Pamela Samuelson, Simons Institute, ~70 min. A clear explanation of the fair use factors as they apply to training. It is from 2023, so it predates the 2025-2026 rulings described below; use it for the framework.
+- [Exploring Common Crawl: The Web's Open Archive | Extract Data Live](https://www.youtube.com/watch?v=f2df6Gxd-Rs) — Extract Summit, ~35 min. Watch for how the crawl is organized, the index, and how to pull only the records you need instead of downloading everything.
+- [Consent in Crisis: The Rapid Decline of the AI Data Commons](https://www.youtube.com/watch?v=F0iGBl-zoAs) — Shayne Longpre, Plamadiso (Platforms, Markets & Digital Society) channel, ~37 min. Watch for the robots.txt and terms-of-service audit and why a corpus that was usable in 2023 may not be in 2026.
+- [FineWeb2: One Pipeline to Scale Them All — Adapting Pre-Training Data Processing to Every Language](https://www.youtube.com/watch?v=eboy9NyLed8) — Conference on Language Modeling (COLM 2025), ~13 min. Watch for how one pipeline is adapted to 1,000+ languages.
+- [Large Language Models Meet Copyright Law](https://www.youtube.com/watch?v=MFKV48ikV5E) — Pamela Samuelson, Simons Institute, ~70 min. The fair use factors applied to training. From 2023, so use it for the framework, not for the 2025-2026 rulings.
 
 ## Common Crawl
 
@@ -33,7 +33,7 @@ Three things to know before you rely on it:
 
 ### Crawls, dumps and how to access them
 
-A **crawl** (also called a dump or snapshot) is one crawl cycle released as a unit. Recent crawls appear roughly monthly and are named `CC-MAIN-YYYY-WW`, the year and ISO week, for example `CC-MAIN-2025-51` (crawled 4-17 December 2025). Over 2025, each crawl held about 2.2-3.0 billion pages and 360-470 TiB of uncompressed content.
+A **crawl** (also called a dump or snapshot) is one crawl cycle released as a unit. Recent crawls appear roughly monthly and are named `CC-MAIN-YYYY-WW`, the year and ISO week, for example `CC-MAIN-2025-51` (crawled 4-17 December 2025). Recent crawls hold about 2-3 billion pages and several hundred TiB of uncompressed content each (CC-MAIN-2025-08, February 2025: 2.6 billion pages, 402 TiB).
 
 Access ([get started](https://commoncrawl.org/get-started)):
 
@@ -108,7 +108,7 @@ print(f"{15e12 / 96 / 1e9:.0f}B FineWeb tokens per crawl")      # 156B
 
 ## Other sources
 
-Web text alone gives breadth but is weak on long-form reasoning, code, formal math and rare knowledge. Every 2025 recipe adds curated non-web sources, usually at a higher mix weight than their raw share. The table summarizes; the subsections give the details that matter for a 30-40B model.
+Web text alone is weak on long-form reasoning, code, formal math and rare knowledge, so every 2025-2026 recipe adds curated non-web sources, usually upsampled above their raw share.
 
 | Source | Typical license / status | Risk | Notes |
 |---|---|---|---|
@@ -143,7 +143,7 @@ Books give long, coherent, edited text, which matters for long-context ability (
 
 arXiv (math, physics, CS), PubMed Central (biomedicine) and open-access journals are dense in technical knowledge and math notation. Licensing is mixed: arXiv's default license lets arXiv distribute the paper but does not grant reuse; some papers are CC-BY. The PubMed Central Open Access subset is split by license (commercial-use vs non-commercial). Bulk sources: arXiv's S3 bulk dumps, PMC OA, Semantic Scholar's peS2o (used in Dolma).
 
-The hard part is **extraction**: PDFs lose structure and math. LaTeX source (where arXiv provides it) is better; for PDFs, 2025 practice moved to OCR and vision-language models. Qwen3, for example, used Qwen2.5-VL to recognize text from a large volume of PDF-like documents ([Qwen3](https://arxiv.org/abs/2505.09388)).
+The hard part is **extraction**: PDFs lose structure and math. LaTeX source (where arXiv provides it) is better; for PDFs, 2025 practice moved to OCR and vision-language models. Qwen3 used Qwen2.5-VL to recognize text from a large volume of PDF-like documents ([Qwen3](https://arxiv.org/abs/2505.09388)). OLMo 3 converted crawled science PDFs with its olmOCR model and got 805B tokens, 13.6% of its pretraining mix ([OLMo 3](https://arxiv.org/abs/2512.13961)). Hugging Face's **FinePDFs** (2025) released about 3T tokens of text from PDFs found in Common Crawl, under ODC-By ([dataset card](https://huggingface.co/datasets/HuggingFaceFW/finepdfs)). DeepSeek-V4 (2026) puts "a particular emphasis" on long documents such as scientific papers and technical reports ([DeepSeek-V4](https://arxiv.org/abs/2606.19348)). PDFs are now a first-class source, not an afterthought.
 
 ### Wikipedia and encyclopedic text
 
@@ -164,7 +164,7 @@ Question-answer threads teach dialogue structure and explanation. **Stack Exchan
 
 ### Transcripts
 
-Speech-to-text transcripts of videos, podcasts and lectures add conversational and spoken-style text. But most platforms' terms of service forbid automated scraping (YouTube's terms do), and the audio is usually copyrighted. Openly licensed transcripts (Common Pile includes some) are safe; scraped ones are a ToS and copyright risk.
+Transcripts of videos, podcasts and lectures add spoken-style text. But most platforms' terms forbid automated scraping (YouTube's do), and the audio is usually copyrighted. Openly licensed transcripts (Common Pile has some) are safe; scraped ones are a ToS and copyright risk.
 
 ## Open corpora
 
@@ -176,7 +176,7 @@ Open corpora are where you start, not where you finish: they let you skip years 
 |---|---|---|---|---|---|
 | **C4** | 2019-20 | 365M docs, 305 GB (en) | 1 CC crawl | rule filters, bad-word blocklist | ODC-BY |
 | **The Pile** | 2020 | 825 GiB, 22 subsets | web + curated | diversity of domains | mixed per subset |
-| **RedPajama-v2** | 2023 | 30.4T tokens deduped (50.6T raw), 100B+ docs | 84 CC crawls, 5 languages | raw text + 46 quality signals; you filter | Common Crawl terms |
+| **RedPajama-v2** | 2023 | 113B docs, ~124T tokens; 30.4T in the deduplicated head+middle partition | WET text of 84 CC crawls, 5 languages | raw text + 46 quality signals; you filter | Common Crawl terms |
 | **Dolma** | 2024 | 3T tokens | web, papers, code, books, social, encyclopedia | fully documented open pipeline (OLMo) | ODC-BY |
 | **FineWeb** | 2024 | 15T tokens | 96 CC crawls | every filter chosen by ablation | ODC-BY |
 | **FineWeb-Edu** | 2024 | 1.3T tokens | FineWeb | LLM-labelled educational classifier | ODC-BY |
@@ -185,8 +185,9 @@ Open corpora are where you start, not where you finish: they let you skip years 
 | **The Stack v2** | 2024 | 67.5 TB, 3B+ files, 600+ languages | Software Heritage | permissive code, opt-outs | per-file licenses |
 | **FineWeb2** | 2025 | 20 TB, 5B docs, 1,000+ languages | ~100 CC crawls | per-language adapted pipeline | ODC-BY |
 | **Common Pile v0.1** | 2025 | 8 TB, 30 sources | openly licensed text only | train without unlicensed data | open licenses |
+| **Common Corpus** (Pleias) | 2025 | ~2T tokens | public-domain and permissively licensed text, many languages | per-document license field | open licenses |
 
-Sources: [C4 card](https://huggingface.co/datasets/allenai/c4), [The Pile](https://arxiv.org/abs/2101.00027), [RedPajama](https://arxiv.org/abs/2411.12372), [Dolma](https://arxiv.org/abs/2402.00159), [FineWeb](https://arxiv.org/abs/2406.17557), [DCLM](https://arxiv.org/abs/2406.11794), [Nemotron-CC](https://arxiv.org/abs/2412.02595), [FineWeb2](https://arxiv.org/abs/2506.20920), [Common Pile](https://arxiv.org/abs/2506.05209).
+Sources: [C4 card](https://huggingface.co/datasets/allenai/c4), [The Pile](https://arxiv.org/abs/2101.00027), [RedPajama](https://arxiv.org/abs/2411.12372), [Dolma](https://arxiv.org/abs/2402.00159), [FineWeb](https://arxiv.org/abs/2406.17557), [DCLM](https://arxiv.org/abs/2406.11794), [Nemotron-CC](https://arxiv.org/abs/2412.02595), [FineWeb2](https://arxiv.org/abs/2506.20920), [Common Pile](https://arxiv.org/abs/2506.05209), [Common Corpus](https://arxiv.org/abs/2506.01732).
 
 What each taught the field:
 
@@ -199,10 +200,13 @@ What each taught the field:
 - **Nemotron-CC** showed how to keep more tokens for long horizons: rank instead of discard, and rephrase lower-quality text.
 - **FineWeb2** extended high-quality filtering to 1,000+ languages with language-specific thresholds.
 - **Common Pile** showed you can train a competitive 7B model (Comma v0.1, trained on 1T and 2T tokens) using only openly licensed text, performing comparably to Llama 1 and 2 7B at similar compute ([Kandpal et al., 2025](https://arxiv.org/abs/2506.05209)). That is the legally safest baseline available, though still behind the best web-filtered corpora.
+- **Common Corpus** (Pleias, 2025) reached about 2T tokens of uncopyrighted or permissively licensed text, with a license field on every document ([Langlais et al., 2025](https://arxiv.org/abs/2506.01732)). Together with Common Pile it marks the ceiling of fully open-licensed text in 2026: about 2T tokens each, before overlap, an order of magnitude below the 10-20T a 30-40B model needs. Open-licence-only training is possible, but only at a smaller budget or with heavy repetition.
 
 ### What "open" means for a corpus
 
-Read the license line carefully. An ODC-BY or CC-BY-4.0 license on FineWeb or DCLM covers the **compilation** (the selection and the metadata). It does not license the **content**: each web page keeps its own copyright, and the dataset cards say you are also bound by Common Crawl's terms. Only Common Pile-style corpora (every document under an open license or in the public domain) give you rights in the content itself. Also check the license of the *tools* used to build a corpus: Nemotron-CC left the FineWeb-Edu classifier out of its ensemble for licensing reasons.
+Read the license line carefully. An ODC-BY or CC-BY-4.0 license on FineWeb or DCLM covers the **compilation** (the selection and the metadata). It does not license the **content**: each web page keeps its own copyright, and the dataset cards say you are also bound by Common Crawl's terms. Only Common Pile-style corpora (every document under an open license or in the public domain) give you rights in the content itself. Also check the license of the *tools* used to build a corpus: Nemotron-CC left the FineWeb-Edu classifier out of its ensemble "for license issue, since it is trained with annotations from Llama3".
+
+The same applies to **synthetic data**. Nemotron-CC-v2.1 (NVIDIA, 2025) has about 2.5T tokens, most of them LLM rephrasings; its card warns that a model trained on it may be subject to the Qwen, DeepSeek and Phi-4 license terms, because those models generated parts of the data ([dataset card](https://huggingface.co/datasets/nvidia/Nemotron-CC-v2.1)). Record the generator model and its license for every synthetic source.
 
 ## Licensing, copyright and privacy
 
@@ -222,9 +226,9 @@ Courts so far have treated these separately. Acquisition (how you got the copy) 
 
 US law has no specific text-and-data-mining exception; the question is **fair use**, judged on four factors: purpose and character (including how *transformative* the use is), nature of the work, amount used, and effect on the market for the work. Key decisions:
 
-- **Bartz v. Anthropic (N.D. Cal., June 2025).** Training on lawfully purchased and scanned books was fair use ("exceedingly transformative"). Downloading and keeping millions of pirated books in a central library was not. The case settled for $1.5B, about $3,000 per work, which received final approval in July 2026 ([report](https://thenextweb.com/news/anthropic-1-5-billion-copyright-settlement-approved)). Lesson: **how you acquire data matters as much as what you do with it.**
+- **Bartz v. Anthropic (N.D. Cal., June 2025).** Training on lawfully purchased and scanned books was fair use ("exceedingly transformative"). Downloading and keeping millions of pirated books in a central library was not. The case settled for $1.5B for about 480,000 works downloaded from pirate libraries (about $3,000 per work), plus destruction of the pirated files; the court gave final approval on 20 July 2026 ([Bloomberg Law](https://news.bloomberglaw.com/ip-law/anthropic-authors-1-5-billion-deal-receives-final-approval)). Lesson: **how you acquire data matters as much as what you do with it.**
 - **Kadrey v. Meta (N.D. Cal., June 2025).** Summary judgment for Meta on training fair use, but on a narrow record: the judge stressed that the plaintiffs had failed to show market harm and that the ruling did not mean training on copyrighted works is generally lawful. Claims about distributing pirated files via torrenting continued.
-- **Thomson Reuters v. Ross (3rd Cir., September 2026).** The first federal appellate decision on AI training: copying Westlaw headnotes to train a *non-generative* legal search tool was not fair use, partly because it competed with the original and harmed a market for licensing training data ([summary](https://natlawreview.com/article/first-federal-appellate-fair-use-ruling-ai-training-rejects-non-generative-ais-use)). The court explicitly did not decide the generative-AI question.
+- **Thomson Reuters v. Ross (3rd Cir., 29 September 2026).** The first federal appellate decision on AI training: copying Westlaw headnotes to train a *non-generative* legal search tool was not fair use, partly because it competed with the original and harmed a market for licensing training data ([summary](https://natlawreview.com/article/first-federal-appellate-fair-use-ruling-ai-training-rejects-non-generative-ais-use)). The court explicitly did not decide the generative-AI question.
 - **New York Times and other news publishers v. OpenAI and Microsoft (S.D.N.Y.).** Consolidated in 2025 and still pending in late 2026; it focuses on news articles and on outputs that reproduce them.
 
 Engineering reading: lawfully acquired public web text and purchased content used for a transformative purpose is on the safer side in the US; pirated sources, paywall circumvention, and models that regurgitate are on the risky side. A **market for licensing training data** now exists (Reddit, news publishers, stock media), which strengthens the "market harm" argument against unlicensed use of the same content.
@@ -239,7 +243,7 @@ The EU's 2019 Copyright in the Digital Single Market (DSM) Directive created two
 The **EU AI Act** turned this into obligations for providers of general-purpose AI (GPAI) models, which apply from **2 August 2025** (models already on the market before then have until 2 August 2027; the Commission can enforce from 2 August 2026) ([European Commission](https://digital-strategy.ec.europa.eu/en/factpages/general-purpose-ai-obligations-under-ai-act)):
 
 - Put in place a **copyright policy**, including identifying and respecting Article 4 reservations.
-- Publish a **public summary of training content** using the Commission's template (published 24 July 2025).
+- Publish a **public summary of training content** using the Commission's template (published 24 July 2025). It asks for the main datasets used, the crawlers and collection period for web data, and a list of the top 10% of scraped domain names by content size (top 5% or 1,000 domains, whichever is lower, for small companies) ([template](https://digital-strategy.ec.europa.eu/en/news/commission-presents-template-general-purpose-ai-model-providers-summarise-data-used-train-their)). You can only fill this in if you kept per-document URLs.
 - Keep technical documentation for the AI Office and downstream providers.
 
 The obligations apply to any model placed on the EU market, wherever it was trained. The voluntary **GPAI Code of Practice** (July 2025) spells out the copyright commitments: crawl only lawfully accessible content and do not circumvent technical protection (such as paywalls); follow robots.txt and other machine-readable rights reservations; exclude websites that EU courts or authorities have found to be persistently infringing on a commercial scale ([Code of Practice](https://digital-strategy.ec.europa.eu/en/policies/ai-code-practice)).
@@ -427,14 +431,15 @@ How to read and fix it:
 - **OLMo 2 and 3 (Ai2, 2025):** fully open data: OLMo-Mix-1124 (3.9T tokens from DCLM, Dolma, StarCoder and Proof Pile II data) for OLMo 2; Dolma 3 (a ~9.3T-token pool) for OLMo 3; every source and filter published.
 - **SmolLM3 (Hugging Face, 2025):** built entirely from public datasets: FineWeb-Edu, DCLM, FineWeb2 and FineWeb2-HQ for web; The Stack v2 and Stack-Edu for code; FineMath, InfiWebMath and MegaMath for math.
 - **Nemotron-CC (NVIDIA, 2024):** 99 Common Crawl snapshots, three-classifier quality ensemble, 1.9T tokens of LLM rephrasing; left the FineWeb-Edu classifier out of the ensemble for licensing reasons.
-- **Comma v0.1 (Common Pile, 2025):** 7B models trained on 1T and 2T tokens of openly licensed text only, competitive with Llama 1 and 2 7B at similar compute.
-- **Apertus (Swiss AI, 2025):** retroactive robots.txt compliance on all web data as part of a compliance-first data policy; a reference for a cautious approach.
-- **Industry licensing:** data deals with content platforms (Reddit and Google, 2024) and news publishers, and the $1.5B Anthropic settlement (approved 2026), mean frontier labs now budget for licensed data and audit acquisition paths.
+- **DeepSeek-V4 (Apr 2026):** more than 32T tokens built on V3's corpus; filters out batched auto-generated and templated web pages; larger multilingual corpus for long-tail knowledge; priority on long documents (scientific papers, technical reports). Sources and licences per category are not disclosed.
+- **OLMo 3 (Ai2, Nov 2025):** Dolma 3 Mix of 5.9T tokens: Common Crawl 76.1%, olmOCR science PDFs 13.6% (805B tokens), Stack-Edu code 6.9%, FineMath 2.6%, arXiv 0.9%, Wikipedia 0.04%. The best public example of a 32B model's source mix.
+- **Closed labs:** the Gemini 3 Pro model card lists crawled web data, licensed data, user data under Google's terms, and synthetic data, with "deduplication, honoring robots.txt, safety filtering"; the GPT-5 system card lists public internet data, partner data and data from users and trainers, filtered to reduce personal information. Neither gives sizes or mixes.
+- **Industry licensing:** data deals with content platforms (Reddit and Google, 2024) and news publishers, and the $1.5B Anthropic settlement (approved July 2026), mean frontier labs now budget for licensed data and audit acquisition paths.
 
 ## Common mistakes and misconceptions
 
 - "If it is on the public web, it is free to use" → Public access is not a license. Web pages keep their copyright; use depends on fair use or TDM exceptions, opt-outs, ToS and privacy law.
-- "An ODC-BY or CC-BY dataset license covers the text inside" → It covers the compilation and metadata; each document keeps its own rights.
+- "An ODC-BY or CC-BY dataset license covers the text inside" → It covers the compilation and metadata; each document keeps its own rights. Synthetic text can also inherit terms from the model that generated it (Nemotron-CC-v2.1 names the Qwen, DeepSeek and Phi-4 licenses).
 - "WET files are good enough" → WET text keeps boilerplate and loses structure; re-extract from WARC for the main corpus (FineWeb measured the gain).
 - "robots.txt at crawl time settles consent" → Opt-outs grew quickly in 2023-2025 and old crawls do not reflect them. Decide a policy for applying current opt-outs to old data and record the snapshot date.
 - "Fair use rulings mean training is legal" → US rulings so far protect training on *lawfully acquired* data in specific cases; pirated acquisition, memorization and market harm remain liabilities, and EU law works differently (opt-outs, AI Act duties).

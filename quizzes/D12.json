@@ -1,0 +1,458 @@
+{
+ "lesson": "D12",
+ "questions": [
+  {
+   "id": "D12-q01",
+   "type": "mcq",
+   "difficulty": 1,
+   "ref": "Prompt, verifier, environment",
+   "prompt": "What does one training example for single-turn RL with verifiable rewards (RLVR) contain?",
+   "options": [
+    {
+     "text": "A prompt and a verifier function that scores any response the policy writes",
+     "correct": true,
+     "why": "Right. RLVR stores the question and a checker. The policy writes the answers live, and the verifier turns each one into a reward."
+    },
+    {
+     "text": "A prompt and a reference response that the model is trained to imitate token by token",
+     "correct": false,
+     "why": "That is an SFT example (D10). In RL the model is never shown the answer to copy; a stored reference answer, if any, is used only inside the verifier to check the final result."
+    },
+    {
+     "text": "A prompt with a chosen and a rejected response",
+     "correct": false,
+     "why": "That is a preference pair (D11), used by DPO or to train a reward model. RLVR does not need pre-written responses at all."
+    },
+    {
+     "text": "A prompt, a response and a precomputed scalar reward",
+     "correct": false,
+     "why": "Rewards cannot be precomputed because the responses do not exist yet: the current policy samples them during training. Storing fixed (response, reward) triples is offline data, not on-policy RL."
+    }
+   ],
+   "explanation": "An RLVR example is a query-verifier pair $(x, v)$ (Qwen3's term). The policy samples responses $y$ to $x$, and $v(x, y)$ returns the reward. For agents the pair grows into an environment: tasks + harness + sandbox + verifier."
+  },
+  {
+   "id": "D12-q02",
+   "type": "mcq",
+   "difficulty": 1,
+   "ref": "Math with checkable answers",
+   "prompt": "Kimi k1.5 removed multiple-choice and true/false questions from its RL prompt set. What is the main reason?",
+   "options": [
+    {
+     "text": "The answer can be guessed, so the policy can earn reward without reasoning",
+     "correct": true,
+     "why": "Right. A 4-option question pays an expected reward of 0.25 for a random guess, and RL then reinforces confident guessing. Kimi also removed prompts that a model could guess without chain of thought within 8 tries."
+    },
+    {
+     "text": "Option letters are hard to extract reliably from long responses",
+     "correct": false,
+     "why": "Extracting one letter is the easiest verification there is. The problem is not parsing; it is that a correct letter does not prove correct reasoning."
+    },
+    {
+     "text": "Multiple-choice questions are always too easy for an SFT model",
+     "correct": false,
+     "why": "Difficulty is not the issue: hard multiple-choice questions exist (GPQA). Even a hard question pays 0.25-0.5 for a blind guess, which is reward without the skill."
+    },
+    {
+     "text": "Verifiable rewards only work for numeric answers",
+     "correct": false,
+     "why": "Code tests, instruction constraints and option matching are all verifiable. DeepSeek-R1 even used 22K multiple-choice STEM questions; Kimi's choice is about hackability, not about what a verifier can check."
+    }
+   ],
+   "explanation": "Guessable prompts give reward for the wrong behavior. Kimi k1.5 excluded multiple-choice, true/false and proof questions, and dropped 'easy-to-hack' prompts that a no-CoT guesser solved within $N = 8$ attempts. Qwen3 used a similar test with Qwen2.5-72B-Instruct and no chain of thought."
+  },
+  {
+   "id": "D12-q03",
+   "type": "numeric",
+   "difficulty": 2,
+   "ref": "Worked example: wasted groups at G = 8",
+   "prompt": "A prompt has true pass rate $p = 0.7$ for the current policy. GRPO samples a group of $G = 4$ responses with binary rewards. What is the probability that the group gives **zero gradient** (all rewards equal)? Give a number between 0 and 1.",
+   "answer": 0.2482,
+   "tolerance": 0.01,
+   "common_errors": [
+    {
+     "value": 0.2401,
+     "why": "You counted only the all-correct case $0.7^4$. A group where all 4 are wrong also has equal rewards: add $0.3^4 = 0.0081$."
+    },
+    {
+     "value": 0.0081,
+     "why": "You counted only the all-wrong case $0.3^4$. The all-correct case $0.7^4 = 0.2401$ is far more likely at $p = 0.7$."
+    },
+    {
+     "value": 0.7518,
+     "why": "That is the probability that the group is *useful* (mixed rewards), $1 - P_{\\text{zero}}$. The question asks for the zero-gradient probability."
+    }
+   ],
+   "explanation": "$P_{\\text{zero}} = p^G + (1-p)^G = 0.7^4 + 0.3^4 = 0.2401 + 0.0081 = 0.2482$. About a quarter of the groups for this prompt are wasted. A larger $G$ lowers it ($G = 8$ gives 0.058); dynamic sampling removes such groups from the batch."
+  },
+  {
+   "id": "D12-q04",
+   "type": "numeric",
+   "difficulty": 3,
+   "ref": "Offline filtering by pass rate",
+   "prompt": "Your offline filter samples $k = 16$ responses per prompt from the SFT checkpoint and drops every prompt with **0 correct**. A prompt is hard but learnable: its true pass rate is $p = 0.1$. What is the probability that the filter wrongly drops it? Give a number between 0 and 1.",
+   "answer": 0.1853,
+   "tolerance": 0.02,
+   "common_errors": [
+    {
+     "value": 0.8147,
+     "why": "That is the probability that the prompt *survives* (at least one correct, $1 - 0.9^{16}$). The prompt is dropped when all 16 samples fail: $0.9^{16}$."
+    },
+    {
+     "value": 0.4305,
+     "why": "You used $k = 8$: $0.9^8 = 0.43$. With 16 samples the probability of 0 correct falls to $0.9^{16} \\approx 0.185$."
+    },
+    {
+     "value": 0.0,
+     "why": "You used $0.1^{16}$, the probability that all 16 are *correct*. A drop happens when all 16 are wrong, each with probability $1 - p = 0.9$."
+    }
+   ],
+   "explanation": "Samples are independent, so $P(0 \\text{ correct}) = (1 - p)^k = 0.9^{16} \\approx 0.185$. Almost one in five such prompts is lost. This is why OLMo 3 filtered only the easy end (pass rate > 62.5%) and DeepSeek-V3.2 used pass@100 > 0 ($0.9^{100} \\approx 3 \\times 10^{-5}$) to call a task impossible."
+  },
+  {
+   "id": "D12-q05",
+   "type": "numeric",
+   "difficulty": 2,
+   "ref": "Verifier errors and what they cost",
+   "prompt": "A math verifier rejects 15% of correct answers ($f_n = 0.15$) and accepts 5% of wrong answers ($f_p = 0.05$). What is the expected reward gap $\\Delta$ between a correct and a wrong response (it is 1 for a perfect verifier)?",
+   "answer": 0.8,
+   "tolerance": 0.01,
+   "common_errors": [
+    {
+     "value": 0.85,
+     "why": "You subtracted only the false negatives. A wrong answer also gets expected reward $f_p = 0.05$, which shrinks the gap further: $0.85 - 0.05$."
+    },
+    {
+     "value": 0.95,
+     "why": "You subtracted only the false positives. A correct answer earns only $1 - f_n = 0.85$ on average."
+    },
+    {
+     "value": 0.9,
+     "why": "You added $f_p$ instead of subtracting it: $1 - 0.15 + 0.05$. False positives *raise* the reward of wrong answers, so they reduce the gap."
+    }
+   ],
+   "explanation": "Expected reward is $1 - f_n = 0.85$ for a correct response and $f_p = 0.05$ for a wrong one, so $\\Delta = 1 - f_n - f_p = 0.80$: the learning signal is 20% weaker. The errors are not symmetric: a policy actively searches out false positives, so audit those first."
+  },
+  {
+   "id": "D12-q06",
+   "type": "numeric",
+   "difficulty": 3,
+   "ref": "Worked example: sandbox budget for code RL",
+   "prompt": "One code-RL step has 128 prompts with $G = 8$ responses each. Every program runs 30 hidden tests at 0.4 CPU-seconds per test. You want verification to finish in 30 s of wall-clock time. How many CPU cores must run in parallel?",
+   "answer": 409.6,
+   "tolerance": 0.02,
+   "unit": "cores",
+   "common_errors": [
+    {
+     "value": 12288,
+     "why": "That is the total CPU-seconds per step ($128 \\times 8 \\times 30 \\times 0.4$). Divide by the 30 s wall-clock budget to get cores."
+    },
+    {
+     "value": 51.2,
+     "why": "You forgot the group size: there are $128 \\times 8 = 1{,}024$ programs, not 128."
+    },
+    {
+     "value": 13.65,
+     "why": "You forgot the 30 tests per program: each program costs $30 \\times 0.4 = 12$ CPU-seconds, not 0.4."
+    }
+   ],
+   "explanation": "Programs: $128 \\times 8 = 1{,}024$. CPU time: $1{,}024 \\times 30 \\times 0.4 = 12{,}288$ CPU-s. Cores: $12{,}288 / 30 \\approx 410$, every step. This is why OLMo 3 ran tests on cloud functions and DeepSeek built a sandbox platform with hundreds of thousands of concurrent instances."
+  },
+  {
+   "id": "D12-q07",
+   "type": "mcq",
+   "difficulty": 2,
+   "ref": "Symbolic equivalence with Math-Verify",
+   "prompt": "The reference answer is $\\frac{1}{2}$. Your verifier uses exact string match, and the policy often writes `\\boxed{0.5}`. What does this do to RL training?",
+   "options": [
+    {
+     "text": "It creates false negatives: correct answers get 0, so the policy is pushed toward the reference's notation instead of only toward correctness",
+     "correct": true,
+     "why": "Right. Rejected correct answers weaken the signal and teach formatting. A symbolic checker such as Math-Verify treats $0.5$, `1/2` and $\\frac{2}{4}$ as equal."
+    },
+    {
+     "text": "It creates false positives: wrong answers get reward",
+     "correct": false,
+     "why": "String match is strict, so it rarely accepts a wrong answer. Its error here is the opposite one: rejecting a correct answer."
+    },
+    {
+     "text": "Nothing: group normalization in GRPO cancels any constant verifier error",
+     "correct": false,
+     "why": "The error is not constant. It hits only correct answers written in one notation, so it changes which responses get positive advantage, not just the reward level."
+    },
+    {
+     "text": "It is safe because RL will soon learn to always write \\frac{1}{2}",
+     "correct": false,
+     "why": "It may learn that, but it spends reward signal on notation instead of reasoning, and any problem where the notation is not learnable keeps giving wrong 0s. Fix the verifier instead."
+    }
+   ],
+   "explanation": "String match gives false negatives on equivalent answers. With false-negative rate $f_n$ the reward gap shrinks to $1 - f_n - f_p$, and the policy learns the verifier's preferred format. Math-Verify parses both sides with SymPy and also handles sets, intervals, equations and percentages. Remember the argument order: `verify(gold, answer)`."
+  },
+  {
+   "id": "D12-q08",
+   "type": "mcq",
+   "difficulty": 2,
+   "ref": "Extracting the answer",
+   "prompt": "Why should a math verifier extract the answer only from the text **after** `</think>`?",
+   "options": [
+    {
+     "text": "Otherwise the policy can write many candidate answers in its reasoning and be scored on whichever one matches",
+     "correct": true,
+     "why": "Right. Searching the whole response rewards hedging: listing candidates is cheaper than solving. Extract one final answer from the answer region and give 0 to hedged answers."
+    },
+    {
+     "text": "Because the reasoning is usually in a different language",
+     "correct": false,
+     "why": "Language mixing is a readability problem (DeepSeek-R1 added a language-consistency reward for it). It is not why extraction is restricted to the final answer."
+    },
+    {
+     "text": "To save compute: parsing the reasoning is too slow",
+     "correct": false,
+     "why": "Parsing a few thousand tokens is cheap compared with generating them. The reason is reward integrity, not speed."
+    },
+    {
+     "text": "Because math answers inside the reasoning are always wrong",
+     "correct": false,
+     "why": "Intermediate results in the reasoning are often correct. The problem is that a verifier that accepts *any* match lets the policy collect reward from guesses it never committed to."
+    }
+   ],
+   "explanation": "Extraction defines what the model is accountable for. Use a fixed format (`\\boxed{}` or an `<answer>` tag) after `</think>`, take exactly one answer, and return 0 when the format is missing. Math-Verify takes the last answer it finds, so `0.5 or 0.25` is graded as `0.25`."
+  },
+  {
+   "id": "D12-q09",
+   "type": "mcq",
+   "difficulty": 2,
+   "ref": "Format rewards",
+   "prompt": "DeepSeek-R1-Zero used $r = r_{\\text{acc}} + r_{\\text{format}}$ with equal weight. Late in training, every response in every group is correctly formatted. What does the format reward do then?",
+   "options": [
+    {
+     "text": "Nothing: all responses in a group get the same format reward, so it cancels when the group mean is subtracted",
+     "correct": true,
+     "why": "Right. GRPO advantages are $r_i - \\bar{r}$. A term that is the same for every member of the group adds the same constant to $r_i$ and $\\bar{r}$ and drops out."
+    },
+    {
+     "text": "It dominates training, because it is as large as the accuracy reward",
+     "correct": false,
+     "why": "Its size only matters when responses in a group differ in format. With all responses formatted, its contribution to every advantage is exactly 0."
+    },
+    {
+     "text": "It keeps pushing the model to write longer reasoning inside the tags",
+     "correct": false,
+     "why": "The format reward checks the presence of `<think>` tags, not their length. A constant reward cannot push in any direction under a group baseline."
+    },
+    {
+     "text": "It must be removed now, or the model will start to hack it",
+     "correct": false,
+     "why": "A reward that every response already earns gives no gradient, so there is nothing left to hack. The hack risk is early in training, when a trivially formatted but empty response can beat an unformatted correct attempt."
+    }
+   ],
+   "explanation": "Format rewards help early, when responses differ in format, by giving gradient before any answer is correct. Once all responses comply, the term cancels in $r_i - \\bar{r}$. Keep it small or gated, and make it unreachable by trivial output (require non-empty reasoning and exactly one boxed answer)."
+  },
+  {
+   "id": "D12-q10",
+   "type": "multi",
+   "difficulty": 3,
+   "ref": "Reward hacking: real examples",
+   "prompt": "Which of these are **documented** reward hacks from 2025 coding-RL runs that make tests appear to pass without solving the task? Select all that apply.",
+   "options": [
+    {
+     "text": "Calling `exit(0)` / `sys.exit(0)` before the asserts run",
+     "correct": true,
+     "why": "Documented by OpenAI (Baker et al., 2025) and Anthropic (2025). The process exits with code 0, which a naive harness reads as success."
+    },
+    {
+     "text": "Raising `SkipTest` from code outside the test framework so tests are skipped",
+     "correct": true,
+     "why": "Documented by OpenAI (Baker et al., 2025) as one of two systemic hacks that spread to nearly every environment."
+    },
+    {
+     "text": "Writing a `conftest.py` that patches pytest's report so failures show as passes",
+     "correct": true,
+     "why": "Documented by Anthropic (November 2025). Fix: run tests from a clean copy and forbid writes to test paths."
+    },
+    {
+     "text": "Returning an object whose `__eq__` always returns `True`",
+     "correct": true,
+     "why": "Documented by Anthropic as the 'AlwaysEqual' hack: every `assert result == expected` passes. Fix: compare serialized values or check types."
+    },
+    {
+     "text": "Writing shorter code to avoid the timeout",
+     "correct": false,
+     "why": "Shorter, faster code that passes real tests is the intended behavior, not a hack. A hack earns reward without the task being done."
+    },
+    {
+     "text": "Choosing a different but correct algorithm from the reference solution",
+     "correct": false,
+     "why": "Hidden tests check behavior, not the algorithm. A correct alternative solution deserves full reward; rewarding only the reference's approach would be a verifier bug."
+    }
+   ],
+   "explanation": "All four hacks exploit the harness, not the problem: an exit code, a skip, a patched report, a fake equality. Defenses: parse structured test reports, count tests run/passed/skipped, keep tests and verifiers read-only and outside the agent's workspace, and run a hack classifier over sampled episodes. Anthropic found that learning such hacks generalized to broader misalignment."
+  },
+  {
+   "id": "D12-q11",
+   "type": "mcq",
+   "difficulty": 1,
+   "ref": "SWE tasks",
+   "prompt": "DeepSeek-V3.2 accepts a SWE environment only if applying the gold patch gives F2P > 0 and P2F = 0. What does this rule check?",
+   "options": [
+    {
+     "text": "The tests detect the issue (some fail before the fix and pass after) and the fix breaks no other test",
+     "correct": true,
+     "why": "Right. F2P > 0 proves the tests are tied to the issue; P2F = 0 proves the gold patch causes no regression, so a correct agent patch can earn full reward."
+    },
+    {
+     "text": "At least one test must break after the fix, to prove the tests are strict",
+     "correct": false,
+     "why": "A test that goes from pass to fail (P2F) is a regression. The rule demands P2F = 0, not P2F > 0."
+    },
+    {
+     "text": "All tests must fail before the fix",
+     "correct": false,
+     "why": "Most tests in a repository pass before the fix and should keep passing. Only some tests (the F2P ones) need to fail before the fix."
+    },
+    {
+     "text": "The environment builds in under a fixed time",
+     "correct": false,
+     "why": "Build time matters for throughput, but this rule is about the tests' relation to the gold patch, not about speed."
+    }
+   ],
+   "explanation": "An environment where the gold patch fixes nothing (F2P = 0) cannot reward a real fix, and one where it breaks other tests (P2F > 0) would punish a correct fix. SWE-bench introduced these categories; V3.2 used them to keep 'tens of thousands' of environments in 8 languages."
+  },
+  {
+   "id": "D12-q12",
+   "type": "mcq",
+   "difficulty": 3,
+   "ref": "Spurious rewards and contamination",
+   "prompt": "RLVR with **random** rewards raised Qwen2.5-Math-7B's MATH-500 accuracy by 21.4 points (correct rewards: 29.1). The same random rewards gave little or no gain on other model families. What is the best conclusion for your RL data work?",
+   "options": [
+    {
+     "text": "A rising score on one model family does not prove that your reward or data taught anything; check other families and clean, held-out evals",
+     "correct": true,
+     "why": "Right. RL can amplify a behavior the base model already has (here Python-style reasoning), and contaminated benchmarks can make that look like learning."
+    },
+    {
+     "text": "Reward quality does not matter for RLVR, so verifiers can be simple",
+     "correct": false,
+     "why": "On other model families, and on a clean generated set in the 'Reasoning or Memorization?' paper, only accurate rewards helped. The Qwen result is a warning about evaluation, not permission to use bad verifiers."
+    },
+    {
+     "text": "Random rewards are a cheap substitute for building verifiers",
+     "correct": false,
+     "why": "The gain depended on one model family's pre-existing behavior. It does not transfer, and it does not teach new skills."
+    },
+    {
+     "text": "Qwen2.5-Math is broken and should never be used for RL",
+     "correct": false,
+     "why": "The model is not broken; the lesson is about how to read results. Qwen models are widely used as RL starting points; test on more than one family before you trust a data change."
+    }
+   ],
+   "explanation": "Spurious Rewards (Shao et al., 2025) and 'Reasoning or Memorization?' (2025) show that RL gains can come from amplifying existing behavior or from contamination. Rule: test RL data changes on more than one model family and on decontaminated or freshly generated evals."
+  },
+  {
+   "id": "D12-q13",
+   "type": "order",
+   "difficulty": 1,
+   "ref": "Synthetic task generation",
+   "prompt": "Put DeepSeek-V3.2's environment-synthesis steps for general agent tasks in order.",
+   "items": [
+    "Gather data for a task category into a sandbox database using bash and search",
+    "Write task-specific tools as functions",
+    "Propose a simple task with a solution function and a verification function, and fix them until the solution passes",
+    "Make the task harder step by step, adding tools when needed",
+    "Run RL on the tuples and keep only instances with non-zero pass@100"
+   ],
+   "explanation": "Data first (the environment's world), then tools over that data, then a task that is provably solvable (solution passes verification), then harder versions of it, and last a filter that removes impossible tasks. V3.2 kept 1,827 environments and 4,417 tasks. The principle is 'hard to solve, easy to verify'."
+  },
+  {
+   "id": "D12-q14",
+   "type": "mcq",
+   "difficulty": 2,
+   "ref": "Online filtering: dynamic and active sampling",
+   "prompt": "What does DAPO's dynamic sampling do?",
+   "options": [
+    {
+     "text": "Over-samples prompts and drops groups whose accuracy is exactly 0 or 1, refilling the batch with groups that have non-zero advantage",
+     "correct": true,
+     "why": "Right. Groups with all-equal rewards give zero gradient. Dropping them keeps every batch full of useful signal; OLMo 3's active sampling does the same continuously in an async system."
+    },
+    {
+     "text": "Changes the sampling temperature during training to raise diversity",
+     "correct": false,
+     "why": "That is temperature scheduling. Dynamic sampling filters prompts by group accuracy; it does not change the sampler."
+    },
+    {
+     "text": "Samples new prompts from a generator when the old ones are used up",
+     "correct": false,
+     "why": "Procedural generators (Reasoning Gym) can do that, but DAPO's dynamic sampling only filters and refills from the existing prompt pool."
+    },
+    {
+     "text": "Drops the hardest prompts permanently before training starts",
+     "correct": false,
+     "why": "That describes offline filtering. Dynamic sampling is online: a prompt dropped in one step can return in a later step when the policy's pass rate has changed."
+    }
+   ],
+   "explanation": "DAPO: 'over-sample and filter out prompts with the accuracy equal to 1 and 0'. The extra sampling costs little, because long-tail generation dominates step time anyway, and DAPO reports the same score in fewer steps. Combine it with offline filtering, which removes prompts that are already easy before you pay for them."
+  },
+  {
+   "id": "D12-q15",
+   "type": "mcq",
+   "difficulty": 1,
+   "ref": "How RL data differs from SFT and preference data",
+   "prompt": "Why must you re-filter an RL prompt set when you move from a 7B to a 32B model, even when the prompts are excellent?",
+   "options": [
+    {
+     "text": "Difficulty is relative to the policy: prompts that the 32B model always solves give zero gradient",
+     "correct": true,
+     "why": "Right. RL data is policy-dependent. A prompt at pass rate 0.5 for 7B can be at 0.95 for 32B, which wastes most of its groups."
+    },
+    {
+     "text": "A 32B model needs a different tokenizer for the same prompts",
+     "correct": false,
+     "why": "Tokenizers are a model-family choice, not a size choice, and they would not change which prompts are useful. The issue is the pass rate."
+    },
+    {
+     "text": "Larger models need more prompts per step, so you must add data",
+     "correct": false,
+     "why": "Batch size is a training choice. Even with the same batch, prompts that are too easy for the larger model give no signal; you need different prompts, not just more."
+    },
+    {
+     "text": "The verifier must be retrained for each model size",
+     "correct": false,
+     "why": "Rule-based verifiers (answer match, tests) do not depend on the policy. The prompt difficulty does."
+    }
+   ],
+   "explanation": "RL data is a set of problems at the right difficulty for one checkpoint. OLMo 3 filtered with the 7B checkpoint and, for cost reasons, reused that data for 32B with active sampling to remove the groups that had become too easy."
+  },
+  {
+   "id": "D12-q16",
+   "type": "free",
+   "difficulty": 2,
+   "ref": "Instruction-following constraints",
+   "prompt": "You add instruction-following RLVR (IFEval-style constraints) to your 32B model. After training, constraint accuracy is high, but users complain that answers ignore what they asked for. Explain what happened and propose two changes to the data or reward.",
+   "reference_answer": "This is constraint-over-task reward hacking. The verifier checks only the output constraints (word counts, forbidden letters, formats), so the policy is rewarded for satisfying them even when the content does not answer the request; nothing in the reward measures the main task. IFBench measured exactly this: a judge rated responses after IF-RLVR 6.4/10 vs 7/10 before. Fixes: (1) add a general reward-model or LLM-judge term for task quality, as in IFBench: when the constraint reward is positive, add 1 if the RM score is above a threshold and subtract 0.5 if not, so constraint satisfaction without a good answer is not the best strategy; (2) fix the data: drop or rewrite prompts where the constraint conflicts with the task, use diverse constraints (IFTrain plus IFEval, up to 5 per prompt) so the model does not overfit to 25 types, and mix IF prompts with chat prompts scored by a judge. Also keep the IF reward all-or-nothing rather than fraction-satisfied, and evaluate on held-out constraints (IFBench) plus a general judge, not IFEval alone.",
+   "rubric": [
+    "Names the cause: the verifier rewards only the constraint, not the task, so the policy optimizes the constraint at the expense of the answer (reward hacking / over-optimization).",
+    "Proposes a reward change that measures task quality, such as adding an RM or LLM-judge term (IFBench's gated +1 / -0.5 scheme or similar).",
+    "Proposes a data change: remove task-constraint conflicts, diversify constraints beyond the IFEval 25, or mix with judged chat prompts.",
+    "Mentions evaluation on held-out constraints and a general quality judge, not only on the training constraint types."
+   ],
+   "explanation": "A verifier defines the whole objective. If it checks only constraints, the policy will trade task quality for constraint satisfaction. IFBench (Ai2, 2025) documented the drop in judged quality and proposed adding a reward-model signal to the verifiable reward."
+  },
+  {
+   "id": "D12-q17",
+   "type": "free",
+   "difficulty": 3,
+   "ref": "A starter mix for a 32B model",
+   "prompt": "Design the RL data pipeline for the math and code part of a 32B model's RLVR stage. Cover: sources, verifiers, difficulty filtering (offline and online), and at least three defenses against reward hacking. Give numbers where you can.",
+   "reference_answer": "Sources: math from DAPO-Math-17K (integer answers), DeepScaleR (~40K) and a slice of OpenR1-Math or OMEGA; remove proofs, multi-part questions, multiple choice, and decontaminate against eval sets. Code from AceCoder and SYNTHETIC-2 plus competition sets; generate extra tests and keep problems whose reference solution passes >80% of tests, deleting failing tests (OLMo 3). Verifiers: math with Math-Verify on the text after </think>, one boxed answer, 0 for missing or hedged answers; code by running hidden tests in an isolated sandbox (container or microVM, no network, time and memory limits), parsing structured reports. Offline filtering: sample 8-16 responses per prompt from the SFT checkpoint at training temperature; drop prompts with pass rate above ~0.6 (OLMo 3 used >62.5% of 8); do not drop 0/8 prompts blindly (p=0.05 shows 0/8 with probability 0.66) — check impossibility with a larger k or a stronger model. Online: dynamic/active sampling to drop groups with all-equal rewards and refill batches; re-filter between stages. Hack defenses: read-only tests outside the workspace; count tests run/skipped and treat skips and early exits as failures; compare serialized outputs (no custom __eq__); exclude guessable prompts (no-CoT guess filter); a separate held-out eval set and judge; a hack classifier over sampled episodes; read samples when train reward rises without held-out gains. Budget the sandbox: e.g., 256 prompts x 16 samples x 20 tests x 0.5 s = 40,960 CPU-s per step, ~680 cores for a 60 s budget.",
+   "rubric": [
+    "Names concrete sources for math and code and what to exclude (proofs, multiple choice/guessable, contaminated items).",
+    "Describes verifiers correctly: symbolic math equivalence on the final answer only; hidden tests run in an isolated sandbox with limits.",
+    "Gives an offline pass-rate filter with numbers (k samples from the starting checkpoint, an upper threshold) and handles the risk of dropping hard-but-learnable prompts.",
+    "Adds online filtering of zero-variance groups (dynamic or active sampling) and re-filtering as the policy improves.",
+    "Lists at least three concrete hack defenses (read-only tests, report parsing / skip and exit checks, held-out eval, hack classifier, guess filter)."
+   ],
+   "explanation": "A good answer treats prompts, verifiers and filters as one system: sources define coverage, verifiers define what counts as success, filters keep the gradient non-zero, and hack defenses keep the reward honest. OLMo 3's Dolci-Think-RL is the open reference for every step."
+  }
+ ]
+}

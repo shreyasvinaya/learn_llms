@@ -1,0 +1,493 @@
+{
+ "lesson": "D13",
+ "questions": [
+  {
+   "id": "D13-q01",
+   "type": "mcq",
+   "difficulty": 1,
+   "ref": "Three kinds of contamination",
+   "prompt": "Your synthetic-data pipeline asks a strong teacher model to \"write new grade-school math problems\". You find that many outputs are GSM8K test problems with new names and the same numbers and answers. No 13-gram matches any test item. Which kind of contamination is this?",
+   "options": [
+    {
+     "text": "Paraphrased (soft) contamination",
+     "correct": true,
+     "why": "Right. The content of the test item (same numbers, same answer, same structure) is present in different words. N-gram filters cannot see it; you need embedding retrieval plus an LLM check, or answer matching."
+    },
+    {
+     "text": "Verbatim contamination",
+     "correct": false,
+     "why": "Verbatim means the item appears word for word, apart from case and punctuation. Then a 13-gram filter would match. Here no 13-gram matches, so the leak is a paraphrase."
+    },
+    {
+     "text": "Benchmark-format leakage",
+     "correct": false,
+     "why": "Format leakage is training on data shaped like the benchmark (its train split or template) without any test item leaking. Here specific test items, with their answers, leaked in new wording, which is worse."
+    },
+    {
+     "text": "No contamination, because no n-gram matched",
+     "correct": false,
+     "why": "This is the misconception that n-gram decontamination defines 'clean'. A reworded test item with the same answer gives the model the answer; Yang et al. (2023) showed such rephrased items can lift a 13B model to GPT-4-level scores."
+    }
+   ],
+   "explanation": "Contamination is about content, not strings. A rewritten test item with the same numbers and answer is soft (paraphrased) contamination. Teacher models that saw the test set produce it easily, which is why synthetic and post-training data need embedding-plus-LLM checks."
+  },
+  {
+   "id": "D13-q02",
+   "type": "mcq",
+   "difficulty": 1,
+   "ref": "Normalization and the choice of n",
+   "prompt": "GPT-3's filter ignored any 13-gram that matched more than 10 training documents. Why?",
+   "options": [
+    {
+     "text": "Such 13-grams were mostly common phrases and boilerplate, not leaks of specific test items",
+     "correct": true,
+     "why": "Right. Inspection showed 'common cultural phrases, legal boilerplate, or similar content'. Removing every document that contains them would delete useful text and say nothing about contamination."
+    },
+    {
+     "text": "To save memory in the n-gram index",
+     "correct": false,
+     "why": "Memory is not the issue: the index is built from benchmark text, which is small. The pruning is about false positives, not index size."
+    },
+    {
+     "text": "Because a test item seen more than 10 times cannot be memorized",
+     "correct": false,
+     "why": "The opposite is true: repeated text is memorized more, not less (D04). The rule exists because frequent 13-grams are generic phrases, not specific test items."
+    },
+    {
+     "text": "Because 13-grams that frequent are hash collisions",
+     "correct": false,
+     "why": "With exact matching on normalized words there are no hash collisions to worry about at this scale. The frequent matches were real text, just generic text."
+    }
+   ],
+   "explanation": "A 13-gram shared by many documents is almost always a template, quotation or boilerplate. Counting it as evidence would flag huge parts of the corpus. Frequency pruning (by number of items and by number of documents) keeps the filter precise."
+  },
+  {
+   "id": "D13-q03",
+   "type": "mcq",
+   "difficulty": 2,
+   "ref": "The algorithm",
+   "prompt": "A 300-page public-domain book in your corpus contains one sentence that is also quoted in a reading-comprehension test item. What did GPT-3 learn to do in this case, and why?",
+   "options": [
+    {
+     "text": "Cut out the matching 13-gram plus about 200 characters on each side and keep the rest of the book, dropping it only if it splits into more than 10 pieces",
+     "correct": true,
+     "why": "Right. Dropping whole documents on one hit 'overly penalized long documents such as books'. Span removal removes the leak and keeps the useful text."
+    },
+    {
+     "text": "Drop the whole book, because any hit means the document is contaminated",
+     "correct": false,
+     "why": "This was GPT-3's first approach, and they abandoned it: a single quoted line costs a whole book of good tokens. Span removal is the better default for long documents."
+    },
+    {
+     "text": "Keep the book unchanged, because one sentence cannot affect the score",
+     "correct": false,
+     "why": "If the sentence includes the item's question or answer, the model can memorize exactly that. Remove the span; it costs almost nothing."
+    },
+    {
+     "text": "Remove the test item from the benchmark instead",
+     "correct": false,
+     "why": "Changing the benchmark makes your score incomparable with everyone else's. You fix training data, and you report clean/dirty results if needed."
+    }
+   ],
+   "explanation": "GPT-3 Appendix C: remove the colliding 13-gram plus a 200-character window, split the document into pieces, discard pieces under 200 characters, and drop the document only if it splits into more than 10 pieces."
+  },
+  {
+   "id": "D13-q04",
+   "type": "numeric",
+   "difficulty": 2,
+   "ref": "Clean versus dirty subsets",
+   "prompt": "A model scores 70% overall on a 0/1 benchmark. The 400 items with at least 80% token contamination (the \"dirty\" subset) score 80%. Using $\\sigma_n \\approx \\sqrt{p(1-p)/n}$ with the overall accuracy $p$, compute $Z_n$ for the dirty subset.",
+   "answer": 4.364,
+   "tolerance": 0.02,
+   "common_errors": [
+    {
+     "value": 5.0,
+     "why": "You used the subset's own accuracy (0.8) in $\\sigma_n$. The null hypothesis is a random subset of the whole benchmark, so use the overall $p = 0.7$: $\\sigma_n = \\sqrt{0.21/400} = 0.0229$."
+    },
+    {
+     "value": 190.48,
+     "why": "You divided by the variance $p(1-p)/n$ instead of its square root. $Z$ divides by the standard deviation."
+    },
+    {
+     "value": 10.0,
+     "why": "That is the score gap in points, not a $Z$ statistic. Divide the gap (0.10) by $\\sigma_n \\approx 0.0229$."
+    },
+    {
+     "value": 0.218,
+     "why": "You forgot to divide by $n$ inside the square root: $\\sqrt{0.21} = 0.458$ is the per-item standard deviation, not the standard error of a 400-item mean."
+    }
+   ],
+   "explanation": "$\\sigma_n = \\sqrt{0.7 \\times 0.3 / 400} = 0.0229$. $Z = (0.80 - 0.70)/0.0229 \\approx 4.36$. Llama 2 would also require the clean, not-clean and not-dirty subsets to have $|Z| > 2$ (in the right directions) before calling the benchmark affected, because a dirty subset can also just be easier items."
+  },
+  {
+   "id": "D13-q05",
+   "type": "mcq",
+   "difficulty": 1,
+   "ref": "Canary strings",
+   "prompt": "You prompt your base model with the BIG-bench canary prefix and it does **not** complete the GUID. What can you conclude?",
+   "options": [
+    {
+     "text": "Little: copies without the canary (quotes, paraphrases, translations) can still be in training; canary completion is a positive-only test",
+     "correct": true,
+     "why": "Right. If the model completes the GUID, that is strong evidence it saw canary-marked files. Failure to complete it does not show the benchmark content is absent."
+    },
+    {
+     "text": "The model never saw BIG-bench, so its BIG-bench score is clean",
+     "correct": false,
+     "why": "This treats a positive-only test as two-sided. Blog posts and mirrors often strip the canary, and memorizing a random GUID needs repeats; the questions can leak without it."
+    },
+    {
+     "text": "Your canary filter worked, so no other decontamination is needed for BIG-bench",
+     "correct": false,
+     "why": "The canary filter only removes files that still carry the marker. Still run n-gram (and, for post-training data, embedding) checks against the benchmark items."
+    },
+    {
+     "text": "The model was RLHF-trained to hide the canary, so it is contaminated",
+     "correct": false,
+     "why": "You cannot infer contamination from a refusal or a non-completion either. Post-training can suppress the string, but that is a reason the test is weak, not evidence of a leak."
+    }
+   ],
+   "explanation": "Canaries have two uses: a cheap filter (drop any document containing a known canary) and a memorization probe. The probe only proves contamination when it succeeds, as reported for GPT-4-base and BIG-bench."
+  },
+  {
+   "id": "D13-q06",
+   "type": "multi",
+   "difficulty": 2,
+   "ref": "Detecting contamination after the fact",
+   "prompt": "Which methods can detect **paraphrased** test items in training or their effect on the score? Select all that apply.",
+   "options": [
+    {
+     "text": "Embedding retrieval of nearest test items, then an LLM asked whether each pair is the same problem",
+     "correct": true,
+     "why": "Yes. Retrieval finds candidates by meaning; the LLM step separates 'same item reworded' from 'same topic'."
+    },
+    {
+     "text": "A 13-gram overlap scan",
+     "correct": false,
+     "why": "No. A reworded or translated item shares no long word sequence with the original, so n-grams are blind to it."
+    },
+    {
+     "text": "Comparing the score on the public benchmark with a freshly written replica set (GSM1k style)",
+     "correct": true,
+     "why": "Yes. It measures the effect of any memorization, verbatim or paraphrased: a large drop on the fresh set means the public score was inflated."
+    },
+    {
+     "text": "Grepping training data for the benchmark's canary GUID",
+     "correct": false,
+     "why": "No. A paraphrase does not carry the canary; only verbatim copies of the marked files do."
+    },
+    {
+     "text": "Scoring only on items released after the model's training cutoff (time split)",
+     "correct": true,
+     "why": "Yes. Items that did not exist at training time cannot have leaked in any form, so a drop from pre- to post-cutoff items reveals contamination."
+    }
+   ],
+   "explanation": "String methods (n-grams, canaries) see only verbatim copies. Semantic matching (embedding + LLM) finds paraphrases in the data; fresh replicas and time splits measure their effect on the model without needing the data."
+  },
+  {
+   "id": "D13-q07",
+   "type": "mcq",
+   "difficulty": 2,
+   "ref": "Membership inference",
+   "prompt": "A colleague runs Min-K% Prob on one AIME problem, gets a high score, and says: \"This problem was in our training set.\" What is the best response?",
+   "options": [
+    {
+     "text": "Per-item membership inference on LLMs is close to chance; use it only as an averaged signal over many items, and check the data directly",
+     "correct": true,
+     "why": "Right. Duan et al. (2024) found MIAs 'barely outperform random guessing' on Pile-trained models; one item's score proves nothing."
+    },
+    {
+     "text": "Agree: Min-K% Prob has provable guarantees",
+     "correct": false,
+     "why": "That confuses Min-K% with the exchangeability test of Oren et al., which gives a p-value for whole-file order memorization. Min-K% is a heuristic score."
+    },
+    {
+     "text": "Disagree: a high Min-K% score means the problem is easy, never that it was seen",
+     "correct": false,
+     "why": "Too strong. Low-surprise tokens can come from memorization or from easy, formulaic text; the score mixes both. It is weak evidence, not no evidence."
+    },
+    {
+     "text": "Agree, if the threshold was tuned on WikiMIA",
+     "correct": false,
+     "why": "Tuning on WikiMIA does not fix the core problem: WikiMIA-style members and non-members differ in date, so attacks can learn time shift instead of membership."
+    }
+   ],
+   "explanation": "Membership inference on LLMs trained for about one epoch on huge corpora is weak per item. Many published successes came from distribution shift between member and non-member sets. Average it over a benchmark, and prefer data scans, perturbations and fresh sets."
+  },
+  {
+   "id": "D13-q08",
+   "type": "numeric",
+   "difficulty": 2,
+   "ref": "Size: standard errors and power",
+   "prompt": "You want a 95% confidence interval of $\\pm 3$ accuracy points for a model near 50% accuracy. How many independent items do you need? (Use $z = 1.96$; give the unrounded value.)",
+   "answer": 1067.1,
+   "tolerance": 0.02,
+   "unit": "items",
+   "common_errors": [
+    {
+     "value": 277.8,
+     "why": "You set the standard error to 0.03. The half-width is $1.96 \\times$ SE, so SE must be $0.03/1.96 = 0.0153$."
+    },
+    {
+     "value": 4268.4,
+     "why": "You treated $\\pm 3$ points as a total width of 3 points (half-width 1.5). $\\pm 3$ means half-width 0.03."
+    },
+    {
+     "value": 2134.2,
+     "why": "You used $p(1-p) = 0.5$. At $p = 0.5$, $p(1-p) = 0.25$, so the standard deviation per item is 0.5."
+    },
+    {
+     "value": 32.7,
+     "why": "You forgot to square: $n = (1.96 \\times 0.5 / 0.03)^2$, not $1.96 \\times 0.5 / 0.03$."
+    }
+   ],
+   "explanation": "Half-width $= 1.96\\sqrt{p(1-p)/n}$. Solve: $n = (1.96 \\times 0.5 / 0.03)^2 \\approx 1067$. Round up to about 1,070 items. Compare: one AIME year (30 items) gives about $\\pm 18$ points."
+  },
+  {
+   "id": "D13-q09",
+   "type": "numeric",
+   "difficulty": 3,
+   "ref": "Paired comparisons",
+   "prompt": "Two checkpoints are scored on the same 500 items. 30 items are right for A only, 50 are right for B only; the rest are right for both or for neither. Compute the paired $z$ statistic for B minus A, using $\\widehat{\\text{Var}}(d) = \\frac{1}{n}\\sum d_i^2 - \\bar d^2$.",
+   "answer": 2.247,
+   "tolerance": 0.01,
+   "common_errors": [
+    {
+     "value": 0.1005,
+     "why": "You divided $\\bar d$ by the per-item standard deviation $\\sqrt{0.1584} = 0.398$. The standard error of a mean of 500 items is $\\sqrt{0.1584/500} = 0.0178$."
+    },
+    {
+     "value": 50.25,
+     "why": "You computed SE as $\\sqrt{\\text{Var}}/n$ instead of $\\sqrt{\\text{Var}/n}$."
+    },
+    {
+     "value": 0.04,
+     "why": "That is $\\bar d$, the mean difference (4 points), not the $z$ statistic. Divide by its standard error."
+    }
+   ],
+   "explanation": "$d_i = +1$ for 50 items, $-1$ for 30, 0 otherwise. $\\bar d = 20/500 = 0.04$. $\\frac{1}{n}\\sum d_i^2 = 80/500 = 0.16$, so $\\widehat{\\text{Var}}(d) = 0.16 - 0.0016 = 0.1584$. SE $= \\sqrt{0.1584/500} = 0.0178$. $z = 0.04/0.0178 \\approx 2.25$, significant at the 5% level. Only the 80 discordant items carry information about the difference."
+  },
+  {
+   "id": "D13-q10",
+   "type": "mcq",
+   "difficulty": 2,
+   "ref": "Clustered questions",
+   "prompt": "You are designing a long-document QA eval with a budget of 1,000 questions. Which design gives the smallest error bars, all else equal?",
+   "options": [
+    {
+     "text": "500 documents with 2 questions each",
+     "correct": true,
+     "why": "Right. Questions on the same document are correlated, so the effective sample size is closer to the number of documents. More clusters with fewer questions each reduces the clustered SE."
+    },
+    {
+     "text": "50 documents with 20 questions each, because longer documents are harder",
+     "correct": false,
+     "why": "Difficulty is not the issue. With 20 correlated questions per document, misreading one document fails many questions together; Miller reports clustered SEs about 3 times the naive SE on DROP."
+    },
+    {
+     "text": "Any split: the standard error depends only on the 1,000 questions",
+     "correct": false,
+     "why": "That holds only if questions are independent. Within-cluster correlation inflates the SE, which the naive $\\sqrt{p(1-p)/n}$ formula hides."
+    },
+    {
+     "text": "10 documents with 100 questions each, then bootstrap over questions",
+     "correct": false,
+     "why": "Bootstrapping over individual questions repeats the independence mistake. You would have to resample whole documents, and 10 clusters give very wide intervals."
+    }
+   ],
+   "explanation": "The clustered SE adds the within-cluster covariance to the naive variance. When you can choose, spread questions over many clusters, and always compute SEs (or bootstrap) by cluster."
+  },
+  {
+   "id": "D13-q11",
+   "type": "numeric",
+   "difficulty": 2,
+   "ref": "Correcting a judge's pass rate",
+   "prompt": "On a human-labelled gold set your judge has TPR = 0.95 and TNR = 0.8. On a new checkpoint the judge passes 62% of outputs. Estimate the true pass rate $\\theta$ (as a fraction).",
+   "answer": 0.56,
+   "tolerance": 0.01,
+   "common_errors": [
+    {
+     "value": 0.62,
+     "why": "That is the raw judge pass rate. The judge passes 20% of truly failing outputs (TNR = 0.80), which inflates it."
+    },
+    {
+     "value": 0.76,
+     "why": "You swapped TPR and TNR in the numerator. The formula is $(p_{obs} + \\text{TNR} - 1)/(\\text{TPR} + \\text{TNR} - 1)$."
+    },
+    {
+     "value": 0.6526,
+     "why": "You divided the observed rate by TPR. That corrects only for missed passes and ignores false passes from the $1 - \\text{TNR}$ term."
+    }
+   ],
+   "explanation": "$p_{obs} = \\text{TPR}\\,\\theta + (1-\\text{TNR})(1-\\theta)$. Solving: $\\hat\\theta = (0.62 + 0.80 - 1)/(0.95 + 0.80 - 1) = 0.42/0.75 = 0.56$. The raw 62% overstates the true rate by 6 points because this judge is lenient."
+  },
+  {
+   "id": "D13-q12",
+   "type": "mcq",
+   "difficulty": 3,
+   "ref": "Biases and controls",
+   "prompt": "You compare checkpoints X and Y with the same LLM judge. On a gold set built from X's outputs the judge has TNR 0.95. Later you check a gold set from Y's outputs: TNR 0.75 (Y writes confident wrong answers that the judge accepts). Raw judge pass rates are X 70%, Y 74%. What is the right conclusion?",
+   "options": [
+    {
+     "text": "The raw pass rates are not comparable; correct each with its own TPR/TNR (or fix the judge) before deciding",
+     "correct": true,
+     "why": "Right. A judge's error profile can depend on the model being judged. With TNR 0.75 for Y, a large part of Y's 74% can be false passes."
+    },
+    {
+     "text": "Y is better by 4 points; the judge is the same model, so its biases cancel",
+     "correct": false,
+     "why": "Biases cancel only if the judge errs the same way on both models. Here its TNR differs by 20 points across sources, so they do not cancel."
+    },
+    {
+     "text": "X is better, because its gold-set TNR is higher",
+     "correct": false,
+     "why": "TNR describes the judge on X's outputs, not X's quality. You still need the corrected pass rates to compare models."
+    },
+    {
+     "text": "Run more samples per prompt to remove the difference",
+     "correct": false,
+     "why": "More samples reduce random noise, not a systematic judge bias. The bias stays the same with any number of samples."
+    }
+   ],
+   "explanation": "Calibrate the judge on outputs from every model you compare (distribution shift). With per-model TPR/TNR, apply the Rogan-Gladen correction per model; if TNR is low for one model, improve the rubric or judge first."
+  },
+  {
+   "id": "D13-q13",
+   "type": "order",
+   "difficulty": 1,
+   "ref": "The algorithm",
+   "prompt": "Put the steps of an n-gram decontamination pass in order.",
+   "items": [
+    "Collect all splits of every benchmark you will report and normalize them (NFKC, casefold, word tokens)",
+    "Index the benchmark n-grams: n-gram to item ids",
+    "Prune template n-grams shared by many items",
+    "Scan each training shard with a sliding window and look up every n-gram",
+    "Compute each item's overlap fraction per document and apply the threshold",
+    "Drop documents or cut spans, and write the removal report"
+   ],
+   "explanation": "Build the small index from benchmarks first (it fits in memory on every worker), prune template n-grams before counting item sizes, then stream the huge corpus through it in parallel. Scoring and removal come last, and the report is what lets you answer 'was this benchmark decontaminated?' with numbers."
+  },
+  {
+   "id": "D13-q14",
+   "type": "mcq",
+   "difficulty": 1,
+   "ref": "Where it enters a 2026 pipeline",
+   "prompt": "You only report scores on a benchmark's **test** split. Why should your decontamination index still include its train and dev splits?",
+   "options": [
+    {
+     "text": "Train and dev splits leak the format and answer distribution, and items can move between splits across benchmark versions",
+     "correct": true,
+     "why": "Right. OLMo 3 removed all splits of each benchmark for this reason, dropping over 60,000 DROP training examples from Flan-like sources."
+    },
+    {
+     "text": "Because the test split is too small to build an index",
+     "correct": false,
+     "why": "Size is not the problem; even a few hundred items index fine. The reason is leakage of format and of items that change splits."
+    },
+    {
+     "text": "Because train splits are always identical to test splits",
+     "correct": false,
+     "why": "They are different items. The concern is format leakage and version drift, not identity."
+    },
+    {
+     "text": "It is not needed; only test items can raise test scores",
+     "correct": false,
+     "why": "Training on a benchmark's train split is benchmark-format leakage: it teaches the exact format and answer distribution, which inflates the test score compared with models that did not."
+    }
+   ],
+   "explanation": "Index every split. If you deliberately train on a train split, say so and do not compare against models that did not."
+  },
+  {
+   "id": "D13-q15",
+   "type": "mcq",
+   "difficulty": 3,
+   "ref": "Clean versus dirty subsets",
+   "prompt": "A reading-comprehension benchmark is 94% \"dirty\" by n-gram overlap, and the clean 6% scores *lower* than the full set. Inspection shows that matched training documents contain the source passages but none of the questions or answers. What is the best reading?",
+   "options": [
+    {
+     "text": "The passage leak gives no unfair advantage; the clean subset differs in distribution, so its lower score is not evidence of contamination",
+     "correct": true,
+     "why": "Right. This is GPT-3's DROP case: the passages come from Wikipedia, and the answer needs the passage given in the prompt anyway. The 6% left are just different items."
+    },
+    {
+     "text": "The benchmark is badly contaminated and must be dropped",
+     "correct": false,
+     "why": "Overlap on background passages is not the same as leaking questions and answers. Always check what matched before acting."
+    },
+    {
+     "text": "The clean subset scores lower, so contamination raised the score by the gap",
+     "correct": false,
+     "why": "This reads a clean/dirty gap as causal. Clean and dirty subsets are not random samples; a gap can come from difficulty or distribution, which is why Llama 2 demanded all four subset tests."
+    },
+    {
+     "text": "Lower the n-gram size to 5 so more items are flagged",
+     "correct": false,
+     "why": "Smaller n adds false positives. The problem here is not missed matches but matches on content that does not help the model cheat."
+    }
+   ],
+   "explanation": "Contamination that matters is the question plus answer (or the output the model must produce). Passage-only overlap in reading comprehension is mostly harmless. Look at the matched spans and at whether both the clean and dirty tests point the same way."
+  },
+  {
+   "id": "D13-q16",
+   "type": "mcq",
+   "difficulty": 2,
+   "ref": "Where to spend it",
+   "prompt": "You have budget for embedding-plus-LLM soft-contamination checks on about 50B tokens. Where should you spend it first?",
+   "options": [
+    {
+     "text": "On SFT, preference and RL prompt sets and on synthetic data from teacher models",
+     "correct": true,
+     "why": "Right. Paraphrased leaks concentrate there (teachers rewrite test items; Spiesberger et al. found semantic duplicates in OLMo 3's post-training data), and these sets are small enough to cover fully."
+    },
+    {
+     "text": "On a random 50B-token sample of the web crawl",
+     "correct": false,
+     "why": "Raw web leaks are mostly verbatim and already caught by cheap n-gram scans; a random sample also covers only a third of a percent of a 15T corpus."
+    },
+    {
+     "text": "On the benchmark items themselves, to embed them more precisely",
+     "correct": false,
+     "why": "Benchmarks are tiny; embedding them costs nothing. The budget goes to the training data you compare them against."
+    },
+    {
+     "text": "Nowhere: if the n-gram scan is clean, embeddings add nothing",
+     "correct": false,
+     "why": "That is the core misconception of this lesson. N-gram scans are blind to rewording and translation."
+    }
+   ],
+   "explanation": "Run cheap n-gram scans everywhere; spend semantic checks where paraphrases are likely and the data is small: post-training sets, synthetic data and scraped contest problems."
+  },
+  {
+   "id": "D13-q17",
+   "type": "free",
+   "difficulty": 3,
+   "ref": "Perturbation and fresh replicas",
+   "prompt": "A teammate reports that a new RL reward design raises your 32B model's MATH-500 score from 71% to 78%. Describe how you would check that this gain is real and not contamination, and what result would make you reject it.",
+   "reference_answer": "First, check the data: run n-gram decontamination of the RL prompt set and of the mid-training math data against MATH-500 (all splits), and an embedding-plus-LLM check on the RL prompts, because contest-style prompts are often paraphrases of benchmark items. Second, check the model: evaluate the before and after checkpoints on clean sets that cannot be memorized, such as a perturbed MATH-500 (new numbers and names, GSM-Symbolic style), problems released after the training cutoff (new AIME/HMMT years) and a generator like RandomCalculation. Use a paired test on the same items and report standard errors; 500 items give about ±4 points at 95%, so 7 points is significant but needs confirmation. Third, run controls: train with random or wrong rewards. Following 'Reasoning or Memorization?', if random rewards also give a gain on MATH-500, the gain is pulling memorized answers out, not learning. Also repeat on a second model family. Reject the claim if the gain disappears or shrinks to noise on perturbed and post-cutoff sets, if random-reward controls give similar gains, or if it shows up only on one model family.",
+   "rubric": [
+    "Scans the RL and math training data against the benchmark (n-gram, plus semantic check for paraphrases)",
+    "Evaluates on clean alternatives: perturbed items, post-cutoff items or generated problems",
+    "Uses a paired comparison with standard errors to judge significance",
+    "Includes a random- or wrong-reward control and/or a second model family, citing the 2025 contamination finding",
+    "States a clear rejection criterion (gain vanishes on clean sets or appears with spurious rewards)"
+   ],
+   "explanation": "The 2025 'Reasoning or Memorization?' result showed that RL gains on contaminated math benchmarks can appear even with random rewards. A gain counts only if it survives clean evaluation sets, a paired significance test, spurious-reward controls and a second model family."
+  },
+  {
+   "id": "D13-q18",
+   "type": "free",
+   "difficulty": 2,
+   "ref": "Design: from capability to items",
+   "prompt": "You need a private eval for \"answers questions about long legal contracts (about 100K tokens) correctly\", to choose between checkpoints of your 32B model. Sketch the design: item source and format, size, grading, and how you keep it clean.",
+   "reference_answer": "Capability sentence: answers questions that need reading and combining clauses in 100K-token contracts. Source: contracts that are not on the public web (licensed or internal, with consent and PII removed), with questions written by lawyers, each with a short reference answer and the clause it depends on. Format: prefer exact answers (dates, amounts, yes/no plus clause number) so grading is automatic; use a rubric-graded judge only for free-text explanations, calibrated on a human-labelled gold set of a few hundred outputs (TPR, TNR, kappa). Size: about 1,000 questions for roughly ±3 points at 95%, spread over many contracts (for example 300-500 contracts with 2-3 questions each) because questions on one contract are correlated; compute clustered SEs. Aim for mid-range accuracy, with a hard slice. Check labels with a second lawyer. Keep it clean: store it outside training buckets, add a canary, version and hash it, never send it to APIs that may train on inputs, scan each new training drop against it, and rotate part of it each release while keeping a never-used final slice.",
+   "rubric": [
+    "Items come from non-public sources with expert-written reference answers",
+    "Prefers automatically gradable answers; any LLM judge is calibrated on a human gold set",
+    "Sizes the set with standard errors (about 1,000 items) and spreads questions across many documents because of clustering",
+    "Describes leak protection: separate storage, canary, versioning, scanning training drops, rotation",
+    "Mentions label quality checks or a difficulty target so the set does not saturate"
+   ],
+   "explanation": "A good private eval starts from a precise capability, uses gradable items from non-public sources, is sized by standard-error and clustering math, and is protected and versioned so it stays clean."
+  }
+ ]
+}

@@ -10,6 +10,7 @@
 - You can explain why a 15T-token training run cannot live on a top-10% filtered set, and how Nemotron-CC ensembles and OLMo 3 quality-aware upsampling keep more tokens.
 - You can design the safety layer of a pipeline: URL blocklists, toxicity/NSFW classifiers, PII regexes and masking, and hazardous-knowledge filters, with their costs.
 - You can explain how quality filters encode bias and how cheap data poisoning is (250 documents), and list practical defenses.
+- You can explain why 2026 pipelines filter templated and AI-generated web text, and where LLM curators (Generative Curation) and metadata labels fit in a modern filter stack.
 
 ## Watch first
 
@@ -29,6 +30,7 @@ A model-based filter learns a score $s(x)$ for a document $x$ from examples of w
 1. **Reference-domain likelihood**: train a language model on a trusted corpus (Wikipedia) and score pages by how likely that model finds them (CCNet, 2019).
 2. **Binary classifiers**: train a cheap classifier to separate a curated positive set from random web text (GPT-3's filter, DCLM's fastText, 2024).
 3. **LLM judgments distilled into a classifier**: ask a strong LLM to grade a sample of pages on a rubric, then train a small model to predict those grades on all pages (FineWeb-Edu, Nemotron-CC, Llama 3, Qwen3, 2024-2025).
+4. **An LLM as the curator**: give an LLM a plain-language description of the data you want and let it extract and filter pages directly, then distill its decisions into a cheap cascade (Generative Curation, December 2026; see below).
 
 The same machinery, with different labels, gives you the safety filters: toxicity, NSFW, PII, hazardous knowledge.
 
@@ -135,7 +137,7 @@ The classifier is only as good as its positive set. The DCLM team (Li et al., 20
 
 Why would chat data be a good target for *pretraining*? Both sources are dense, direct explanations written to answer a question. They look like the text a model must produce later, and they carry a lot of knowledge per token. At the 7B scale (Table 5 of the paper), OH-2.5 + ELI5 at 10% scored 41.0 CORE, versus 35.7 with Wikipedia as the positive set, 34.7 with OpenWebText2 and 37.5 with a GPT-3-style reference mix. Keeping 15% or 20% instead of 10% scored 39.8 and 38.7.
 
-The resulting dataset, **DCLM-Baseline** (about 3.8T tokens), trained a 7B model to 64% 5-shot MMLU on 2.6T tokens, 6.6 points above the previous best open-data model (MAP-Neo) with 40% less compute. One more DCLM finding matters for you: human judgments of "quality" were a poor predictor of which filter gave the best model. Measure with training runs, not by reading samples.
+The resulting dataset, **DCLM-Baseline** (about 3.8T tokens), trained a 7B model to 64% 5-shot MMLU on 2.6T tokens (mixed with StarCoder code and ProofPile2 math), 6.6 points above the previous best open-data model (MAP-Neo) with 40% less compute. One more DCLM finding matters for you: human judgments of "quality" were a poor predictor of which filter gave the best model. Measure with training runs, not by reading samples.
 
 OLMo 3 (Ai2, 2025) kept this recipe: its fastText quality classifier uses OH-2.5 and ELI5 positives, adds UltraChat-200k and WildChat-1M, and uses 30 GB sampled from DCLM-RefinedWeb as negatives.
 
@@ -175,7 +177,8 @@ labels = torch.tensor([1, 0])  # 1 = positive (OH-2.5/ELI5-like), 0 = random web
 for _ in range(50):
     loss = F.cross_entropy(model(texts), labels)
     opt.zero_grad(); loss.backward(); opt.step()
-score = model(["the mitochondria produces energy for the cell"]).softmax(-1)[0, 1]
+with torch.no_grad():
+    score = model(["photosynthesis stores energy in glucose"]).softmax(-1)[0, 1].item()
 ```
 
 (Python's `hash` is randomized per process; a real pipeline uses a stable hash such as FNV or MurmurHash so scores are reproducible across workers.)
@@ -223,7 +226,7 @@ DCLM and FineWeb-Edu both throw away about 90% of their input. For a 7B model tr
 
 The fix is to *keep more tokens without lowering average quality much*. Nemotron-CC did four things:
 
-1. **Better extraction**: switching from Trafilatura to jusText increased high-quality tokens by 57% (D02).
+1. **Better extraction**: switching from Trafilatura to jusText gave 57% more high-quality tokens before heuristic filtering (28.6% more after it) (D03).
 2. **An ensemble of classifiers** instead of one.
 3. **Fewer heuristic filters on high-quality data**: heuristics had removed 18% of the tokens the classifiers rated highest.
 4. **Synthetic rephrasing** of low-quality pages (to clean them) and high-quality pages (to get new variants), see D08.
@@ -256,6 +259,12 @@ Every quality score has a *mode*: the kind of page it likes most. Pushing the th
 
 Practical rule for a 30-40B model on 15T+ tokens: score everything with 2-3 different classifiers, bucket by rank, keep roughly the top 50-70% of the web pool with weights that rise with quality, and spend the top buckets in the final annealing stage (D07). Then *measure* with proxy runs at your actual repetition levels.
 
+### 2025-2026: label once, and LLMs as curators
+
+**Label once, filter later.** Instead of one keep/drop score, attach several labels to every document and choose subsets later by querying the labels. Qwen3 (May 2025) labeled over 30T tokens by educational value, field, domain and safety. **Essential-Web v1.0** (June 2025) labeled 24T tokens with a 12-category taxonomy (topic, format, complexity, quality) using a 0.5B-parameter annotator distilled from Qwen2.5-32B-Instruct. Simple label queries then gave domain sets that beat specialized ones (STEM +24.5%, web code +14.3%, medical +8.6% relative), though not for math (-8.0%). OLMo 3's 24 topics × 20 quality tiers is the same pattern. GLM-5 (February 2026) adds a different axis: next to a DCLM-style classifier on sentence embeddings, a **"World Knowledge" classifier**, tuned on Wikipedia entries and LLM labels, recovers factual content from medium-low-quality pages that a style-based classifier would drop.
+
+**Generative Curation (GC-LLM).** Ryan et al. (December 2026) replace both the HTML extractor and the filter with an LLM prompted by a natural-language specification of useful training data. On a fixed Common Crawl pool it kept **13.5x the tokens of DCLM and 1.3x those of Nemotron-CC**, and 157M-2.9B models trained on it reached up to 12.9% lower bits per byte than both. Running an LLM on every page is too expensive, so they distill it into a cascade: fastText, then a 26M-parameter transformer, then a 68M-parameter BERT, which agrees with the LLM on 94.6% of decisions. The released **Atlantic-CC** has 17.1T tokens. It is the FineWeb-Edu pattern (expensive judge on a sample, cheap model on everything) applied to extraction plus filtering, and the newest evidence that "keep the top 10%" throws away too much for long runs. Evidence so far is at small model scale (up to 2.9B); treat it as a strong candidate, not a settled default.
+
 ## Toxicity, NSFW and PII
 
 ### URL blocklists and toxicity classifiers
@@ -266,7 +275,7 @@ Safety filtering happens at three granularities, from cheapest to most expensive
 - **Word lists**: C4 dropped any page containing a single word from a public list of "bad words". Llama 3 uses "dirty word" counts to catch adult sites missing from blocklists. Word lists are high-recall and low-precision (see bias below).
 - **Classifiers**: Dolma (Ai2, 2024) trained fastText classifiers on the **Jigsaw Toxic Comments** dataset for "hate" and "NSFW", ran them on every sentence and removed sentences above a threshold. Its "High" threshold ($\tau = 0.4$) removed 5.5-7.3% of content; its "Low" threshold ($\tau = 0.0004$) removed 29-35%. The aggressive setting actually gave slightly better downstream scores, but Dolma used the High threshold to keep enough tokens.
 
-Toxicity filtering has a known trade-off. Longpre et al. (2023, "A Pretrainer's Guide to Training Data", 28 models of 1.5B parameters) found that removing toxic text reduces toxic generations but also hurts the model's ability to *recognize* toxicity, and costs some general performance. Li et al. (ICML 2025, "When Bad Data Leads to Good Models") pretrained OLMo-1B models with varying shares of toxic data and found that more toxic data made the toxicity concept more linearly separable inside the model, so post-training or inference-time steering removed toxicity *more* cleanly. The 2025 consensus: remove the worst (CSAM, explicit sexual content, extreme hate) and keep enough of the rest for the model to understand it; handle behavior in post-training (P-stream lessons).
+Toxicity filtering has a known trade-off. Longpre et al. (2023, "A Pretrainer's Guide to Training Data", 28 models of 1.5B parameters) found that removing toxic text reduces toxic generations but also hurts the model's ability to *recognize* toxicity, and costs some general performance. Li et al. (ICML 2025, "When Bad Data Leads to Good Models") pretrained OLMo-1B models with varying shares of toxic data and found that more toxic data made the toxicity concept more linearly separable inside the model, so post-training or inference-time steering removed toxicity *more* cleanly. The 2025 consensus: remove the worst (CSAM, explicit sexual content, extreme hate) and keep enough of the rest for the model to understand it; handle behavior in post-training (M15-M16).
 
 ### PII detection and redaction
 
@@ -331,19 +340,45 @@ None of these is complete; use several.
 - **Anomaly detection on rare strings**: look for unusual token sequences that recur across unrelated domains, sudden bursts of new domains with similar content, and pages that pair an odd trigger with gibberish or fixed responses.
 - **Behavioral testing after training**: red-team for triggers, and keep held-out "canary" checks. Hubinger et al. ("Sleeper Agents", 2024) showed that a deliberately inserted backdoor can survive standard safety training, so do not rely on post-training to wash it out.
 
-Adversarial content also includes **SEO spam and LLM-generated filler** written to rank well. These pages are often fluent and can score well on quality classifiers trained on fluent positives. Recrawl-based signals (domain age, link structure) and dedicated "machine-generated" classifiers help; treat this as an arms race and re-check your classifiers on new crawls every few months.
+### AI-generated and templated web text
+
+Adversarial content also includes **SEO spam and LLM-generated filler** written to rank well. These pages are fluent, so they can score well on quality classifiers trained on fluent positives. By 2025 this was no longer a niche problem:
+
+- **DeepSeek-R1** (2025) reports that some web pages in its base model's crawl "contain a significant number of OpenAI-model-generated answers". Your crawl contains other models' outputs whether you want them or not.
+- **DeepSeek-V4** (April 2026) filters web data "to remove batched auto-generated and templated content", citing the risk of **model collapse** (quality loss when models train on recursively generated data).
+- **GLM-5** (February 2026) filters its math and science data to "strictly avoid the use of synthetic, AI-generated, or template-based data".
+
+Note the target: *batched* and *templated* pages (thousands of near-identical generated pages, spun articles, auto-filled listings), not every sentence an LLM ever touched. Deliberate, verified synthetic data is a separate, controlled source (D08). Useful signals: template fingerprints (many pages on a domain that share structure and differ only in slots), bursts of new domains with similar content, recrawl signals (domain age, link structure) and dedicated machine-generated-text classifiers. Treat it as an arms race and re-check classifiers on new crawls every few months.
+
+## Putting it together: a 2026 filter stack
+
+After extraction, heuristics and dedup (D03-D04), a 2026 pipeline for a 30-40B model runs these model-based steps, cheapest first:
+
+1. **URL and domain blocklists** (adult, malware, hate); drop or down-weight domains that serve batched templated pages.
+2. **PII**: regexes with typed placeholders; drop PII-dense pages; secrets scanners on code.
+3. **Toxicity / NSFW** classifiers at a permissive threshold: remove the worst, keep enough for the model to recognize toxicity.
+4. **Hazard (CBRN) filter**, often a classifier reused from your previous model generation (gpt-oss reused GPT-4o's).
+5. **AI-generated / templated-content filter** (DeepSeek-V4, GLM-5).
+6. **Quality scores** from 2-3 classifiers (fastText DCLM-style plus LLM-distilled rubric heads, possibly a knowledge classifier), and **topic labels**; store all of them as metadata.
+7. **Selection as sampling weights** per topic × quality bucket, chosen with proxy runs; top buckets saved for annealing (D07).
+8. **Benchmark decontamination** before anything is frozen (D13).
+
+What is superseded: a single top-10% classifier cut (DCLM-Baseline, 2024) is still a good recipe for a 7B model at 1-3T tokens, but for 15T+ token runs labs moved to ensembles, soft weights, rephrasing (D08) and, newest, LLM curation.
 
 ## How frontier labs do it
 
-- **DCLM (Apple, UW and others, 2024)**: RefinedWeb heuristics, Bloom-filter dedup, fastText OH-2.5 + ELI5 classifier, top 10% → DCLM-Baseline, 3.8T tokens; 7B model at 64% MMLU on 2.6T tokens.
-- **FineWeb-Edu (Hugging Face, 2024)**: Llama-3-70B-Instruct annotated 460k pages on an additive 0-5 scale; Snowflake-arctic-embed-m regression head; threshold 3 → 1.3T tokens (threshold 2 → 5.4T); 6,000 H100-hours to score 15T tokens.
-- **Llama 3 (Meta, 2024)**: domain-level safety and PII filtering, heuristic filters (n-gram repetition, dirty-word counts, token-distribution KL divergence), fastText "would Wikipedia cite this" classifier and RoBERTa/DistilRoBERTa classifiers trained on Llama 2 labels; extra classifiers for code and math/reasoning pages.
-- **Nemotron-CC (NVIDIA, 2024)**: 3-classifier ensemble with max over 20 rank buckets, heuristic filters removed from high-quality data, rephrasing; 6.3T tokens with 4.4T unique real.
-- **Qwen3 (Alibaba, 2025)**: 36T pretraining tokens; a multilingual annotation system labeled over 30T tokens by educational value, field, domain and safety; mixture chosen at the instance level with proxy-model ablations.
-- **OLMo 3 (Ai2, 2025)**: fastText quality classifier (OH-2.5, ELI5, UltraChat, WildChat positives) and fastText topic classifier; 24 × 20 topic-quality buckets; quality-aware upsampling (discard bottom, repeat top up to about 7x) → 5.9T-token Dolma 3 Mix from a 9T pool.
-- **Kimi K2 (Moonshot, 2025)**: 15.5T tokens; instead of filtering harder, rephrased high-quality knowledge text. On SimpleQA, 10 rephrasings × 1 epoch scored 28.9% versus 23.8% for 10 epochs of the raw text (D08).
-- **gpt-oss (OpenAI, 2025)**: pretraining data filtered for harmful content with GPT-4o's CBRN filters.
-- **Gemma 3 (Google, 2025)**: reports filtering to reduce unsafe utterances and remove certain personal information, plus decontamination; details are not published.
+- **DCLM (2024)**: fastText OH-2.5 + ELI5 classifier, top 10% → DCLM-Baseline, 3.8T tokens (about 1.0T unique). Still the reference single classifier; superseded as a full recipe for 15T+ token runs.
+- **FineWeb-Edu (Hugging Face, 2024)**: Llama-3-70B-Instruct grades on 460k pages, distilled into an embedding regression head; threshold 3 → 1.3T tokens; 6,000 H100-hours to score 15T tokens.
+- **Llama 3 (Meta, 2024)**: domain-level safety and PII filtering, dirty-word counts, a fastText "would Wikipedia cite this" classifier and DistilRoBERTa classifiers trained on Llama 2 labels, plus separate code and math/reasoning classifiers.
+- **Nemotron-CC (NVIDIA, 2024)**: 3-classifier max-of-buckets ensemble, heuristics skipped on high-quality data, rephrasing; 6.3T tokens with 4.4T unique real.
+- **Qwen3 (Alibaba, May 2025)**: over 30T tokens labeled by educational value, field, domain and safety; mixture chosen per instance with proxy-model ablations.
+- **OLMo 3 (Ai2, November 2025)**: fastText quality classifier (OH-2.5, ELI5, UltraChat, WildChat positives) plus a topic classifier; 24 × 20 buckets; quality-aware upsampling up to 7x → 5.9T-token Dolma 3 Mix.
+- **Kimi K2 (Moonshot, 2025)**: rephrased high-quality knowledge text instead of filtering harder (D08).
+- **gpt-oss (OpenAI, August 2025)**: reused GPT-4o's CBRN pretraining filters ([model card](https://arxiv.org/abs/2508.10925)).
+- **GLM-5 (Zhipu, February 2026)**: DCLM-style sentence-embedding classifier plus a "World Knowledge" classifier; math/science data LLM-scored with synthetic, AI-generated and templated text excluded ([report](https://arxiv.org/abs/2602.15763)).
+- **DeepSeek-V4 (April 2026)**: 32T (Flash) and 33T (Pro) tokens; web filtering removes batched auto-generated and templated content to reduce model-collapse risk ([report](https://arxiv.org/abs/2606.19348)).
+- **Generative Curation (December 2026)**: LLM curator distilled into a fastText → 26M → 68M cascade; 13.5x DCLM's tokens from the same pool; Atlantic-CC, 17.1T tokens ([paper](https://arxiv.org/abs/2612.02061)).
+- **Closed labs** (GPT-5, Gemini 3 and Claude model cards) confirm the same building blocks, including deduplication, quality and safety classifiers and PII filtering, but publish no numbers.
 
 ## Common mistakes and misconceptions
 
@@ -355,6 +390,7 @@ Adversarial content also includes **SEO spam and LLM-generated filler** written 
 - "PII filtering needs an expensive NER model on every page." → At pretraining scale, regexes for emails, IPs and phone numbers plus masking are standard; reserve model-based detectors for code secrets or small high-risk sources.
 - "Poisoning needs a fixed fraction of the data, so bigger datasets dilute it." → About 250 documents sufficed from 600M to 13B parameters; the absolute count matters, not the fraction.
 - "A filter is neutral; it just removes junk." → Word lists and quality classifiers remove dialects, minority-identity text and lower-income sources at higher rates. Audit what you remove.
+- "A fluent page is a good page, so LLM-generated web text passes for free." → Batched, templated generated pages are a 2026 filtering target (DeepSeek-V4, GLM-5); fluency is exactly why style-based classifiers let them through.
 
 ## Read more
 
@@ -364,9 +400,9 @@ Adversarial content also includes **SEO spam and LLM-generated filler** written 
 - [Nemotron-CC: Transforming Common Crawl into a Refined Long-Horizon Pretraining Dataset (Su et al., 2024)](https://arxiv.org/abs/2412.02595) — why top-10% filtering fails long runs; ensembles and bucket labels.
 - [Olmo 3 (Ai2, 2025)](https://arxiv.org/abs/2512.13961) — topic × quality buckets and quality-aware upsampling; Section 3.4.
 - [Dolma: an Open Corpus of Three Trillion Tokens (Soldaini et al., 2024)](https://arxiv.org/abs/2402.00159) — toxicity thresholds and PII masking ablations.
-- [A Pretrainer's Guide to Training Data (Longpre et al., 2023)](https://arxiv.org/abs/2305.13169) — measured trade-offs of quality and toxicity filters.
+- [Generative Curation Yields Bigger and Better Data for Pretraining LLMs (Ryan et al., 2026)](https://arxiv.org/abs/2612.02061) — an LLM curator distilled into a cascade; the newest point on the "keep more tokens" axis.
+- [Essential-Web v1.0: 24T tokens of organized web data (2025)](https://arxiv.org/abs/2506.14111) — label everything with a taxonomy once, then build datasets by query.
 - [Documenting Large Webtext Corpora: A Case Study on the Colossal Clean Crawled Corpus (Dodge et al., 2021)](https://arxiv.org/abs/2104.08758) — the C4 blocklist audit.
-- [Whose Language Counts as High Quality? (Gururangan et al., 2022)](https://arxiv.org/abs/2201.10474) — socioeconomic bias in a GPT-3-style quality filter.
 - [Poisoning Web-Scale Training Datasets is Practical (Carlini et al., 2023)](https://arxiv.org/abs/2302.10149) — split-view and frontrunning attacks, with defenses.
 - [Poisoning Attacks on LLMs Require a Near-constant Number of Poison Samples (Souly et al., 2025)](https://arxiv.org/abs/2510.07192) — the 250-document result.
 - [Deep Ignorance: Filtering Pretraining Data Builds Tamper-Resistant Safeguards (O'Brien et al., 2025)](https://arxiv.org/abs/2508.06601) — hazardous-knowledge filtering at pretraining time.
@@ -391,3 +427,6 @@ Adversarial content also includes **SEO spam and LLM-generated filler** written 
 - **Data poisoning** — inserting crafted documents into training data to cause a chosen behavior, such as a backdoor.
 - **Split-view poisoning** — poisoning a URL-list dataset by taking control of the content a URL serves after the list was made.
 - **Backdoor** — a hidden behavior triggered by a specific input pattern.
+- **Generative curation (GC-LLM)** — using an LLM, prompted with a description of useful data, to extract and filter pages, then distilling it into cheap classifiers.
+- **Templated / auto-generated content filter** — removes batches of machine-generated or slot-filled pages; adopted by DeepSeek-V4 to reduce model-collapse risk.
+- **Model collapse** — loss of quality and diversity when models are trained on recursively generated data.

@@ -6,20 +6,20 @@
       "type": "numeric",
       "difficulty": 1,
       "prompt": "Using the Chinchilla rule of thumb of about 20 tokens per parameter, how many training tokens are compute-optimal for a 32B-parameter dense model? Give the answer in tokens.",
-      "answer": 6.4e11,
+      "answer": 640000000000.0,
       "tolerance": 0.02,
       "unit": "tokens",
       "common_errors": [
         {
-          "value": 6.4e10,
+          "value": 64000000000.0,
           "why": "You lost a factor of 10 in the arithmetic: $20 \\times 32 \\times 10^9 = 6.4 \\times 10^{11}$ (640B), not 64B."
         },
         {
-          "value": 1.2288e23,
+          "value": 1.2288e+23,
           "why": "That is the training compute $6ND$ for 32B on 640B tokens, in FLOPs. The question asks for tokens $D = 20N$."
         },
         {
-          "value": 1.6e9,
+          "value": 1600000000.0,
           "why": "You divided by 20 instead of multiplying. Chinchilla-optimal data is about 20 tokens for every parameter."
         }
       ],
@@ -31,24 +31,24 @@
       "type": "numeric",
       "difficulty": 2,
       "prompt": "You train a 32B dense model on 15T tokens on H100s (989 TFLOP/s dense BF16 peak) at 40% MFU. How many GPU-hours does the run need? Use $C \\approx 6ND$.",
-      "answer": 2.022e6,
+      "answer": 2022000.0,
       "tolerance": 0.03,
       "unit": "GPU-hours",
       "common_errors": [
         {
-          "value": 1.011e6,
+          "value": 1011000.0,
           "why": "You used 1,979 TFLOP/s. That spec-sheet number is BF16 with 2:4 sparsity (or dense FP8). Dense BF16 training runs against about 989 TFLOP/s."
         },
         {
-          "value": 8.09e5,
+          "value": 809000.0,
           "why": "You forgot the MFU. Real runs reach about 40% of peak, so divide by $0.4 \\times$ peak, not by peak."
         },
         {
-          "value": 6.74e5,
+          "value": 674000.0,
           "why": "You used $2ND$, the forward pass only. Training needs forward plus backward, about $6ND$."
         },
         {
-          "value": 7.28e9,
+          "value": 7280000000.0,
           "why": "That is GPU-seconds. Divide by 3,600 to get GPU-hours."
         }
       ],
@@ -69,8 +69,8 @@
           "why": "You used $N = \\sqrt{C/6}$, which assumes $D = N$. With $D = 20N$, $C = 6N \\cdot 20N = 120N^2$, so $N = \\sqrt{C/120}$."
         },
         {
-          "value": 24000,
-          "why": "You computed $C/120$ and forgot the square root. $C = 120 N^2$, so $N = \\sqrt{C/120}$."
+          "value": 24000000000000.0,
+          "why": "You computed $C/120 = 2.4\\times10^{22}$ and forgot the square root (that is $2.4\\times10^{13}$ billion). $C = 120 N^2$, so $N = \\sqrt{C/120}$."
         },
         {
           "value": 379.5,
@@ -167,7 +167,7 @@
           "why": "Batch size does not control data quality. Data-mix changes (for example during the decay phase) are a separate tool."
         }
       ],
-      "explanation": "Kaplan fitted $B_{\\text{crit}}(L) = B_*/L^{1/\\alpha_B}$, so lower loss means a larger critical batch. Zhang et al. (2024) add that it scales with data size more than with model size. Ramping keeps you near the critical batch throughout.",
+      "explanation": "Kaplan fitted $B_{\\text{crit}}(L) = B_*/L^{1/\\alpha_B}$, so lower loss means a larger critical batch. Zhang et al. (2024) add that it scales with data size more than with model size. Ramping keeps you near the critical batch throughout. Caveat from 2026: Qwen found that with Muon a ramp to a 25.2M-token batch ended no better than starting there and took 18.8% more steps, so the ramp is worth testing in ablations rather than assuming.",
       "ref": "Batch size and the critical batch size"
     },
     {
@@ -358,19 +358,18 @@
     {
       "id": "M12-q13",
       "type": "order",
-      "difficulty": 1,
-      "prompt": "Put the steps of a de-risked plan for a 32B pretraining run in order.",
+      "difficulty": 2,
+      "prompt": "Order these pretraining runs by tokens per parameter, lowest first: Chinchilla (70B, 1.4T tokens), Llama 3 405B (405B, 15.6T), OLMo 3 32B (32B, 5.5T), Qwen3-32B (32.8B, 36T), Llama 3 8B (8B, about 15T), SmolLM3 (3B, 11.2T).",
       "items": [
-        "Freeze the tokenizer and data pipeline",
-        "Run an IsoFLOP sweep of small models and fit a scaling law",
-        "Tune learning rate and other hyperparameters on small proxies (muP or fitted laws)",
-        "Ablate architecture and data choices at about 1B scale",
-        "Stress-test stability by raising the learning rate on small models",
-        "Dry-run the full cluster for MFU, checkpointing and restarts",
-        "Launch the big run with monitoring and alerts"
+        "Chinchilla 70B (about 20 tokens per parameter)",
+        "Llama 3 405B (about 39)",
+        "OLMo 3 32B (about 170)",
+        "Qwen3-32B (about 1,100)",
+        "Llama 3 8B (about 1,900)",
+        "SmolLM3 3B (about 3,700)"
       ],
-      "explanation": "Everything depends on the tokenizer and data, so they come first. The scaling law decides size and token count. Hyperparameters are tuned before comparing architectures, so ablations are not confounded by bad LRs. Stability fixes are tested cheaply at small scale. The full-scale dry run catches systems problems before the expensive clock starts.",
-      "ref": "Small-scale ablations before the big run"
+      "explanation": "Divide tokens by parameters: $1.4\\text{T}/70\\text{B} = 20$; $15.6\\text{T}/405\\text{B} \\approx 39$ (close to Llama 3's own compute-optimal fit of about 41); $5.5\\text{T}/32\\text{B} \\approx 170$; $36\\text{T}/32.8\\text{B} \\approx 1{,}100$; $15\\text{T}/8\\text{B} \\approx 1{,}900$; $11.2\\text{T}/3\\text{B} \\approx 3{,}700$. Only the flagship 405B sits near compute-optimal; the smaller models are deliberately over-trained because they will be served, and each extra token still lowers the $B/D^{\\beta}$ term.",
+      "ref": "Over-training for inference"
     },
     {
       "id": "M12-q14",
@@ -390,7 +389,7 @@
           "why": "You used $1/\\eta$ and dropped $\\lambda$. The shrink factor per step is $(1-\\eta\\lambda)$."
         },
         {
-          "value": 2.2e-5,
+          "value": 2.2e-05,
           "why": "That is the per-step decay $\\eta\\lambda$ itself. The time constant is its reciprocal."
         }
       ],
@@ -458,6 +457,36 @@
       ],
       "explanation": "Loss spikes are usually a property of model state plus optimizer dynamics. The response has three layers: recover (rollback and skip), diagnose (which layer, which logits, which data), prevent (stable recipe tested at small scale, monitored in production).",
       "ref": "Loss spikes and their causes"
+    },
+    {
+      "id": "M12-q18",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "You move your 32B pretraining recipe from AdamW to Muon, as DeepSeek-V4 and Qwen4 did. Which plan is right?",
+      "options": [
+        {
+          "text": "Put every parameter, including embeddings, output head and norm gains, on Muon, and keep your AdamW learning-rate and batch-size law",
+          "correct": false,
+          "why": "Muon orthogonalizes 2-D hidden matrices; embeddings, the output head, norm gains, routers and gates stay on AdamW in every production recipe. And an LR/batch law fitted for AdamW is not valid for Muon."
+        },
+        {
+          "text": "Use Muon for 2-D hidden matrices and AdamW for embeddings, head, norms and gates; scale Muon's update RMS (DeepSeek-V4: 0.18) so AdamW-style LRs are a sane start; then refit LR and batch size on small proxies",
+          "correct": true,
+          "why": "Right. This is the 2026 production split. RMS matching makes old settings a reasonable start, but Qwen found the optimum moved to larger batch sizes and learning rates, so refit the law."
+        },
+        {
+          "text": "Keep everything the same: the optimizer does not change the optimal learning rate or batch size",
+          "correct": false,
+          "why": "Qwen's 2026 report found the optimal LR and batch size moved substantially upward after its switch to Muon (plus architecture changes). Optimal hyperparameters belong to an optimizer and architecture."
+        },
+        {
+          "text": "Halve the token budget, because Muon is about 2x more efficient at every scale",
+          "correct": false,
+          "why": "Careful comparisons found the gain of matrix optimizers over well-tuned AdamW shrinks with scale, from about 1.4x at 0.1B to about 1.1x at 1.2B. Plan the data budget for a modest gain, not 2x."
+        }
+      ],
+      "explanation": "Muon is the 2026 default for hidden matrices, but it changes the recipe: split parameters between Muon and AdamW, match update size, and refit LR and batch-size laws. Its advantage over a carefully tuned AdamW is real but modest at scale, and AdamW (Mistral Large 4, betas 0.975/0.975) remains defensible.",
+      "ref": "The 2026 optimizer default: Muon for matrices"
     }
   ]
 }

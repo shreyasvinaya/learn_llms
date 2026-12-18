@@ -267,9 +267,9 @@
           "why": "No. DSA reduces compute and bytes read per query, but any past token can be selected later, so the full latent cache (plus indexer keys) must stay stored."
         },
         {
-          "text": "Native Sparse Attention",
-          "correct": false,
-          "why": "No, for the same reason as DSA: selection needs all blocks available. NSA cuts memory traffic per step, not capacity."
+          "text": "Compressed Sparse Attention as in DeepSeek-V4 (merge every 4 tokens into one stored KV entry, then select top-k)",
+          "correct": true,
+          "why": "Yes. Unlike pure selection, CSA stores one entry per 4 tokens, so the stored cache per CSA layer drops about 4x (and HCA layers about 128x). The top-k step on top only cuts what is read."
         },
         {
           "text": "FlashAttention",
@@ -292,7 +292,7 @@
           "why": "Yes. Local layers keep only the last $W$ tokens, so only global layers grow with context."
         }
       ],
-      "explanation": "Capacity (stored bytes) is reduced by shrinking what each token stores (GQA, MLA) or how many tokens most layers store (SWA). Sparse attention and FlashAttention reduce work and memory traffic, not the stored cache. Mixing these up leads to wrong serving-capacity estimates.",
+      "explanation": "Capacity (stored bytes) drops when you shrink what each token stores (GQA, MLA), how many tokens most layers store (sliding windows), or how many entries the cache holds per token (CSA/HCA compression). Pure selection (DSA, NSA) and FlashAttention reduce work and memory traffic, not the stored cache. Mixing these up leads to wrong serving-capacity estimates.",
       "ref": "DeepSeek Sparse Attention (DSA)"
     },
     {
@@ -464,17 +464,46 @@
       "id": "M09-q17",
       "type": "free",
       "difficulty": 3,
-      "prompt": "You are designing a 32B dense model whose main use will be agentic coding with 128k-token contexts served to many concurrent users. Compare four attention options (GQA full attention, GQA with 3:1 sliding-window interleaving, MLA, and a 3:1 Gated DeltaNet hybrid) and recommend one. Cover KV cache, quality risk and engineering risk.",
-      "reference_answer": "Baseline: GQA-8 full attention at 64 layers, $d_h=128$ costs 256 KiB/token, i.e. 32 GiB per 128k sequence in bf16, so a node holds few concurrent long sequences; it is the lowest-risk choice for quality and tooling. GQA + 3:1 SWA (window 4096, as in OLMo 3) cuts the cache to about 16 global layers x 128k (8 GiB) plus 48 x 4096 local (0.75 GiB), roughly 4x less, with low risk: well supported by kernels and engines, proven at 32B by OLMo 3, and long-range retrieval kept by the global layers; it must be in the architecture from pretraining. MLA cuts the cache to about 576 elements/token/layer (DeepSeek-V3: ~69 KiB/token over 61 layers), similar or better savings, with good reported quality, but more engineering (decoupled RoPE, absorption kernels, no standard QK-norm). A 3:1 Gated DeltaNet hybrid (Qwen3-Next/Qwen3.5 style) has the smallest memory: only 16 attention layers grow with context and the linear layers have a fixed state (tens of MiB), and the best long-context throughput; but it carries quality risk on multi-hop reasoning and retrieval at scale (MiniMax-M2 reverted to full attention for this reason), precision sensitivity, and less mature prefix caching and speculative decoding. Recommendation for a first 32B build: GQA-8 with 3:1 sliding-window interleaving, QK-norm, and FlashAttention; it captures most of the serving savings with little risk. Choose the hybrid only if long-context throughput is the dominant cost and there is budget to evaluate multi-hop/retrieval at scale and to build the serving stack; Qwen3.5-27B shows it is viable.",
+      "prompt": "You are designing a 32B dense model whose main use will be agentic coding with 128k-token contexts served to many concurrent users. Compare four attention options (GQA full attention, GQA with 3:1 sliding-window interleaving, MLA, and a 3:1 Gated DeltaNet hybrid) and recommend one. Cover KV cache, quality risk (including what 2026 reports showed), engineering risk, and how you would validate the choice.",
+      "reference_answer": "Baseline: GQA-8 full attention at 64 layers, $d_h = 128$ costs 256 KiB/token, i.e. 32 GiB per 128k sequence in bf16 (16 GiB with an FP8 cache), so a node holds few concurrent long sequences; it is the lowest-risk choice for quality and tooling. GQA + 3:1 sliding windows (window 4096, as in Olmo 3) stores 16 global layers x 128k (8 GiB) plus 48 x 4096 local (0.75 GiB), about 3.7x less, and is well supported by kernels and engines. But 2026 reports show the risk for exactly this workload: MiniMax-M2's sliding-window hybrid matched full attention on MMLU yet lost on RULER-128K (72 vs 90) and after SFT on SWE-bench Verified (50.2 vs 54.7), and Mistral Large 4's 16x KV-saving design (512-token windows, cross-layer sharing) looked free on perplexity but hurt agentic SWE-bench until they did model surgery back to full attention. MLA cuts the cache to 576 elements/token/layer (about 69 KiB/token over 61 layers for DeepSeek-V3) without dropping any token, but needs absorption kernels and decoupled RoPE, and standard QK-norm does not fit. A 3:1 Gated DeltaNet hybrid has the smallest memory (only 16 attention layers grow; the linear state is a fixed ~100 MiB) and the best long-context throughput, and Olmo Hybrid, Qwen3.5-27B and Qwen4-35B-A3B show it works at this size; risks are recall at scale, precision sensitivity and less mature prefix caching and speculative decoding. Recommendation: GQA-8 full attention with an FP8 KV cache for a first 32B agentic-coding model (what MiniMax-M2 shipped and Mistral Large 4 returned to), optionally adding DSA-style selection later by continued pretraining to cut long-context latency. Choose windows (1K-4K, never 512) or a GDN hybrid only if a candidate passes the validation: train small proxies of each layout on the same data, run a short SFT, and compare at 128k on long-context retrieval (RULER) and agentic coding (SWE-bench-style) tasks, not on perplexity.",
       "rubric": [
-        "Quantifies or correctly ranks the KV cache of the options (full GQA largest; SWA and MLA several times smaller; hybrid smallest with fixed linear state).",
-        "Notes that sliding-window/global interleaving keeps some global layers for retrieval and is low-risk and well supported.",
-        "Identifies the hybrid's risks: recall/multi-hop quality at scale (e.g. MiniMax-M2 reversal), precision sensitivity, immature prefix caching/speculative decoding.",
-        "Notes MLA's engineering cost (decoupled RoPE, absorption kernels) versus its cache savings.",
-        "Makes a clear recommendation tied to the stated workload and team risk tolerance."
+        "Quantifies or correctly ranks the stored KV cache of the options (full GQA largest; SWA and MLA several times smaller; hybrid smallest with a fixed linear state).",
+        "Cites the 2026 agentic-penalty evidence (MiniMax-M2 and/or Mistral Large 4): KV-saving layouts that match on perplexity/short benchmarks lost on long-context or agentic tasks after SFT.",
+        "Identifies the hybrid's risks (recall at scale, precision, serving maturity) and MLA's engineering cost (absorption kernels, decoupled RoPE).",
+        "Makes a clear recommendation tied to the agentic 128k workload (e.g. full GQA with FP8 KV, optionally DSA later).",
+        "Proposes validation on long-context agentic and retrieval tasks after SFT, not on perplexity alone."
       ],
-      "explanation": "Rank by stored KV cache at 128k for a 64-layer GQA-8 model: full GQA about 32 GiB per sequence; 3:1 sliding window about 8.75 GiB; MLA a few GiB; a 3:1 linear hybrid smallest (only the attention quarter grows). Risk runs the other way: GQA and SWA are proven and well supported (OLMo 3, Gemma 3); MLA needs absorption kernels and a different stability trick than QK-norm; linear hybrids carry recall and multi-hop risk at scale (MiniMax-M2 reverted) and less mature serving features. A sound default for a first 32B build is GQA with 3:1 sliding-window interleaving; pick a hybrid only with a strong long-context throughput need and the evaluation budget to catch regressions.",
-      "ref": "When a hybrid makes sense"
+      "explanation": "Rank by stored KV cache at 128k for a 64-layer GQA-8 model: full GQA about 32 GiB per sequence; 3:1 sliding window about 8.75 GiB; MLA a few GiB; a 3:1 linear hybrid smallest. Risk runs the other way, and 2026 sharpened it: MiniMax-M2 and Mistral Large 4 both found that sliding-window or KV-sharing layouts that look free on perplexity lose on 128k retrieval and agentic coding after SFT. For an agentic-coding 32B, the safe default is GQA full attention with an FP8 cache (optionally DSA added later); any cheaper layout must win a post-SFT comparison at 128k on agentic and retrieval tasks.",
+      "ref": "Choosing a design: the 2026 evidence"
+    },
+    {
+      "id": "M09-q18",
+      "type": "numeric",
+      "difficulty": 3,
+      "prompt": "A DeepSeek-V4-style model has 30 CSA layers (every $m = 4$ tokens merged into one KV entry) and 31 HCA layers ($m' = 128$). Each entry is one 512-dim vector shared as key **and** value by all heads, stored as 64 RoPE dims in BF16 and 448 dims in FP8. Ignoring the indexer keys and the fixed 128-token window, how many **bytes** of KV cache does one token add on average?",
+      "answer": 4459.5,
+      "tolerance": 0.02,
+      "unit": "bytes",
+      "common_errors": [
+        {
+          "value": 8919,
+          "why": "You doubled for K and V. CSA/HCA use shared-KV MQA: one entry is both the key and the value."
+        },
+        {
+          "value": 7928,
+          "why": "You stored all 512 dims in BF16 (1,024 bytes per entry). Only the 64 RoPE dims are BF16; the other 448 are FP8, so an entry is $64 \\cdot 2 + 448 = 576$ bytes."
+        },
+        {
+          "value": 35136,
+          "why": "You stored one entry per token in every layer. CSA stores one entry per 4 tokens and HCA one per 128, so divide by the compression rate."
+        },
+        {
+          "value": 8784,
+          "why": "You used $m = 4$ for the HCA layers too. HCA merges 128 tokens per entry: $576/128 = 4.5$ bytes per token per layer."
+        }
+      ],
+      "explanation": "One entry: $64 \\cdot 2 + 448 \\cdot 1 = 576$ bytes. Per token, a CSA layer adds $576/4 = 144$ bytes and an HCA layer $576/128 = 4.5$ bytes. Total $30 \\cdot 144 + 31 \\cdot 4.5 = 4{,}320 + 139.5 = 4{,}459.5$ bytes, about 4.5 KB, versus 70.3 KB for DeepSeek-V3's MLA in BF16 and about 250 KB for a BF16 GQA-8 baseline with 61 layers. That is the about 2% of the GQA baseline that the V4 report gives at 1M tokens. Unlike DSA, this saving is in **stored** bytes, because fewer entries exist.",
+      "ref": "Compressed attention in DeepSeek-V4: CSA and HCA"
     }
   ]
 }

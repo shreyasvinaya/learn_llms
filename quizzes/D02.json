@@ -431,6 +431,61 @@
       ],
       "explanation": "A good policy turns legal constraints into pipeline steps (URL filters, opt-out filters, PII redaction, provenance columns) and checks them against supply with the epoch arithmetic. Expect the web share to be yellow tier; the goal is to make it defensible, documented and opt-out aware, not zero-risk.",
       "ref": "Building a source inventory for your own 30-40B model"
+    },
+    {
+      "id": "D02-q17",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "You plan to add 1T tokens of web text rephrased by an open-weight LLM (for example a Nemotron-CC-v2.1-style corpus). Which licensing point must go into your source inventory?",
+      "options": [
+        {
+          "text": "The generator model and its license, because synthetic data can carry the generator's terms into models trained on it",
+          "correct": true,
+          "why": "Right. The Nemotron-CC-v2.1 card warns that a model trained on it may be subject to the Qwen, DeepSeek and Phi-4 licenses, because those models generated parts of the data."
+        },
+        {
+          "text": "Nothing: generated text is new text, so it has no license questions",
+          "correct": false,
+          "why": "The generator's license terms can attach to its outputs and to models trained on them, and the source pages that were rephrased still have their own rights. Generated text is not automatically free."
+        },
+        {
+          "text": "Only the license of the original web pages; the generator does not matter",
+          "correct": false,
+          "why": "The original pages matter, but so does the generator: model licenses (Qwen, DeepSeek, Phi-4 and others) can set terms on outputs and derived models."
+        },
+        {
+          "text": "Synthetic data is always public domain because no human wrote it",
+          "correct": false,
+          "why": "Copyright status of AI output is unsettled and varies by country, and contract terms (the generator's license) apply regardless. Do not assume public domain."
+        }
+      ],
+      "explanation": "Treat each synthetic source as having two parents: the source text it rewrote and the model that rewrote it. Record both in the provenance fields and the inventory. NVIDIA's Nemotron-CC-v2.1 card is an explicit example of this license inheritance.",
+      "ref": "What \"open\" means for a corpus"
+    },
+    {
+      "id": "D02-q18",
+      "type": "numeric",
+      "difficulty": 2,
+      "prompt": "You want to train only on openly licensed text. After dedup your pool is 2.0T tokens (about the size of Common Corpus). Your 32B model's budget is 15T tokens, and no source may be repeated more than 4 epochs. What is the largest **percentage** of the 15T budget that the open-licence pool can supply?",
+      "answer": 53.33,
+      "tolerance": 0.02,
+      "unit": "%",
+      "common_errors": [
+        {
+          "value": 13.33,
+          "why": "That is one epoch (2T / 15T). The limit is 4 epochs, so the pool can supply 4 x 2T = 8T tokens."
+        },
+        {
+          "value": 0.5333,
+          "why": "That is the fraction, not the percentage. Multiply by 100."
+        },
+        {
+          "value": 187.5,
+          "why": "You divided the budget by the allowed tokens (15T / 8T). The share is allowed tokens / budget."
+        }
+      ],
+      "explanation": "Allowed tokens = $4 \\times 2.0\\text{T} = 8\\text{T}$. Share = $8\\text{T} / 15\\text{T} = 53.3\\%$. Even with 4 epochs of everything, open-licence text covers about half the budget, so a 15T-token 32B model needs other sources (web under fair use / TDM with opt-outs honoured, licensed data, synthetic data) or a much smaller budget. This is why Common Pile and Common Corpus are baselines, not complete answers, for a frontier-size run.",
+      "ref": "The lineage"
     }
   ]
 }

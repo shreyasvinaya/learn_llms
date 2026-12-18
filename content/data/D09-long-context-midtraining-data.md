@@ -9,11 +9,11 @@
 - You can explain concatenate-and-chunk packing, best-fit packing and document masking, derive the share of attention pairs that cross documents, and write the block-causal mask.
 - You can design a mid-training mix (high-quality web, math, code, instruction-like and reasoning data) and test a new source with a microanneal.
 - You can evaluate long-context ability with NIAH, RULER and HELMET, and explain why perplexity and vanilla NIAH mislead.
-- You can describe the published mid-training and long-context recipes of Llama 3, OLMo 2, OLMo 3, SmolLM3, Qwen3 and ProLong with their real numbers.
+- You can describe the published mid-training and long-context recipes of Llama 3, OLMo 2, OLMo 3, SmolLM3, Qwen3 and ProLong, and the 2025-2026 schedules of DeepSeek-V3.1/V4, GLM-5, Kimi K3 and Nemotron 3, with their real numbers.
 
 ## Watch first
 
-- [Stanford CS336 Language Modeling from Scratch | Spring 2026 | Lecture 15: Mid/Post-Training](https://www.youtube.com/watch?v=2oH6PWPrYFo) — Stanford Online (Percy Liang, Tatsunori Hashimoto), ~80 min. The course lecture on what changes between pretraining, mid-training and post-training. Watch for how the data mix shifts toward high-quality and task-shaped data as training ends.
+- [Stanford CS336 Language Modeling from Scratch | Spring 2026 | Lecture 15: Mid/Post-Training](https://www.youtube.com/watch?v=2oH6PWPrYFo) — Stanford Online, ~80 min. The course lecture on what changes between pretraining, mid-training and post-training. Watch for how the data mix shifts toward high-quality and task-shaped data as training ends.
 - [How We Built a Leading Reasoning Model (Olmo 3)](https://www.youtube.com/watch?v=uaZ3yRdYg8A) — Nathan Lambert (Interconnects AI), ~62 min. The chapters "Midtraining Data" (9:25) and "Long-context Necessity" (11:08) explain why Ai2 added thinking traces and instruction data before post-training, and why a reasoning model needs long context.
 - [How to train a Million Context LLM — with Mark Huang of Gradient.ai](https://www.youtube.com/watch?v=NjTlzhvhdqA) — Latent Space podcast, ~72 min. A practitioner's account of extending Llama 3 to 1M tokens. Watch "How to refine datasets for context extension" (28:01) and "Multi-stage training data" (33:34).
 - [Needle In A Haystack (GPT-4 128K)](https://www.youtube.com/watch?v=KwRRuiCCdmc) — Greg Kamradt, ~8 min. The original needle-in-a-haystack test, explained by its author. Watch it so you know exactly what this test measures, and later in this lesson why it is not enough.
@@ -25,9 +25,9 @@ Pretraining (M12) runs for trillions of tokens on a broad mix at a short context
 1. A **mid-training** (also called **annealing** or **decay**) phase: the learning rate decays to zero while the data mix moves to the highest-quality sources, plus math, code, instruction-like and reasoning data.
 2. A **long-context extension** phase: the sequence length grows (for example 4K → 32K → 128K), the RoPE base is raised (M08), and the data must now contain documents long enough to use that length.
 
-The optimizer mechanics (learning-rate schedules, RoPE scaling, how many steps) belong to M14 and M08. This lesson is about the **data**. The reason it gets its own lesson: mid-training tokens have a much larger effect per token than pretraining tokens. When the learning rate anneals, the model settles into a minimum shaped by what it sees last. Llama 3 measured this directly: annealing a half-trained 8B model on 40B tokens with 30% of a new dataset improved GSM8K by 24.0% and MATH by 6.4% ([Llama 3, 2024](https://arxiv.org/abs/2407.21783)). That is why labs use the anneal both to boost the final model and, at small scale, as a cheap test of data quality.
+The optimizer mechanics (learning-rate schedules, RoPE scaling, how many steps) belong to M14 and M08. This lesson is about the **data**. The reason it gets its own lesson: mid-training tokens have a much larger effect per token than pretraining tokens. When the learning rate anneals, the model settles into a minimum shaped by what it sees last. Llama 3 measured this directly: putting the GSM8K and MATH training sets into the anneal of a pre-trained 8B model raised its GSM8K and MATH validation scores by 24.0% and 6.4% ([Llama 3, 2024](https://arxiv.org/abs/2407.21783)). That is why labs use the anneal both to boost the final model and, at small scale, as a cheap test of data quality (see "Microanneals").
 
-Mid-training is also small. OLMo 2 7B saw about 4T pretraining tokens and then 50B mid-training tokens, which is $50 / 4000 = 1.25\%$. SmolLM3 used about 100B tokens for long-context extension after 11.2T tokens of pretraining, which is $0.9\%$. For a 32B model pretrained on 15T tokens, a 100-300B mid-training budget is a reasonable plan.
+Mid-training is also small: OLMo 2 7B had about 4T pretraining tokens, then 50B mid-training tokens ($1.25\%$); SmolLM3 used about 100B long-context tokens after 11.2T ($0.9\%$). For a 32B model pretrained on 15T tokens, 100-300B mid-training tokens is a reasonable plan.
 
 ## Where long documents come from
 
@@ -41,7 +41,7 @@ $$
 \frac{380 \times 10^{9}}{4.5 \times 10^{6}} \approx 84{,}000 \text{ tokens}.
 $$
 
-This is one of the largest open pools of long text, and it is a few hundred billion tokens. Compare that with the 10-36T tokens in a modern pretraining mix: long text is a scarce resource, like high-quality math.
+Even this large open pool is only a few hundred billion tokens. Compare that with the 15-36T tokens in a modern pretraining mix: long text is a scarce resource, like high-quality math. PDFs are now the main new source. Hugging Face's [FinePDFs](https://huggingface.co/datasets/HuggingFaceFW/finepdfs) (2025) holds about 3T tokens in 475M documents, on average nearly twice as long as web pages; its authors advise keeping PDFs below 25% of a mix. DeepSeek-V4 (2026) says its data curation put "particular emphasis" on long documents such as scientific papers and technical reports ([DeepSeek-V4, 2026](https://arxiv.org/abs/2606.19348)).
 
 ### Books, code repositories, papers and other long sources
 
@@ -53,13 +53,13 @@ This is one of the largest open pools of long text, and it is a few hundred bill
 | Long web pages, legal and government text, transcripts | Sometimes 10K+ tokens | Diverse styles | Rare; often boilerplate |
 | Concatenated related documents | Built, not found | Retrieval across documents | Needs retrieval to group them; see "In-Context Pretraining" below |
 
-For code, the standard trick is to build one long document per repository: put each file in with its path as a header, and order files so that a file comes after the files it imports. Llama 3's post-training used the same structure in reverse: it removed a key file from a repo and asked the model to identify the files that depend on it and write the missing code (see "Synthetic long-context tasks").
+For code, the standard trick is to build one long document per repository: put each file in with its path as a header, and order files so that a file comes after the files it imports.
 
 ### Domain skew: why "long" is not a neutral filter
 
-If you select documents by length, you also select by domain. In SlimPajama, the corpus used by [Fu et al. (2024)](https://arxiv.org/abs/2402.10171), books are only 4.5% of tokens and GitHub is 4.5%, but these sources hold most of the documents longer than 32K. A filter "keep documents of 64K+ tokens" therefore returns mostly fiction and code.
+If you select documents by length, you also select by domain. In SlimPajama, the corpus used by [Fu et al. (2024)](https://arxiv.org/abs/2402.10171), books are only 4.5% of tokens and GitHub is 4.5%, against 82% web, but web pages are almost all short while books and whole repositories are long. A filter "keep documents of 64K+ tokens" therefore returns mostly books (largely fiction) and code.
 
-Fu et al. showed this skew hurts: naive upsampling of a domain with long documents (books, or arXiv, or GitHub) improved long-context retrieval but degraded loss on other domains. For example, upsampling books can hurt code. The fix is to keep the domain mix fixed and change only the length distribution inside each domain. The next section makes this precise.
+Fu et al. showed this skew hurts: upsampling one long-document domain (books, arXiv or GitHub) helped long-context retrieval but could hurt other domains; books and code in particular traded off against each other. The fix is to keep the domain mix fixed and change only the length distribution inside each domain.
 
 ## Upsampling long documents vs synthetic long-context tasks
 
@@ -75,6 +75,8 @@ $$
 
 where $w(\ell)$ is an upsampling weight that is larger for long documents (for example $w = 1$ below 4K tokens and $w = 3$ above). Fu et al. call this **per-source length upsampling**. In their SlimPajama experiments it raised the share of tokens in sequences longer than 4K from about 30% to about 70% within each domain, while each domain kept its original share. The alternatives they compared, **global upsampling** (upsample all long documents regardless of domain) and **domain upsampling** (upsample books or arXiv), both changed the domain mix and did worse.
 
+A small example of the normalization. In one domain, 30% of tokens sit in documents of 4K+ tokens. With $w = 3$ for those and $w = 1$ for the rest, the new long share is $0.3 \cdot 3 / (0.3 \cdot 3 + 0.7 \cdot 1) = 0.9 / 1.6 = 56\%$, not 90%: raising the long weight also shrinks the short share after normalization. To reach Fu et al.'s 70%, solve $0.3w / (0.3w + 0.7) = 0.7$, which gives $w = 0.49 / 0.09 \approx 5.4$.
+
 ```python
 import random
 
@@ -82,11 +84,13 @@ def per_source_length_upsample(docs_by_domain: dict[str, list[list[int]]],
                                domain_share: dict[str, float],
                                n_tokens: int, long_len: int = 4096, w_long: float = 3.0,
                                seed: int = 0) -> list[list[int]]:
-    """Sample docs so each domain keeps its token share but long docs are w_long x likelier."""
+    """Sample docs so each domain keeps its token share and long docs' token share is scaled by w_long."""
     rng = random.Random(seed)
     out = []
     for dom, docs in docs_by_domain.items():
-        weights = [len(d) * (w_long if len(d) >= long_len else 1.0) for d in docs]  # token-weighted
+        # Uniform document sampling already gives tokens in proportion to p(l | d);
+        # the weight multiplies that by w(l). Weighting by len(d) too would square the length bias.
+        weights = [w_long if len(d) >= long_len else 1.0 for d in docs]
         budget = domain_share[dom] * n_tokens
         while budget > 0:
             d = rng.choices(docs, weights=weights)[0]
@@ -98,17 +102,25 @@ def per_source_length_upsample(docs_by_domain: dict[str, list[list[int]]],
 
 ### How many tokens does context extension need?
 
-Less than you might think. Fu et al. continued pretraining LLaMA-2 7B at 80K tokens with per-source upsampled data and found about 500M tokens unlocked most of the needle-retrieval accuracy at 128K, with saturation around 5B tokens. Their hypothesis: the ability to use information at any position is mostly learned in pretraining at short length, and extension mainly adapts it to longer positions.
+For retrieval alone, less than you might think. Fu et al. continued pretraining LLaMA-2 7B at 80K tokens with per-source upsampled data: 500M tokens were enough to unlock retrieval within the 80K training length, after 5B tokens the model also generalized to 80K-128K, and at 10B it began to overfit to its training range. Their hypothesis: the ability to use information at any position is mostly learned in pretraining at short length, and extension mainly adapts it to longer positions.
 
-That number is for retrieval. Real long-context *use* (reasoning over a long document, many-shot learning, summarization) needs more. Published budgets:
+Real long-context *use* (reasoning over a long document, many-shot learning, agent histories) needs much more, and the budgets in published reports grew about tenfold from 2024 to 2026:
 
-- ProLong-8B: 40B tokens (20B at 64K, 20B at 512K) ([Gao et al., 2024](https://arxiv.org/abs/2410.02660)).
-- SmolLM3 (3B): about 100B tokens (50B at 32K, 50B at 64K).
-- OLMo 3: 50B tokens for 7B, 100B for 32B, up to 65K context.
-- Llama 3 405B: about 800B tokens in six stages from 8K to 128K.
-- Qwen3: "hundreds of billions" of tokens at 32,768 context ([Qwen3, 2025](https://arxiv.org/abs/2505.09388)).
+| Model (year) | Long-context data and schedule |
+|---|---|
+| ProLong-8B (2024) | 40B tokens: 20B at 64K, 20B at 512K ([Gao et al.](https://arxiv.org/abs/2410.02660)) |
+| Llama 3 405B (2024) | about 800B tokens in six stages, 8K to 128K |
+| Qwen3 (2025) | "hundreds of billions" at 32K; 75% of text 16K-32K long, 25% 4K-16K ([Qwen3](https://arxiv.org/abs/2505.09388)) |
+| SmolLM3 3B (2025) | 2 × 50B tokens to 64K, then YaRN to 128K at inference |
+| DeepSeek-V3.1 (Aug 2025) | 630B tokens at 32K (10× V3), 209B at 128K (3.3× V3) ([model card](https://huggingface.co/deepseek-ai/DeepSeek-V3.1-Base)) |
+| OLMo 3 7B / 32B (Nov 2025) | 50B / 100B tokens to 65K, 34% long and 66% short data |
+| DeepSeek-V3.2 (Dec 2025) | 943.7B more tokens at 128K to convert dense attention into sparse attention (DSA) ([V3.2](https://arxiv.org/abs/2512.02556)) |
+| Nemotron 3 Nano 30B-A3B (Dec 2025) | 121B tokens of mixed 512K and 4K sequences ([Nemotron 3 Nano](https://arxiv.org/abs/2512.20848)) |
+| GLM-5 (Feb 2026) | mid-training at 32K (1T tokens), 128K (500B), 200K (50B) ([GLM-5](https://arxiv.org/abs/2602.15763)) |
+| DeepSeek-V4 (Apr 2026) | length grows 4K → 16K → 64K → 1M inside the 32-33T-token pretraining run ([V4](https://arxiv.org/abs/2606.19348)) |
+| Kimi K3 (Jul 2026) | 8K → 64K during pretraining, 256K → 1M in four cooldown stages ([K3](https://arxiv.org/abs/2607.24653)) |
 
-The ProLong authors note their model beat Llama-3.1-8B-Instruct on most long-context tasks with about 5% of Llama 3.1's long-context training tokens. Data quality and mix matter more than raw volume here.
+Two trends. First, the long phase is no longer a small add-on: DeepSeek-V4 and Kimi K3 grow the length inside pretraining, and GLM-5 spends 1.55T tokens on context extension. Second, quality and mix still beat raw volume at small scale: ProLong beat Llama-3.1-8B-Instruct on most long-context tasks with about 5% of Llama 3.1's long-context training tokens. For a 32B model, 100-300B well-mixed tokens to 128K is a sound plan; budgets near 1T tokens are for 1M contexts and sparse-attention conversion.
 
 ### Synthetic long-context tasks
 
@@ -121,7 +133,7 @@ Natural long documents give a weak signal: most tokens in a book can be predicte
 
 Llama 3 bucketed its synthetic long-context SFT samples at 16K, 32K, 64K and 128K and found that mixing in only about 0.1% of such data, by example count, was enough to keep long-context skill through SFT without hurting short tasks. The lesson: synthetic long-context data is high-leverage, and a little goes a long way.
 
-Two warnings. First, synthetic tasks generated from a template are easy to overfit. A model that has seen 1M passkey examples aces the passkey test and learns nothing else. Keep task formats diverse and evaluate on held-out task types. Second, the generator usually works on chunks shorter than the target context, so synthetic questions tend to be local. Build questions that need two or more far-apart chunks.
+Two warnings. First, template tasks are easy to overfit: a model trained on 1M passkey examples aces the passkey test and learns nothing else. Keep formats diverse and evaluate on held-out task types. Second, generators work on chunks shorter than the target context, so questions tend to be local. Build questions that need two or more far-apart chunks.
 
 ### Worked example: a long-context stage for a 32B model
 
@@ -141,7 +153,7 @@ $$
 
 At $s = 32{,}768$: $6 \times 32768 \times 8192 \times 64 = 1.03 \times 10^{11}$ FLOPs/token, which is **52%** of the weight FLOPs. At 4K it is only 6.5%; at 128K it is 2.1 times the weight FLOPs.
 
-**Total.** $100 \times 10^9 \times (1.97 + 1.03) \times 10^{11} \approx 3.0 \times 10^{22}$ FLOPs. On H100s at 989 TFLOP/s dense BF16 and 40% MFU (model FLOPs utilization), that is $3.0 \times 10^{22} / (0.4 \times 989 \times 10^{12}) / 3600 \approx 21{,}000$ GPU-hours. Pretraining the same model on 15T tokens at 4K costs about $6 \times 32 \times 10^9 \times 15 \times 10^{12} = 2.9 \times 10^{24}$ FLOPs, so the extension is about 1% of pretraining compute.
+**Total.** $100 \times 10^9 \times (1.97 + 1.03) \times 10^{11} \approx 3.0 \times 10^{22}$ FLOPs. On H100s at 989 TFLOP/s dense BF16 and 40% MFU (model FLOPs utilization), that is $3.0 \times 10^{22} / (0.4 \times 989 \times 10^{12}) / 3600 \approx 21{,}000$ GPU-hours. Pretraining the same model on 15T tokens at 4K costs about $6 \times 32.8 \times 10^9 \times 15 \times 10^{12} = 3.0 \times 10^{24}$ FLOPs, so the extension is about 1% of pretraining compute.
 
 **Data.** For 100B tokens with 60% long data (ProLong's ratio, see below), you need 60B tokens from documents of 32K+ tokens. With the olmOCR pool (380B tokens above 32K), plus code repositories and books, that is less than one epoch of each source. You do not have to repeat long documents many times, but you also do not have much room. This is why a 32B long-context stage beyond 100-200B tokens usually adds synthetic tasks rather than more natural long text.
 
@@ -179,11 +191,11 @@ For a 32,768-token row of 1,024-token web documents, $k = 32$ and **96.9%** of t
 
 Three consequences:
 
-1. **Quality.** [Zhao et al. (2024)](https://arxiv.org/abs/2402.13991) found that intra-document causal masking significantly improves pretraining, because unrelated earlier documents distract the model. ProLong found that disabling cross-document attention helped both short- and long-context results. Llama 3 used document masking throughout and reported its effect was "limited" in standard pretraining but "important" in continued pretraining on very long sequences.
+1. **Quality.** [Zhao et al. (2024)](https://arxiv.org/abs/2402.13991) found that intra-document causal masking significantly improves pretraining, because unrelated earlier documents distract the model. ProLong found that disabling cross-document attention helped both short- and long-context results. Llama 3 used document masking throughout and reported its effect was "limited" in standard pretraining but "important" in continued pretraining on very long sequences. DeepSeek-V3 (2024) did not mask; DeepSeek-V4 (2026) switched to "sample-level attention masking" for all of pretraining, together with Ding et al.-style packing to avoid truncation. Masking is becoming the default for the whole run, not only for the long phase.
 2. **Compute.** With a variable-length attention kernel (FlashAttention's `varlen` functions with cumulative sequence lengths, or PyTorch FlexAttention with a block mask), the masked-out blocks are skipped. A 32K row of 1K documents then costs about as much attention compute as 32 separate 1K rows. That is a 32-fold saving on attention FLOPs for short documents.
 3. **Long-context signal.** Here is the subtle part. With document masking, a 32K row full of 1K documents teaches **nothing** about long-range attention: no query ever sees a key more than 1K tokens back. Long-context capability then comes only from documents that are actually long. Document masking makes the data question in the previous sections unavoidable: without long documents, a long training context is wasted.
 
-Some teams argue for the opposite: make cross-document attention useful by packing **related** documents together. In-Context Pretraining ([Shi et al., 2023](https://arxiv.org/abs/2310.10638)) orders documents by retrieval similarity, and Zhao et al.'s BM25Chunk does the same. These turn packing into a source of synthetic long context. It costs a retrieval pass over the corpus and is less common in published 2025 recipes than plain document masking.
+Some teams argue for the opposite: make cross-document attention useful by packing **related** documents together. In-Context Pretraining ([Shi et al., 2023](https://arxiv.org/abs/2310.10638)) orders documents by retrieval similarity, and Zhao et al.'s BM25Chunk does the same. These turn packing into a source of synthetic long context. It costs a retrieval pass over the corpus, and it is back in 2026 recipes for the longest stages: GLM-5 groups highly similar texts with "interleaved packing" for its long-context data, and Kimi K3 permutes and concatenates documents and sub-tasks so that the embedded tasks can be solved only by attending across the full 1M-token context. Note the logic: related documents are packed on purpose and *then* attended across; unrelated packed documents are masked.
 
 ### Implementing it: position ids and varlen attention
 
@@ -219,11 +231,11 @@ print(f"cross-document share of causal pairs: {1 - mask.sum() / full.sum():.3f}"
 
 A dense $(s, s)$ boolean mask is fine for a test but costs $s^2$ bytes: 1 GiB at $s = 32{,}768$. In real training, pass `cu_seqlens` to a varlen kernel and never build the dense mask.
 
-Notes on position ids. With RoPE (M08), attention scores depend only on the distance $i - j$, so inside a masked document it does not matter whether positions restart at 0. Restarting still matters in practice: varlen kernels and some RoPE-scaling methods expect it, and without document masking, continuing positions make every short document look as if it lives at a large position. Also set the label of the first token of each document to "ignore": it would otherwise be predicted from the end of the previous document (lab L09 does exactly this for SFT data).
+Notes on position ids. With RoPE (M08), scores depend only on the distance $i - j$, so inside a masked document restarting positions at 0 changes nothing mathematically; varlen kernels and some RoPE-scaling methods still expect it. Also set the label of each document's first token to "ignore": otherwise it is predicted from the end of the previous document (lab L09 does this for SFT data).
 
 ### Worked example: how much attention crosses documents
 
-A 64K-token row (65,536 tokens) at the long-context stage holds a mix: one 40,000-token code repository and 25 web documents averaging 1,021 tokens (25,536 tokens in all).
+A 64K-token row (65,536 tokens) at the long-context stage holds a mix: one 40,000-token code repository and 25 web documents of about 1,021 tokens each (25,536 tokens in all).
 
 - Causal pairs in the row: $65536 \times 65537 / 2 \approx 2.15 \times 10^9$.
 - Pairs inside the repository: $40000 \times 40001 / 2 \approx 8.0 \times 10^8$.
@@ -257,7 +269,7 @@ How do you know a new math source helps? Training a full model per candidate is 
 - **Llama 3 annealing test.** Take a 50%-trained 8B checkpoint, anneal the learning rate linearly to zero over 40B tokens with 30% of the candidate dataset and 70% of the default mix. Compare against the same anneal without the candidate.
 - **OLMo 3 microanneal.** Take 5B tokens of the candidate, mix with 5B web tokens, anneal on the 10B mix, and compare against a 10B web-only microanneal. Ai2 ran many such microanneals in parallel, one per source, and then ran "integration tests" of the full mix.
 
-Why it works: during the anneal the model moves into the basin shaped by the last data, so the effect of a dataset shows up within a few billion tokens. What it misses: interactions between sources and effects that only appear at full scale. Llama 3 reported that the GSM8K and MATH gains from annealing an 8B model were negligible for the 405B flagship. A large model has already learned much of what the anneal data teaches. Expect smaller gains at 32B than at 1-7B, and test at a scale close to your target when you can.
+Why it works: during the anneal the model settles into a basin shaped by the last data, so a dataset's effect shows within a few billion tokens. What it misses: interactions between sources and effects of scale. Llama 3's 24.0% GSM8K anneal gain at 8B was negligible at 405B, which already had the skill from pretraining. Expect smaller gains at 32B than at 1-7B, and test near your target scale when you can.
 
 ### Instruction-like and reasoning data in mid-training
 
@@ -268,13 +280,13 @@ Putting instruction data and reasoning traces into the base model's training is 
 - SmolLM3 ran a separate **reasoning mid-training** stage: 35B tokens from OpenThoughts3-1.2M and a subset of NVIDIA's Llama-Nemotron post-training data (R1 traces), trained for 4 epochs (about 140B tokens), in the ChatML chat format, before SFT ([SmolLM3 blog, 2025](https://huggingface.co/blog/smollm3)).
 - Qwen3's second pretraining stage (about 5T tokens) raised the share of STEM, code, reasoning and synthetic data.
 
-Why do this? Three reasons. (1) The model learns the formats and the "shape" of good answers from many more tokens than SFT can afford, so SFT has less to teach (D10). (2) A base model that already writes long chains of thought is a better starting point for RL (M17). (3) Synthetic reasoning data at the end of pretraining improves base-model benchmarks.
+Why? (1) The model learns answer formats from many more tokens than SFT can afford (D10). (2) A base model that already writes long chains of thought is a better start for RL (M17). (3) It raises base-model benchmarks.
 
-The costs. (1) The base model is no longer a "pure" language model. It may answer in chat style when you expected plain continuation, and its base-model scores are not comparable with models that did not do this. (2) Instruction data often contains benchmark training splits or near-copies of test items. Dolmino deliberately includes GSM8K's training split, for example, so you must be strict about decontamination of test sets. (3) You need a chat format for the instruction data. If it differs from your post-training format, the model has two conventions to unlearn.
+The costs. (1) The base model is no longer a "pure" language model. It may answer in chat style when you expected plain continuation, and its base-model scores are not comparable with models that did not do this. (2) Instruction data often contains benchmark training splits or near-copies of test items. OLMo 2's Dolmino deliberately included GSM8K's training split, for example, so you must be strict about decontamination of test sets. (3) You need a chat format for the instruction data. If it differs from your post-training format, the model has two conventions to unlearn. (4) Reasoning data is mostly short and can cost long-context skill: SmolLM3's RULER scores fell after reasoning mid-training (and short-sequence preference tuning); a linear merge of 0.9 × the final model soup and 0.1 × a long-context mid-training checkpoint recovered RULER up to 128K. Run your long-context evals after every late stage, not only after the extension.
 
 ### Decontamination and keeping evals honest
 
-Mid-training mixes are dense in exactly the domains benchmarks measure, so contamination risk is highest here. OLMo 3's decontamination tool sampled n-grams at a stride from each training document, matched them against n-grams of every split of every benchmark in its evaluation suite, then expanded each match to count adjacent contaminated n-grams, and removed documents above a tuned threshold. It found complete leakage of GSM8K in one source, and removing DROP contamination alone dropped more than 60,000 training examples. Do this before you run any microanneal, or your microanneals will select for contamination. The methods are covered in D13 and lab L15.
+Mid-training mixes are dense in exactly the domains benchmarks measure, so contamination risk is highest here. OLMo 3's decontamination tool sampled n-grams at a stride from each training document, matched them against n-grams of every split of every benchmark in its evaluation suite, then expanded each match to count adjacent contaminated n-grams, and removed documents above a tuned threshold. It detected complete leakage of GSM8K in the candidate data, and removing all DROP splits alone dropped more than 60,000 training examples (many from FLAN). (The GSM8K leak did not raise GSM8K scores, because the leaked copies used a different format.) Do this before you run any microanneal, or your microanneals will select for contamination. The methods are covered in D13 and lab L15.
 
 ## Evaluating long-context data
 
@@ -284,7 +296,7 @@ You changed the data. How do you know the model uses long context better? This i
 
 **Needle in a haystack (NIAH)** ([Kamradt, 2023](https://github.com/gkamradt/LLMTest_NeedleInAHaystack)) puts one fact (the "needle") into filler text (Paul Graham essays), at a chosen depth (0% = start, 100% = end), for a grid of context lengths, then asks for the fact. The result is a heat map of accuracy by depth and length.
 
-NIAH is a good **smoke test**. Llama 3 used "solves NIAH at this length" plus "short-context performance has recovered" as the criterion to move to the next stage of its six-stage extension. But NIAH is easy: the needle has words in common with the question, so the model only has to find a lexical match. HELMET found NIAH saturated for almost all models, and [NoLiMa (2025)](https://arxiv.org/abs/2502.05167) showed that when the needle and question share minimal words, 11 of 13 models that claim 128K context fell below 50% of their short-context score at 32K. GPT-4o dropped from 99.3% to 69.7%.
+NIAH is a good **smoke test**: Llama 3 used "solves NIAH at this length" plus "short-context scores recovered" to move to the next extension stage. But it is easy: the needle shares words with the question, so a lexical match is enough. HELMET found NIAH saturated for almost all models, and [NoLiMa (2025)](https://arxiv.org/abs/2502.05167) showed that when the needle and question share minimal words, 11 of 13 models that claim 128K context fell below 50% of their short-context score at 32K. GPT-4o dropped from 99.3% to 69.7%.
 
 ### RULER
 
@@ -295,11 +307,11 @@ NIAH is a good **smoke test**. Llama 3 used "solves NIAH at this length" plus "s
 - **Aggregation**: common words extraction (CWE) and frequent words extraction (FWE), which need the whole context.
 - **Question answering**: SQuAD and HotpotQA with distractor paragraphs.
 
-RULER defines **effective context length** as the longest length at which the average score stays above a threshold: Llama-2-7B's score at 4K, 85.6%. Of 17 models that claimed 32K or more, only about half stayed above the threshold at 32K. GPT-4 claimed 128K and was effective to 64K. RULER is cheap, controllable and good for development, which is why OLMo 3 used it as its development suite (Olmo 3 32B: 96.1 at 4K falling to 79.7 at 65K).
+RULER defines **effective context length** as the longest length at which the average score stays above a threshold: Llama-2-7B's score at 4K, 85.6%. Of 17 models that claimed 32K or more, only about half stayed above the threshold at 32K. GPT-4 claimed 128K and was effective to 64K. It is cheap and controllable, so OLMo 3 used it as its development suite (Olmo 3 32B: 96.1 at 4K, 79.7 at 65K).
 
 ### HELMET and downstream tasks
 
-**HELMET** ([Yen et al., 2024](https://arxiv.org/abs/2410.02694)) tests seven application categories at 8K, 16K, 32K, 64K and 128K: synthetic recall, retrieval-augmented generation (RAG), generation with citations, passage re-ranking, many-shot in-context learning, long-document QA and summarization. It uses model-based grading (GPT-4o) for QA and summarization instead of ROUGE, and two-shot demonstrations so that base models can be scored. Over 59 models, the categories had low correlation with each other, and synthetic recall did not predict downstream results reliably. The authors recommend RAG tasks for fast development because they correlate best with the other categories.
+**HELMET** ([Yen et al., 2024](https://arxiv.org/abs/2410.02694)) tests seven application categories at 8K-128K: synthetic recall, retrieval-augmented generation (RAG), generation with citations, passage re-ranking, many-shot in-context learning, long-document QA and summarization. It grades QA and summarization with a model (GPT-4o) instead of ROUGE, and uses two-shot demonstrations so base models can be scored. Across its 59 models the categories correlated weakly with each other, and synthetic recall did not reliably predict downstream results. The authors recommend RAG for fast development: easy to run, and it correlates best with the other categories.
 
 OLMo 3 kept HELMET **held out**: they developed on RULER and only checked HELMET at the end (Olmo 3 32B: 52.1 at 8K falling to 43.2 at 65K). That is the right discipline: if you select data on a benchmark, that benchmark no longer measures generalization.
 
@@ -307,7 +319,7 @@ OLMo 3 kept HELMET **held out**: they developed on RULER and only checked HELMET
 
 The most tempting metric is perplexity on long documents (for example PG-19 books). ProLong showed why it misleads: PG-19 perplexity kept improving as the share of long data rose toward 100%, but downstream long-context performance got worse at 100% long data, and short-context performance fell steadily. Perplexity on books rewards a model that is good at books. Use perplexity only as a sanity check that nothing is broken.
 
-ProLong also argued for evaluating **after SFT**. Some long-context abilities (following an instruction about a document) are only visible once the model can follow instructions. Short instruction data was enough for SFT: ProLong used about 1B tokens of UltraChat and still got strong long-context results.
+ProLong also argued for evaluating **after SFT**, because some long-context abilities (following an instruction about a document) are only visible once the model follows instructions. Short instruction data was enough: about 1B tokens of UltraChat.
 
 A practical eval plan for a 32B model: NIAH heat map as a smoke test at every stage; RULER at 4K-128K as the development metric; HELMET (or LongBench-style downstream tasks) after a light SFT as the held-out check; and the standard short-context suite every time, because the most common failure of a long-context stage is a short-context regression.
 
@@ -315,10 +327,8 @@ A practical eval plan for a 32B model: NIAH heat map as a smoke test at every st
 
 ### Llama 3 (2024)
 
-- **Annealing**: over the last 40M tokens of pretraining, the learning rate went linearly to zero at 128K context, with very high-quality sources upsampled. The final model averaged checkpoints from the anneal (Polyak averaging).
-- **Annealing as a data test**: 40B tokens, 30% candidate data, on a 50%-trained 8B model (see "Microanneals").
-- **Long context**: six stages from 8K to 128K, about 800B tokens, moving on only when short-context performance had recovered and NIAH was solved.
-- **Document masking**: on throughout; limited effect at standard length, important for very long sequences.
+- **Long context first, then anneal**: six stages from 8K to 128K (about 800B tokens), each gated on recovered short-context scores and solved NIAH; then, over the last 40M tokens, the learning rate went linearly to zero at 128K context with very high-quality sources upsampled, and the final model averaged checkpoints from the anneal (Polyak averaging).
+- **Annealing as a data test** (40B tokens, 30% candidate) and **document masking** throughout, as described above.
 
 ### OLMo 2 Dolmino (2024)
 
@@ -338,19 +348,17 @@ About 20.8% of 50B, or 10.4B tokens, is math. The 7B model ran this anneal three
 ### OLMo 3 Dolmino and Longmino (2025)
 
 - **Dolmino** mid-training: 100B tokens, composition above. Every source passed a microanneal before inclusion.
-- **Longmino** long-context extension: 50B tokens for 7B and 100B for 32B, to 65K context. The mix was 34% long and 66% short data (the short part reused from mid-training). Long data came largely from olmOCR science PDFs, plus synthetic CWE and REX aggregation tasks. Best-fit packing and intra-document masking were used. YaRN was applied only to the full-attention layers, not the sliding-window layers.
+- **Longmino** long-context extension: 50B tokens for 7B and 100B for 32B, to 65K context. The mix was 34% long and 66% short data (the short part reused from mid-training). In a 10B-token pilot, a 66% long mix cost 2.5 points on a short-context suite; the 34% long mix cost only 0.8. Long data came largely from olmOCR science PDFs, plus synthetic CWE and REX aggregation tasks. Best-fit packing and intra-document masking were used. YaRN was applied only to the full-attention layers, not the sliding-window layers.
 
 ### SmolLM3 (2025)
 
 - Pretraining: 11.2T tokens in three stages. The last stage (10T → 11.1T) had 63% web, 24% code, 13% math and added instruction and reasoning data such as OpenMathReasoning.
 - Long-context: about 100B tokens. 50B tokens at 32K (RoPE base 1.5M), then 50B at 64K (RoPE base 5M), upsampling math, code and reasoning data. Then YaRN at inference to reach 128K. A useful negative result: **extra upsampling of long documents (code repos, books, long web pages) did not improve RULER or HELMET** beyond what the stage already gave. Long data matters, but more of it is not always better.
-- Reasoning mid-training: 35B tokens, 4 epochs (about 140B tokens).
+- Reasoning mid-training: 35B tokens, 4 epochs (about 140B tokens). It hurt RULER; the 0.9/0.1 merge with a mid-training checkpoint (previous section) fixed it.
 
 ### Qwen3 (2025)
 
-- S1: over 30T tokens at 4,096 context, 119 languages.
-- S2: about 5T tokens of higher-quality data with more STEM, code, reasoning and synthetic data, with faster learning-rate decay.
-- S3 (long-context): hundreds of billions of tokens at 32,768 context. 75% of the text was 16,384-32,768 tokens long and 25% was 4,096-16,384. RoPE base raised from 10,000 to 1,000,000. YaRN and Dual Chunk Attention give a four-fold longer context at inference.
+S1: over 30T tokens at 4,096 context, 119 languages. S2: about 5T tokens with more STEM, code, reasoning and synthetic data, and faster learning-rate decay. S3: hundreds of billions of tokens at 32,768 context with the 75/25 length mix in the table above, RoPE base raised from 10,000 to 1,000,000; YaRN and Dual Chunk Attention give four times longer context at inference.
 
 ### ProLong (2024)
 
@@ -360,14 +368,13 @@ The common pattern: **keep 30-70% short, high-quality data in every long-context
 
 ## How frontier labs do it
 
-- **Two late phases, not one.** Llama 3 (2024), Qwen3 (2025), OLMo 3 (2025) and SmolLM3 (2025) all separate a quality-focused anneal (math, code, high-quality web, instruction-like data) from a long-context extension, though the order and overlap differ. Qwen3 puts reasoning data in its second pretraining stage (about 5T tokens); SmolLM3 adds a separate reasoning mid-training stage after long-context extension.
-- **Staged length growth.** Llama 3 405B: six stages 8K → 128K over about 800B tokens. DeepSeek-V3 (2024): two YaRN stages, 32K then 128K, reported at 119K H800 GPU-hours for context extension ([DeepSeek-V3, 2024](https://arxiv.org/abs/2412.19437)). SmolLM3: 4K → 32K → 64K, then YaRN to 128K at inference. OLMo 3: to 65K.
-- **Short data stays in.** ProLong 37% short, OLMo 3 Longmino 66% short, SmolLM3 trains on the decay mixture with longer sequences. Nobody published a recipe that trains on long data alone.
-- **Document masking is the default** for long-context stages: Llama 3, ProLong, OLMo 3 and SmolLM3 (in pretraining) all use it, together with best-fit packing in OLMo 3.
-- **Reasoning traces move earlier.** OLMo 3 (thinking traces in Dolmino), SmolLM3 (140B-token reasoning mid-training) and Qwen3 (S2) put long chain-of-thought data into pretraining-style phases before SFT.
+- **Length grows inside pretraining, with much larger budgets.** Llama 3, Qwen3, OLMo 3 and SmolLM3 (2024-2025) separate a quality anneal from a short long-context extension. The 2026 flagships fold length growth into the main run (DeepSeek-V4: 4K → 16K → 64K → 1M; Kimi K3: 256K → 1M in the cooldown) and spend 0.8-1.5T tokens on long context (DeepSeek-V3.1, GLM-5; table above). At the frontier the "short extension at the end" practice is superseded; for a 32B dense model aiming at 128K it is still the cheap, sound choice.
+- **Short data stays in.** ProLong 37% short; OLMo 3 Longmino 66% short; Nemotron 3 Nano (Dec 2025) first trained its 121B-token long phase on 512K-token sequences only, saw short-context scores drop, and switched to a mix of 512K and 4K sequences, which improved both short and long scores. Its blend: 20% long-document QA, 1% synthetic retrieval, 79% Phase-2 pretraining data. No published recipe trains on long data alone.
+- **Document masking is the default**: Llama 3, ProLong, OLMo 3, SmolLM3, and since 2026 DeepSeek-V4 for all of pretraining. Best-fit packing (OLMo 3, DeepSeek-V4) avoids truncating documents.
+- **Long data is upsampled and synthesized**: GLM-5 and Kimi K3 upsample long documents and build synthetic long sequences from related or permuted documents; OLMo 3 adds CWE and REX aggregation tasks.
+- **Reasoning traces move earlier, with a long-context cost.** OLMo 3 (thinking traces in Dolmino), SmolLM3 (140B-token reasoning mid-training) and Qwen3 (S2) put long chain-of-thought data into pretraining-style phases; DeepSeek-V4 adds agentic coding data in mid-training. SmolLM3 showed this can lower RULER and fixed it by merging.
 - **Microanneals as the data unit test.** Llama 3 (40B-token anneals at 8B) and OLMo 3 (10B-token microanneals) choose mid-training sources by annealing on them.
-- **Evaluation**: RULER for development and HELMET held out (OLMo 3); NIAH as a stage gate (Llama 3); NoLiMa-style tests to catch lexical shortcuts.
-- **Reported, not verified here**: many closed labs claim 1M-token context; public evidence of effective use at that length (RULER or HELMET at 1M) is rare. Treat "context length" in a model card as the maximum position, not the effective length.
+- **Evaluation**: RULER for development and HELMET held out (OLMo 3); NIAH as a stage gate (Llama 3); NoLiMa-style tests to catch lexical shortcuts. Open 1M-context models now publish RULER at 256K-1M (Nemotron 3 Nano: 92.9 at 256K, 86.3 at 1M). Still treat the "context length" in a model card as the maximum position, not the effective length, until you see RULER or HELMET at that length.
 
 ## Common mistakes and misconceptions
 
@@ -377,7 +384,7 @@ The common pattern: **keep 30-70% short, high-quality data in every long-context
 - "The model passes NIAH at 128K, so it handles 128K" → NIAH is saturated and solvable by lexical matching. Check RULER's effective length and downstream tasks (HELMET); NoLiMa-style tests drop most models below half their short-context score at 32K.
 - "Lower long-document perplexity means better long-context ability" → ProLong found PG-19 perplexity kept improving at 100% long data while downstream long-context and short-context scores fell.
 - "Mid-training gains measured at 7B will transfer to 32B" → Llama 3's anneal gains on GSM8K and MATH at 8B were negligible at 405B. Test at a scale near your target and expect smaller gains.
-- "Instruction data in mid-training is free" → It improves the starting point for SFT and RL, but it changes base-model behavior, makes base-model scores incomparable, and often brings benchmark contamination. Decontaminate first.
+- "Instruction data in mid-training is free" → It improves the starting point for SFT and RL, but it changes base-model behavior, makes base-model scores incomparable, often brings benchmark contamination, and short reasoning data can lower long-context scores (SmolLM3's RULER drop). Decontaminate first and rerun long-context evals.
 - "Synthetic long-context tasks are enough" → Template tasks are easy to overfit; the model aces the task format and nothing else. Use them as a small, diverse addition (Llama 3: about 0.1% of SFT examples) next to natural long data.
 
 ## Read more
@@ -389,8 +396,8 @@ The common pattern: **keep 30-70% short, high-quality data in every long-context
 - [Olmo 3 (2025)](https://arxiv.org/abs/2512.13961) — Dolmino 100B, microanneals, decontamination and the Longmino long-context mix.
 - [SmolLM3: smol, multilingual, long-context reasoner (2025)](https://huggingface.co/blog/smollm3) — a complete small-model recipe with long-context and reasoning mid-training stages and negative results.
 - [Fewer Truncations Improve Language Modeling (Ding et al., 2024)](https://arxiv.org/abs/2404.10830) — best-fit packing.
-- [Analysing The Impact of Sequence Composition on Language Model Pre-Training (Zhao et al., 2024)](https://arxiv.org/abs/2402.13991) — evidence for intra-document masking and related-document packing.
-- [Make Your LLM Fully Utilize the Context (An et al., 2024)](https://arxiv.org/abs/2404.16811) — IN2 synthetic long-context training against "lost in the middle".
+- [Nemotron 3 Nano (NVIDIA, 2025)](https://arxiv.org/abs/2512.20848) — Section 2.5: an open 1M-context phase that mixes 512K and 4K sequences.
+- [DeepSeek-V4 (2026)](https://arxiv.org/abs/2606.19348) — Section 4: long-document curation, sample-level masking, and growing the length to 1M inside pretraining.
 - [RULER: What's the Real Context Size of Your Long-Context Language Models? (Hsieh et al., 2024)](https://arxiv.org/abs/2404.06654) — synthetic tasks and the definition of effective context length.
 - [HELMET: How to Evaluate Long-Context Language Models Effectively and Thoroughly (Yen et al., 2024)](https://arxiv.org/abs/2410.02694) — application-centric long-context evaluation.
 - [NoLiMa: Long-Context Evaluation Beyond Literal Matching (2025)](https://arxiv.org/abs/2502.05167) — why lexical-overlap needles overstate long-context ability.

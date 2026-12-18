@@ -35,31 +35,31 @@
       "id": "M08-q02",
       "type": "mcq",
       "difficulty": 2,
-      "ref": "Does the causal mask already give position?",
-      "prompt": "How can a causal decoder with **no** positional encoding (NoPE) still learn where a token is?",
+      "ref": "NoPE and hybrid RoPE/NoPE layers",
+      "prompt": "Muse Glimmer 30B (2026) repeats [local, local, local, global] attention layers and applies RoPE **only** to the 2,048-token sliding-window layers. Its global layers have no positional encoding. How do the global layers still respect word order?",
       "options": [
         {
-          "text": "It cannot: a NoPE model is permutation-equivariant in exactly the same way as a bidirectional encoder.",
+          "text": "They do not need to: global layers are bidirectional, so order is irrelevant to them.",
           "correct": false,
-          "why": "That is true only without a mask. The causal mask breaks the symmetry because each position sees a different set of tokens."
+          "why": "Every layer of a decoder-only model is causal, global layers included; otherwise next-token prediction would leak the answer. NoPE removes the rotation, not the mask."
         },
         {
-          "text": "Token $i$ sees exactly $i$ tokens, so attention statistics (e.g. weight $1/i$ on the first) vary with $i$.",
+          "text": "From the causal mask's implicit signal and from position information the RoPE layers already wrote into the residual stream.",
           "correct": true,
-          "why": "Correct. The causal mask leaks position through the size of the visible set; Haviv et al. (2022) showed NoPE causal LMs learn positional information this way."
+          "why": "Correct. NoPE layers read hidden states that earlier RoPE (or linear-attention) layers have made position-aware, and the causal mask itself leaks position (token $i$ sees exactly $i$ tokens)."
         },
         {
-          "text": "The tokenizer inserts hidden position tokens between words, which the model learns to count during pretraining.",
+          "text": "The global layers use ALiBi slopes instead of RoPE, which give them relative distances.",
           "correct": false,
-          "why": "Tokenizers emit only content tokens (plus special tokens like BOS). Position is not encoded in the vocabulary."
+          "why": "NoPE means no positional scheme at all in that layer, not a different one. ALiBi's recency bias would also defeat the purpose of a global retrieval layer."
         },
         {
-          "text": "The residual connection adds the layer index to every token, and the model reads position from that index.",
+          "text": "The tokenizer inserts hidden position tokens, which the global layers learn to count.",
           "correct": false,
-          "why": "The layer index is depth, not sequence position, and residuals add no index at all."
+          "why": "Tokenizers emit only content and special tokens; position is not encoded in the vocabulary."
         }
       ],
-      "explanation": "The causal mask makes the visible set grow with position, so even content-only attention produces position-dependent outputs. This implicit signal is coarse, which is why frontier models use NoPE only in some layers alongside RoPE."
+      "explanation": "A NoPE layer in a causal model is not blind to order: the mask gives each position a different visible set (Haviv et al., 2022), and the residual stream it reads already carries position from the RoPE or linear-attention layers below. That is why Kimi Linear/K3, Llama 4 and Muse Glimmer can drop RoPE from global layers. It is not free: Qwen found NoPE full-attention layers caused more endless generation after post-training and kept RoPE."
     },
     {
       "id": "M08-q03",
@@ -242,24 +242,24 @@
       "prompt": "ALiBi extrapolated better than sinusoidal encodings in perplexity, and BLOOM used it. Why do 2024-2026 frontier models use RoPE instead?",
       "options": [
         {
+          "text": "ALiBi's per-head slopes are learned, and at 30B+ scale they drift during training and destabilize it.",
+          "correct": false,
+          "why": "ALiBi's slopes are fixed constants ($2^{-8h/n}$), not learned, so there is nothing to drift. Its problem is the inductive bias, not stability."
+        },
+        {
+          "text": "ALiBi, like learned absolute positions, has a hard maximum length and cannot run past its training length.",
+          "correct": false,
+          "why": "ALiBi has no table; its penalty $m_h(i-j)$ is defined for any distance. That is exactly why it extrapolates in perplexity. The problem is what the penalty does to distant tokens."
+        },
+        {
           "text": "ALiBi's linear distance penalty is a built-in recency bias, so heads struggle to retrieve information far back in a long context.",
           "correct": true,
           "why": "Correct. A slope of 1/2 penalizes a token 1,000 back by 500 logits; even the flattest slope costs ~3.9 logits at that distance. Good perplexity comes partly from ignoring distant tokens."
         },
         {
-          "text": "ALiBi cannot be used with a causal mask.",
+          "text": "ALiBi cannot be used inside fused attention kernels such as FlashAttention, so long-context training is too slow.",
           "correct": false,
-          "why": "ALiBi was designed for causal language models; the penalty uses $i - j$ for $j \\le i$."
-        },
-        {
-          "text": "ALiBi requires the RoPE base to be at least 500,000.",
-          "correct": false,
-          "why": "ALiBi does not use RoPE or a base at all. It is a separate positional scheme that biases scores directly."
-        },
-        {
-          "text": "ALiBi adds too many parameters per head.",
-          "correct": false,
-          "why": "ALiBi has no learned parameters: slopes are fixed constants. Its issue is the inductive bias, not size."
+          "why": "FlashAttention-2 supports ALiBi slopes directly, and the bias is cheap to add. Kernel support was not the reason the field moved to RoPE."
         }
       ],
       "explanation": "ALiBi subtracts $m_h (i - j)$ from each score, which strongly favors recent tokens. That helps perplexity at longer lengths but hurts long-range retrieval, which is the point of a 128k context. RoPE plus YaRN/base scaling keeps distant tokens retrievable."
@@ -272,22 +272,22 @@
       "prompt": "Llama 4 (iRoPE) and SmolLM3 remove RoPE from every 4th layer. What is the best explanation for this hybrid?",
       "options": [
         {
-          "text": "Its linear distance penalty is a recency bias that makes far-back retrieval hard.",
+          "text": "RoPE layers keep precise local order; NoPE layers match content over the whole context with no angles that can go out of distribution.",
           "correct": true,
           "why": "Correct. The hybrid keeps RoPE's local precision and adds layers whose behavior does not depend on unseen angles, which helps length generalization."
         },
         {
-          "text": "ALiBi requires the RoPE base to be at least 500,000, which destabilizes training at short lengths.",
+          "text": "Every 4th layer becomes an encoder layer that reads the prompt bidirectionally, like a small T5 inside the decoder.",
           "correct": false,
           "why": "All layers are decoder layers in these models. 'No RoPE' means no positional rotation, not a different layer type."
         },
         {
-          "text": "ALiBi adds too many learned parameters per head, which makes it expensive to train at 30B+ scale.",
+          "text": "Removing RoPE from a quarter of the layers saves a large fraction of the total training FLOPs.",
           "correct": false,
           "why": "RoPE costs a few elementwise multiplies per $q$/$k$ element, negligible next to the matmuls. The motivation is generalization, not compute."
         },
         {
-          "text": "ALiBi cannot be used together with a causal mask, so it does not fit decoder-only language models.",
+          "text": "NoPE layers drop the causal mask, which makes those layers bidirectional over the prompt.",
           "correct": false,
           "why": "The causal mask is still applied in NoPE layers; they simply lack explicit position."
         }
@@ -302,22 +302,22 @@
       "prompt": "GLM-4.5's config has `partial_rotary_factor: 0.5`. What does that mean?",
       "options": [
         {
-          "text": "Every 4th layer is an encoder layer that reads the prompt, like a small T5 inside the decoder.",
+          "text": "Only half of the attention heads in each layer use RoPE; the other heads use no positions.",
           "correct": false,
           "why": "Every head is affected the same way: a fraction of its dimensions is rotated."
         },
         {
-          "text": "RoPE layers keep local order; NoPE layers match content globally with no unseen angles.",
+          "text": "RoPE rotates only half of each head's $q$/$k$ dimensions; the rest are not rotated.",
           "correct": true,
           "why": "Correct. Partial RoPE leaves some channels position-free, like NoPE channels inside each head."
         },
         {
-          "text": "Removing RoPE from a quarter of the layers saves a large fraction of the total training FLOPs.",
+          "text": "RoPE is applied in only half of the layers; the other layers use NoPE.",
           "correct": false,
           "why": "That would be a layer-level hybrid (like iRoPE). Partial rotary factor is about dimensions within each head."
         },
         {
-          "text": "NoPE layers drop the causal mask, which makes those layers bidirectional over the prompt.",
+          "text": "The RoPE base is halved, which doubles all the wavelengths.",
           "correct": false,
           "why": "The base is set by `rope_theta`; the partial factor does not change frequencies of the rotated dimensions."
         }
@@ -327,32 +327,32 @@
     {
       "id": "M08-q12",
       "type": "mcq",
-      "difficulty": 2,
-      "ref": "NTK-aware scaling and increasing the RoPE base",
-      "prompt": "Qwen3 raised its RoPE base from 10,000 to 1,000,000 at the start of its 32k long-context stage (ABF). Why do this during training rather than only at inference?",
+      "difficulty": 3,
+      "ref": "Evaluate at the target length, after post-training",
+      "prompt": "You ablate a cheaper layout for your 32B model (3 of 4 layers sliding-window, the rest NoPE global). At 1B scale it matches full attention on MMLU and on 4K validation perplexity. What should you do before adopting it?",
       "options": [
         {
-          "text": "Only half of the attention heads in each layer use RoPE, and the other heads use no positions.",
+          "text": "Adopt it: equal MMLU and perplexity show that no capability was lost.",
           "correct": false,
-          "why": "The fastest pair has $\\theta_0 = b^0 = 1$ for every base. A larger base only slows the other pairs."
+          "why": "This is exactly what MiniMax-M2 and Mistral Large 4 saw before it failed: MMLU and short perplexity do not exercise long-range retrieval or agentic use, so they cannot show the loss."
         },
         {
-          "text": "RoPE rotates only half of each head's dimensions; the rest get no rotation.",
+          "text": "Retest at the target length (RULER/MRCR at 128K) and on a post-trained checkpoint with agentic and long-output tasks.",
           "correct": true,
-          "why": "Correct. A big base change shifts almost every pair's angles; the model needs training to re-learn how to read them."
+          "why": "Correct. MiniMax-M2's hybrid tied on MMLU (85.6 vs 85.5) but lost on RULER-128K CWE (72.0 vs 90.0) and on post-SFT SWE-bench Verified; Qwen's NoPE variant failed only after post-training."
         },
         {
-          "text": "The RoPE base is halved for every pair, which doubles all the wavelengths in the model.",
+          "text": "Rerun the 1B ablation with three seeds; if MMLU still matches, the result is reliable.",
           "correct": false,
-          "why": "It is one config value and can be changed at inference (that is what NTK-aware and Dynamic NTK do). The issue is quality, not possibility."
+          "why": "More seeds reduce noise on the same metric, but the metric is the problem: it does not measure long-context or post-training behavior."
         },
         {
-          "text": "RoPE is applied to only half of the layers, and the other half of the layers use NoPE instead.",
+          "text": "Check needle-in-a-haystack at 128K; if it passes at all depths, the layout is safe.",
           "correct": false,
-          "why": "The base changes only the rotation angles; FLOPs are identical for any base."
+          "why": "NIAH is a single lexical lookup that one global head can solve. RULER-style multi-hop and aggregation tasks and agentic evals are where sliding-window hybrids lost."
         }
       ],
-      "explanation": "A 100x base change alters the frequencies of all pairs except the first, so a model that never trained at the new base sees unfamiliar angles. ABF (Xiong et al., 2023; Qwen3; SmolLM3) changes the base and trains on long sequences together."
+      "explanation": "In 2026 two labs published the same lesson: layouts that cut attention cost looked free on short evals and perplexity but lost at long context and after SFT (MiniMax-M2: RULER-128K CWE 72.0 vs 90.0; Mistral Large 4: the 'agentic penalty', fixed by model surgery). Qwen's NoPE result adds that some failures appear only after post-training. Evaluate at the target length, on post-trained checkpoints, with agentic and long-output tasks."
     },
     {
       "id": "M08-q13",
@@ -362,22 +362,22 @@
       "prompt": "What did Liu et al. (2023) find when they moved the relevant document through a long multi-document QA prompt?",
       "options": [
         {
-          "text": "A larger base makes the fastest RoPE pair rotate faster, which improves local precision at long context.",
+          "text": "Accuracy was highest in the middle, because there the document has helpful context on both sides.",
           "correct": false,
           "why": "This is the reverse of the finding. The middle was the weakest region."
         },
         {
-          "text": "A larger base reduces the number of attention FLOPs per token, which makes long-sequence training affordable.",
+          "text": "Accuracy fell steadily the later the relevant document appeared, with the end of the context the worst position.",
           "correct": false,
           "why": "That would be pure primacy. The paper found the end of the context was also strong (recency), giving a U-shape."
         },
         {
-          "text": "The RoPE base cannot be changed at inference in any serving framework, so it has to be fixed during training.",
+          "text": "Position made no difference once the context window was large enough to hold all documents.",
           "correct": false,
           "why": "Even models with long windows showed the U-shape; a large window does not mean uniform use of it."
         },
         {
-          "text": "The model must train at the new base to learn the new angles; then nothing needs patching.",
+          "text": "Best at the beginning or end, worst in the middle: a U-shape.",
           "correct": true,
           "why": "Correct. This is the 'lost in the middle' effect."
         }
@@ -392,22 +392,22 @@
       "prompt": "Your 32B model scores 100% on needle-in-a-haystack at every depth up to 128k, but its RULER effective length is 32k. What is the most likely interpretation?",
       "options": [
         {
-          "text": "Best at the beginning or end, worst in the middle: a U-shape.",
+          "text": "Single-fact lookup works at every length, but harder tasks degrade past 32k, so the usable context is about 32k.",
           "correct": true,
           "why": "Correct. NIAH is a single-lookup task; RULER adds harder retrieval, multi-hop tracing, aggregation and QA, and effective length uses a fixed quality threshold."
         },
         {
-          "text": "Position made no difference once the model's context window was large enough to hold all documents.",
+          "text": "The RoPE base is too large for this model; reducing it would raise the RULER score at long lengths.",
           "correct": false,
           "why": "Nothing here points to the base. Reducing the base would make slow pairs wrap within the trained range and usually hurts long context."
         },
         {
-          "text": "Accuracy fell steadily the later the relevant document appeared, with the end of the context the worst position.",
+          "text": "RULER must be broken, because a perfect needle-in-a-haystack score proves the model attends correctly at 128k.",
           "correct": false,
           "why": "NIAH is necessary but far from sufficient; one head matching one unusual sentence does not show the model can combine or track information over 128k."
         },
         {
-          "text": "Accuracy was highest in the middle, because there the document has helpful context on both sides.",
+          "text": "Effective length is always one quarter of the trained length by definition, so 32k is the expected result.",
           "correct": false,
           "why": "Effective length is measured, not defined as a fraction: it is the longest length where the average score stays above a threshold (Llama 2 7B's score at 4K, 85.6%)."
         }
@@ -422,22 +422,22 @@
       "prompt": "You serve a model with a pure sliding-window KV cache that evicts the oldest tokens, and quality collapses once the first tokens fall out of the window. What fixes it?",
       "options": [
         {
-          "text": "RULER must be broken, because a perfect needle-in-a-haystack score proves the model attends correctly at 128k.",
+          "text": "Raise the RoPE base so the positions left in the window stay in a well-trained angle range.",
           "correct": false,
           "why": "The problem is not angles; the first tokens act as a sink that many heads park attention on. Removing them changes the softmax mass distribution regardless of the base."
         },
         {
-          "text": "Single-fact lookup works everywhere, but harder tasks degrade past 32k; usable context is ~32k.",
+          "text": "Always keep the KV entries of the first few tokens (the attention sinks) next to the rolling window.",
           "correct": true,
           "why": "Correct. StreamingLLM showed that keeping a few initial tokens (they used 4) restores stable generation over millions of tokens."
         },
         {
-          "text": "Effective length is always one quarter of the trained length by definition, so 32k is the expected result.",
+          "text": "Renormalize the attention weights so they sum to 1 over the tokens left in the window.",
           "correct": false,
           "why": "Softmax weights sum to 1 by construction; the issue is where the mass goes when the sink is missing, not the total."
         },
         {
-          "text": "The RoPE base is too large for this model; reducing it would raise the RULER score at long lengths.",
+          "text": "Apply position interpolation so the window's positions map back into the trained range.",
           "correct": false,
           "why": "PI is for extending trained length. It does not restore the sink tokens that heads rely on."
         }

@@ -66,30 +66,30 @@
       "type": "mcq",
       "difficulty": 3,
       "ref": "Packing with document masks",
-      "prompt": "You pack three SFT examples into one 4,096-token row. You use a correct block-causal (document) mask, but position ids run 0..4095 across the whole row. What goes wrong?",
+      "prompt": "You pack three SFT examples into one 4,096-token row for a RoPE model. The attention mask is a correct block-causal (document) mask, but position ids run 0..4095 across the whole row instead of restarting per document. What is the most accurate statement?",
       "options": [
         {
-          "text": "Nothing: the document mask already stops the documents from seeing each other, so positions do not matter.",
+          "text": "Each document's logits change a lot, because RoPE encodes absolute positions and the second document now sits at positions 1,700+.",
           "correct": false,
-          "why": "The mask fixes *what* each token attends to, but RoPE uses absolute position ids to rotate queries and keys. The second document now sees positions like 1,700+ that it would never see when trained alone."
+          "why": "RoPE rotates queries and keys by their positions, but the score $q_i^\\top k_j$ depends only on the offset $i - j$. Inside one masked document all offsets are the same as when it is alone, so a constant shift changes nothing in exact arithmetic."
+        },
+        {
+          "text": "In exact arithmetic nothing changes, because RoPE scores depend only on $i - j$ within a document; you still restart positions because absolute-position models and padding-free kernels (which find document starts from position-id resets) need it, and BF16 rounding of large angles breaks bit-exact equality.",
+          "correct": true,
+          "why": "Correct. RoPE is relative, so the mask alone prevents leakage and the shift is harmless mathematically. Restarting is still the convention: Hugging Face's padding-free FlashAttention path derives `cu_seqlens` from where position ids restart, learned absolute embeddings need it, and it keeps packed and unpacked runs numerically identical."
         },
         {
           "text": "The documents now attend to each other through the position ids.",
           "correct": false,
-          "why": "Position ids do not create attention paths; only the mask does. The problem is a shift in positional encoding, not leakage."
+          "why": "Position ids never create attention paths; only the mask does. With a correct block-causal mask there is no cross-document attention."
         },
         {
-          "text": "Later documents are encoded at large offsets, so the model trains on positions that differ from inference, and packed logits no longer equal unpacked logits.",
-          "correct": true,
-          "why": "Correct. Position ids must restart at 0 for each document so each one is encoded exactly as if it were alone. Lab L09 tests that packed and unpacked logits match."
-        },
-        {
-          "text": "The loss becomes undefined because cross-entropy needs positions to restart.",
+          "text": "The loss becomes undefined, because cross-entropy needs positions to restart.",
           "correct": false,
-          "why": "Cross-entropy does not use position ids at all. The loss is still computed; it is just computed on a model input that differs from the unpacked case."
+          "why": "Cross-entropy does not use position ids at all. The loss is computed normally."
         }
       ],
-      "explanation": "Correct packing needs three things: a block-causal mask (no cross-document attention), position ids that restart at 0 per document, and `-100` on each document's first label. With RoPE, the positions enter the attention scores, so a document at offset 1,700 is a different input than the same document at offset 0. The test for correctness: packed logits and loss equal those of each document alone."
+      "explanation": "RoPE applies rotation $R_i$ to the query at position $i$ and $R_j$ to the key at $j$; since $R_i^\\top R_j = R_{j-i}$, the score depends only on the offset. A constant shift of a whole document therefore cancels inside a correctly masked document (in FP32 the difference is about $10^{-6}$; in BF16 rounding gives small differences). Correct packing still restarts position ids, because (1) models with absolute position embeddings need it, (2) padding-free kernels use position-id resets to find document boundaries, and (3) it keeps packed logits equal to unpacked ones, the test in lab L09."
     },
     {
       "id": "M15-q04",
@@ -239,7 +239,7 @@
           "why": "Merging needs the same architecture and a shared starting point; a 7B student and a larger teacher cannot be averaged. It also does not address training-distribution mismatch."
         }
       ],
-      "explanation": "Off-policy (sequence-level) distillation trains only on teacher prefixes; at inference the student conditions on its own prefixes, a mismatch called exposure bias. On-policy distillation (GKD, MiniLLM, Qwen3's second distillation phase) samples from the student and minimizes a per-token divergence to the teacher on those samples. Qwen3 reports it reached better AIME scores than RL for Qwen3-8B at about 1/10 of the GPU hours."
+      "explanation": "Off-policy (sequence-level) distillation trains only on teacher prefixes; at inference the student conditions on its own prefixes, a mismatch called exposure bias. On-policy distillation (GKD, MiniLLM, Qwen3's second distillation phase) samples from the student and minimizes the per-token reverse KL to the teacher on those samples; in the one-sample form the per-token advantage is $-(\\log\\pi_\\theta(y_t) - \\log\\pi_T(y_t))$. For Qwen3-8B, starting from 55.0% on AIME'24, OPD reached 74.4% in 1,800 GPU-hours while RL reached 67.6% in 17,920."
     },
     {
       "id": "M15-q09",
@@ -306,7 +306,7 @@
       "type": "multi",
       "difficulty": 2,
       "ref": "Packing with document masks",
-      "prompt": "Which of these are required for packed SFT rows to give the same loss as training on each example alone? Select all that apply.",
+      "prompt": "Which of these are required for packed SFT rows to give the same loss as training on each example alone, for any position-encoding scheme (learned absolute or RoPE)? Select all that apply.",
       "options": [
         {
           "text": "An attention mask (or `cu_seqlens`) that lets a token attend only to earlier tokens of its own document.",
@@ -316,7 +316,7 @@
         {
           "text": "Position ids that restart at 0 at the start of each document.",
           "correct": true,
-          "why": "Correct. RoPE uses position ids; a document at offset 1,700 is a different input than the same document at offset 0."
+          "why": "Correct. With learned or sinusoidal absolute positions a document at offset 1,700 is a different input than at offset 0. (With RoPE alone the shift cancels inside a masked document, but the question asks for every scheme.)"
         },
         {
           "text": "Label `-100` on the first token of each document, so it is not predicted from the previous document's last token.",
@@ -452,7 +452,7 @@
         "Gives a sensible order: off-policy SFT first, then on-policy distillation (and RL afterwards to exceed the teacher)",
         "Mentions practical SFT settings for long traces: long max length, document-masked packing, assistant-only loss"
       ],
-      "explanation": "The usual 2025 recipe is off-policy (sequence-level) distillation to install the format and most of the skill, then on-policy distillation to fix exposure bias cheaply, with RL afterwards if you need to go beyond the teacher. Qwen3's strong-to-weak distillation follows exactly this two-phase order."
+      "explanation": "The usual recipe is off-policy (sequence-level) distillation to install the format and most of the skill, then on-policy distillation to fix exposure bias cheaply, with RL afterwards if you need to go beyond the teacher. Qwen3's strong-to-weak distillation follows this order; in 2026, DeepSeek-V4 and Kimi K3 use on-policy distillation from several RL-trained specialists as the final combining step."
     },
     {
       "id": "M15-q17",
@@ -469,6 +469,36 @@
         "Says the merge weights are hyperparameters and the merged model must be evaluated"
       ],
       "explanation": "Merging is free at inference and works when models share a start point. Labs use it routinely: Llama 3 averages runs at each stage, Command A merges six SFT experts and then six RL experts, and SmolLM3 merges a preference-tuned soup with a mid-training checkpoint to recover long context."
+    },
+    {
+      "id": "M15-q18",
+      "type": "mcq",
+      "difficulty": 3,
+      "ref": "Combining specialists: weight merging vs multi-teacher OPD",
+      "prompt": "You have three RL-trained specialists (math+code, agentic coding, chat/instruction following), all trained from the same 32B SFT checkpoint, and you want one model. DeepSeek-V4 and Kimi K3 would not TIES-merge their weights; they would use multi-teacher on-policy distillation (MOPD). What is the main reason, and its main cost?",
+      "options": [
+        {
+          "text": "The student trains on its own samples and each prompt is scored token by token by its domain's teacher, so every skill gets an exact dense signal and no conflicting weights are averaged; the cost is running teacher forward passes (logits) during training.",
+          "correct": true,
+          "why": "Correct. Merging dilutes and interferes when specialists drift apart in RL. MOPD keeps each teacher exact on its domain. DeepSeek-V4 pays for it with teacher scheduling: samples sorted by teacher so at most one teacher head is on the GPU at a time."
+        },
+        {
+          "text": "MOPD is cheaper than merging, because the teacher logits are computed once offline and reused for the whole run.",
+          "correct": false,
+          "why": "On-policy means the teacher must score the student's *current* samples, which change every step, so teacher logits are computed online. Merging needs no training at all and is the cheaper option."
+        },
+        {
+          "text": "Weight merging is impossible after RL, because RL changes the tokenizer and architecture.",
+          "correct": false,
+          "why": "RL changes only weights; tokenizer and architecture stay the same. Merging RL experts is possible (Command A's \"RL soup\"); it just loses some of each skill."
+        },
+        {
+          "text": "MOPD lets the student exceed each teacher on its own domain, which merging cannot.",
+          "correct": false,
+          "why": "OPD pulls the student toward the teacher; it does not raise the ceiling above the teacher (\"Demystifying On-Policy Distillation\", 2026). To go past the teachers you need more RL."
+        }
+      ],
+      "explanation": "Two ways to combine specialists: weight merging (free, but task vectors are diluted and interfere) and multi-teacher OPD, $\\mathcal{L} = \\sum_i w_i\\,\\mathrm{KL}(\\pi_\\theta \\Vert \\pi_{E_i})$ on student samples. DeepSeek-V4 distills more than ten specialists with the full-vocabulary KL; Kimi K3 distills 9 experts (3 domains × 3 effort levels) with a clipped per-token log-ratio reward. The price is teacher compute and memory during training; the ceiling is still the teachers."
     }
   ]
 }

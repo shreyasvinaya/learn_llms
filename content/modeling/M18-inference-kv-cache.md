@@ -5,15 +5,15 @@
 ## Learning goals
 
 - You can explain why prefill is compute-bound and decode is memory-bandwidth-bound, using arithmetic intensity and the roofline of a real GPU.
-- You can compute the KV-cache size of a GQA or MLA model at any context length and batch size, and turn it into "how many concurrent users fit".
+- You can compute the KV-cache size of a GQA or MLA model at any context length and batch size, turn it into "how many concurrent users fit", and compare it with 2026 compressed caches (DeepSeek-V4.1-Flash, 890 B/token).
 - You can implement greedy, temperature, top-k, top-p and min-p sampling and repetition/frequency/presence penalties, and say what each one fixes.
 - You can explain continuous batching, PagedAttention, prefix caching (RadixAttention), chunked prefill and disaggregated prefill/decode, and which problem each one solves.
-- You can compare weight quantization (INT8, INT4 with GPTQ or AWQ), FP8, MXFP4 and NVFP4, and KV-cache quantization by bits per value, memory saved and quality risk.
+- You can compare weight quantization (INT8, INT4 with GPTQ or AWQ), FP8, MXFP4 and NVFP4, and KV-cache quantization by bits per value, memory saved and quality risk, and explain why 2026 labs train 4-bit experts in with QAT.
 - You can pick a tensor-parallel degree for a 32B model and reason about TTFT, TPOT, throughput and goodput.
 
 ## Watch first
 
-- [How LLM Serving Actually Works](https://www.youtube.com/watch?v=T4SRu-trimA) — Jia-Bin Huang, ~42 min. The best single tour of a modern server: scheduler, KV cache, prefill vs decode, continuous batching, chunked prefill, separate prefill/decode pools, PagedAttention. Watch it first; this lesson adds the math.
+- [How LLM Serving Actually Works](https://www.youtube.com/watch?v=T4SRu-trimA) — Jia-Bin Huang, ~42 min. A tour of a modern server: scheduler, KV cache, prefill vs decode, continuous batching, chunked prefill, PagedAttention, prefix caching. Watch it first; this lesson adds the math.
 - [Stanford CS336 Language Modeling from Scratch | Spring 2025 | Lecture 10: Inference](https://www.youtube.com/watch?v=fcgPYo3OtV0) — Stanford Online (Percy Liang), ~83 min. Arithmetic-intensity analysis of inference, KV-cache size, and the main ways to cut it. Watch for how he derives "decode is memory-bound" from FLOPs and bytes.
 - [Fast LLM Serving with vLLM and PagedAttention](https://www.youtube.com/watch?v=5ZlavKF_98U) — Anyscale (Woosuk Kwon and Zhuohan Li, vLLM authors), ~32 min. Why KV memory fragments, and how paging and copy-on-write sharing fix it.
 - [How LLMs survive in low precision | Quantization Fundamentals](https://www.youtube.com/watch?v=qoQJq5UwV1c) — Julia Turc, ~21 min. Number formats, scales and outliers, the background for the quantization section.
@@ -28,7 +28,7 @@ An autoregressive model produces text in two phases.
 - **Prefill.** The whole prompt of $T$ tokens goes through the model in one forward pass. Every weight matrix multiplies a $T \times d$ activation matrix. This is the same shape of work as training, and it keeps the GPU's tensor cores busy: prefill is **compute-bound**. Its output is the first generated token and the keys and values of all prompt tokens (the KV cache, next section).
 - **Decode.** Each later step feeds **one** new token per sequence. Every weight matrix now multiplies a $1 \times d$ vector (or a $B \times d$ matrix for a batch of $B$ sequences). To do that, the GPU must still read **every weight** from high-bandwidth memory (HBM), and also each sequence's KV cache. The math is tiny compared with the bytes moved: decode is **memory-bandwidth-bound**.
 
-The consequence that drives all of serving: one decode step for one user and one decode step for 64 users take almost the same time, because the time goes into reading the weights once. Batching is close to free throughput, until the KV caches of all those users become the thing you read.
+The consequence that drives all of serving: a decode step for 1 user and for 64 users take almost the same time, because the time goes into reading the weights once. Batching is nearly free throughput, until the users' KV caches become the main read.
 
 ### Arithmetic intensity and the roofline
 
@@ -146,6 +146,16 @@ Always say whether you mean GB ($10^9$ bytes) or GiB ($2^{30}$ bytes); they diff
 | Qwen3-32B | GQA, 8 KV heads | 256 KiB | 8.0 GiB | 32 GiB |
 | Qwen3-32B, FP8 cache | GQA, 8 KV heads | 128 KiB | 4.0 GiB | 16 GiB |
 | DeepSeek-V3 | MLA, 512 + 64 | 68.6 KiB | 2.14 GiB | 8.6 GiB |
+| DeepSeek-V4.1-Flash (2026) | compressed + FP4, HBM part | 890 B | 27.8 MiB | 111 MiB |
+
+### The 2026 frontier: compressed KV
+
+GQA and MLA store one entry per token per layer. The 2026 DeepSeek models also **compress along the sequence**: several neighbouring tokens are merged into one cached entry, most layers then attend sparsely to a selected subset of those entries, and the cache itself is stored in fewer bits.
+
+- **DeepSeek-V4** (preview report, Apr 2026; [arXiv 2606.19348](https://arxiv.org/abs/2606.19348)) interleaves Compressed Sparse Attention (4 tokens merged per entry, then top-k selection) and Heavily Compressed Attention (128 tokens per entry). It stores the RoPE dimensions of each entry in BF16 and the other dimensions in FP8. At 1M tokens, V4-Pro needs 10% (V4-Flash 7%) of the KV cache of DeepSeek-V3.2, and the report estimates the V4 cache at about 2% of a BF16 GQA baseline with 8 KV heads of size 128. M09 covers the attention design.
+- **DeepSeek-V4.1-Flash** (Sep 2026; [arXiv 2609.19969](https://arxiv.org/abs/2609.19969)) adds cross-layer KV reuse and an **FP4 KV cache**. The part that must always stay in HBM is **890 bytes per token**, about 1/4 of V4-Flash. A cache of older sliding-window state can live on host memory or SSD.
+
+Worked comparison at 1M tokens for one sequence: Qwen3-32B (GQA, BF16) would need $262{,}144 \times 2^{20}$ bytes $= 256$ GiB, more than three H100s. DeepSeek-V3 (MLA, BF16) would need 68.6 GiB (its real limit is 128k tokens). V4.1-Flash needs $890 \times 2^{20}$ bytes $\approx 0.87$ GiB, about 295 times less than Qwen3-32B. This is why 1M-token context became a normal product in 2026: the KV cache, not the weights, was the barrier.
 
 ### How many users fit on the GPU
 
@@ -175,11 +185,11 @@ $\tau < 1$ sharpens the distribution (as $\tau \to 0$ it becomes greedy); $\tau 
 
 ### Top-k, top-p and min-p
 
-- **Top-k**: keep the $k$ most likely tokens, renormalize. Simple, but the right $k$ depends on context: after "The capital of France is" one token deserves all the mass; after "My favourite food is" hundreds do.
+- **Top-k**: keep the $k$ most likely tokens, renormalize. Simple, but the right $k$ depends on context: after "The capital of France is" one token deserves the mass; after "My favourite food is", hundreds.
 - **Top-p (nucleus) sampling** (Holtzman et al., 2019): sort tokens by probability and keep the smallest set whose cumulative probability is at least $p$ (e.g. $p = 0.9$). The set shrinks when the model is confident and grows when it is not.
-- **Min-p** (Nguyen et al., ICLR 2025): keep tokens with $p_i \ge p_{\min} \cdot \max_j p_j$. The threshold scales with the top token's probability. When the model is confident ($\max p = 0.9$, $p_{\min} = 0.1$) only tokens above 0.09 survive; when it is unsure ($\max p = 0.05$) tokens above 0.005 survive. The paper's point is that this stays coherent at high temperatures where top-p falls apart, because top-p's cumulative cut lets in many junk tokens when the distribution is flat.
+- **Min-p** (Nguyen et al., ICLR 2025): keep tokens with $p_i \ge p_{\min} \cdot \max_j p_j$. The threshold scales with the top token's probability. When the model is confident ($\max p = 0.9$, $p_{\min} = 0.1$) only tokens above 0.09 survive; when it is unsure ($\max p = 0.05$) tokens above 0.005 survive. It stays coherent at high temperature, where top-p's cumulative cut lets in many junk tokens from a flat distribution.
 
-Order matters. A common pipeline (and the one in L05) is: penalties, then temperature, then top-k, top-p, min-p, then renormalize and sample.
+Order matters. A common pipeline (used in L05): penalties, temperature, top-k, top-p, min-p, renormalize, sample.
 
 ```python
 import torch
@@ -218,11 +228,11 @@ Three penalties push the model away from tokens it has already produced. Let $c_
 - **Frequency penalty** $\alpha_f$: $z_i \leftarrow z_i - \alpha_f c_i$. Grows with each repeat.
 - **Presence penalty** $\alpha_p$: $z_i \leftarrow z_i - \alpha_p \mathbb{1}[c_i > 0]$. A flat push toward new tokens.
 
-The last two are the OpenAI-API style and are supported by vLLM and SGLang. All three are blunt: they also penalize tokens that *must* repeat (variable names in code, a person's name, closing brackets). For reasoning and code models, labs usually recommend plain temperature plus top-p or top-k sampling with no or tiny penalties, and fix repetition in training rather than at decode time.
+The last two are the OpenAI-API style and are supported by vLLM and SGLang. All three are blunt: they also penalize tokens that *must* repeat (variable names in code, closing brackets). For reasoning and code models, labs usually recommend temperature plus top-p or top-k with no or tiny penalties, and fix repetition in training.
 
 ## Serving many requests
 
-A server receives requests with different prompt lengths and different output lengths, all the time. The goal: keep the batch large (decode is nearly free per extra sequence) without running out of KV memory and without making any user wait too long.
+Requests arrive all the time with different prompt and output lengths. The goal: keep the batch large without running out of KV memory or making any user wait too long.
 
 ```mermaid
 flowchart LR
@@ -267,21 +277,23 @@ Many requests share a prefix: the same system prompt, the same few-shot examples
 
 Prefix caching is why API providers charge less for "cached input tokens", and why you should put the fixed part of a prompt first and the variable part last. The cached KV is exact (same tokens, same positions), so results do not change.
 
+When HBM is too small for all reusable prefixes, the cache moves down a hierarchy: HBM, host RAM, SSD. Mooncake (below) and DeepSeek-V4 (2026, on-disk KV for shared prefixes) work this way. A small KV per token makes these tiers cheap: a 100k-token agent history is 24 GiB for Qwen3-32B in BF16, but 85 MiB at V4.1-Flash's 890 B/token.
+
 ### Chunked prefill
 
 A long prefill in the same step as decodes stalls them: if one request brings a 32k-token prompt, every running user waits for that whole prefill before getting their next token. Running prefills alone also wastes the decodes' chance to share the weight reads.
 
-**Chunked prefill** (Sarathi-Serve, Agrawal et al., 2024) splits each prompt into chunks and builds every step from a fixed **token budget**: first all running decodes (1 token each), then as much prefill as fits. Sarathi-Serve calls this "stall-free" scheduling: new requests join "without pausing ongoing decodes". Mixing the compute-heavy prefill chunk with memory-bound decodes also fills the GPU better. It reports 2.6x more serving capacity than vLLM for Mistral-7B on one A100 and up to 3.7x for Yi-34B on two A100s under latency targets.
+**Chunked prefill** (Sarathi-Serve, Agrawal et al., 2024) splits each prompt into chunks and builds every step from a fixed **token budget**: first all running decodes (1 token each), then as much prefill as fits. Sarathi-Serve calls this "stall-free" scheduling. Mixing the compute-heavy prefill chunk with memory-bound decodes also fills the GPU better. It reports 2.6x more serving capacity than vLLM for Mistral-7B on one A100 and up to 3.7x for Yi-34B on two A100s under latency targets.
 
 vLLM's V1 engine enables chunked prefill by default. The budget is `max_num_batched_tokens`: smaller (e.g. 2,048) gives smoother inter-token latency for running users, larger gives faster time-to-first-token and higher throughput.
 
 ### Disaggregated prefill and decode
 
-Prefill and decode want different things: prefill wants compute and is judged by time-to-first-token; decode wants bandwidth and big batches and is judged by time-per-output-token. On the same GPUs they interfere, and you cannot pick a parallelism layout that suits both.
+Prefill wants compute and is judged by time-to-first-token; decode wants bandwidth and big batches and is judged by time-per-output-token. On the same GPUs they interfere, and no single parallelism layout suits both.
 
-**Disaggregation** runs them on **separate GPU pools**: prefill workers compute the KV cache, ship it over the network to decode workers, which generate the rest. DistServe (OSDI 2024) reports serving 7.4x more requests, or meeting 12.6x tighter latency targets, with over 90% of requests within their limits. Splitwise (Patel et al., 2024) and Mooncake (Moonshot AI's serving system for Kimi, which adds a KV store across the cluster's CPU memory and SSDs) are the same idea.
+**Disaggregation** runs them on **separate GPU pools**: prefill workers compute the KV cache, ship it over the network to decode workers, which generate the rest. DistServe (OSDI 2024) reports serving 7.4x more requests, or meeting 12.6x tighter latency targets, with over 90% of requests within their limits. Splitwise (2024) and Mooncake (Moonshot AI's system for Kimi, with a KV store in the cluster's CPU memory and SSDs) use the same idea.
 
-The cost is moving the cache. For Qwen3-32B, an 8,192-token prompt has $8192 \times 256$ KiB $= 2$ GiB of KV cache. Over one 400 Gb/s (50 GB/s) network link that takes about 43 ms, acceptable next to a ~1 s prefill. Small KV caches (GQA, MLA, FP8 cache) make disaggregation cheaper, another reason MLA models such as DeepSeek-V3 are served this way.
+The cost is moving the cache. For Qwen3-32B, an 8,192-token prompt has $8192 \times 256$ KiB $= 2$ GiB of KV cache. Over one 400 Gb/s (50 GB/s) network link that takes about 43 ms, acceptable next to a ~1 s prefill. Small KV caches (MLA, FP8 or FP4 caches) make disaggregation cheaper.
 
 ## Quantization
 
@@ -340,7 +352,7 @@ $$
 
 where $q$ is the column just quantized and $F$ the set of remaining columns. With a Cholesky trick it runs fast: the paper quantizes 175B-parameter models to 3-4 bits in about 4 GPU hours with negligible accuracy loss.
 
-**AWQ** (Lin et al., MLSys 2024 best paper). Observation: protecting only about 1% of "salient" weights greatly reduces the error, and salience is decided by **activation** size, not weight size (a weight that multiplies a large activation matters more). Instead of keeping those weights in high precision (bad for kernels), AWQ multiplies the salient input channels by a scale $s > 1$ and divides the activations by $s$:
+**AWQ** (Lin et al., MLSys 2024 best paper). Observation: protecting only about 1% of "salient" weights greatly reduces the error, and salience is decided by **activation** size, not weight size (a weight that multiplies a large activation matters more). Instead of keeping those weights in high precision, AWQ multiplies the salient input channels by a scale $s > 1$ and divides the activations by $s$:
 
 $$
 y = W x = (W \operatorname{diag}(s)) (\operatorname{diag}(s)^{-1} x) .
@@ -348,7 +360,7 @@ $$
 
 Scaling up a channel before quantization shrinks its relative rounding error (the group scale, set by the group's maximum, barely changes), and the inverse scale is folded into the previous layer. AWQ picks $s = s_x^{\alpha}$ from per-channel activation magnitudes $s_x$, searching $\alpha \in [0, 1]$ on the calibration set. No backpropagation, so it overfits the calibration data less than GPTQ.
 
-For W8A8 INT8, the classic problem is **activation outliers**: LLM.int8() (Dettmers et al., 2022) found a few feature dimensions with huge activations in large models, and handled them in 16-bit. SmoothQuant (Xiao et al., 2022) instead moves the difficulty from activations to weights with the same per-channel scaling trick as AWQ.
+For W8A8 INT8 the problem is **activation outliers** (a few feature dimensions with huge values); SmoothQuant ([Xiao et al., 2022](https://arxiv.org/abs/2211.10438)) moves them into the weights with the same per-channel scaling trick.
 
 ### FP8 and FP4 formats: MXFP4 and NVFP4
 
@@ -362,7 +374,7 @@ Floating-point formats spend bits on an exponent, so they cover a wide range wit
 
 FP4 E2M1 can represent only $\pm\{0, 0.5, 1, 1.5, 2, 3, 4, 6\}$: 15 distinct values. It is usable only with a scale per small block:
 
-- **MXFP4** (OCP Microscaling spec, 2023): blocks of **32** E2M1 values share one **E8M0** scale, an 8-bit power of two. Cost: $4 + 8/32 = 4.25$ bits per value. Power-of-two scales are cheap in hardware but coarse: the block maximum can land far from the top of the FP4 range.
+- **MXFP4** (OCP Microscaling spec, 2023): blocks of **32** E2M1 values share one **E8M0** scale, an 8-bit power of two. Cost: $4 + 8/32 = 4.25$ bits per value. Power-of-two scales are cheap in hardware but coarse: the block maximum can land far from the top of the FP4 range. DeepSeek's "UE8M0" scale format (DeepSeek-V3.1, Aug 2025) is this same E8M0 power-of-two scale, applied to FP8 blocks.
 - **NVFP4** (NVIDIA Blackwell): blocks of **16** E2M1 values share an **FP8 E4M3** scale, plus one FP32 scale per tensor that keeps the E4M3 scales in range. Cost: $4 + 8/16 = 4.5$ bits. The finer blocks and non-power-of-two scales give lower error than MXFP4.
 
 Blackwell tensor cores multiply these formats natively, so FP4 is a real W4A4 compute format, not only a storage format. Hopper (H100) has FP8 tensor cores but no FP4.
@@ -385,15 +397,29 @@ The KV cache is quantized separately from the weights, since at long context it 
 
 - **FP8 KV cache** halves the cache and is the common production choice. vLLM exposes it as `kv_cache_dtype="fp8"` (E4M3 or E5M2); without calibration the scales default to 1.0, and calibrated per-tensor or per-head scales are better.
 - **Lower bits** need care with outliers. KIVI (Liu et al., ICML 2024) found that keys have outlier **channels**, so it quantizes keys per channel and values per token, at 2 bits, keeping a small window of recent tokens in full precision. It reports 2.6x less peak memory and up to 4x larger batches.
+- **Mixed and 4-bit caches in production (2026).** DeepSeek-V4 keeps the RoPE dimensions of each cache entry in BF16 (position information is sensitive to rounding) and stores the rest in FP8, which roughly halves the cache. DeepSeek-V4.1-Flash stores its cache in FP4. Both models were trained and post-trained with that cache format in place, which is safer than quantizing the cache of a finished model.
 
 ### Quality trade-offs
 
 Rules of thumb from 2024-2026 practice:
 
-- **8-bit (FP8 or INT8) weights**, with per-row or per-block scales, are close to lossless for 30B+ models. Even so, the Llama 3 team found FP8 inference of the 405B model could occasionally produce corrupted answers that standard benchmarks missed. They fixed it by leaving the first and last layers and all self-attention in BF16, using row-wise scales, and capping dynamic scale factors at 1,200. They checked quality with the distribution of reward-model scores over 100,000 responses, not benchmarks.
-- **4-bit weights** (GPTQ, AWQ, MXFP4, NVFP4) lose a little on most benchmarks and more on long generations, reasoning, code and multilingual tasks. Long chain-of-thought accumulates small errors over thousands of tokens. Moonshot says this is why it used quantization-aware training for Kimi K2 Thinking (below).
-- **Quantization-aware training (QAT)**: simulate the quantizer in the forward pass during (post-)training, with straight-through gradients, so the weights adapt to the grid. Then the 4-bit model *is* the model. Kimi K2 Thinking used QAT for its INT4 MoE weights; gpt-oss's model card says its MoE weights were "post-trained with MXFP4 quantization".
-- **Bigger models tolerate quantization better** than small ones. MoE expert weights are the bulk of parameters and quantize well; attention projections, embeddings and the output head are usually left at higher precision.
+- **8-bit (FP8 or INT8) weights**, with per-row or per-block scales, are close to lossless for 30B+ models. Even so, Meta found FP8 Llama 3 405B sometimes produced corrupted answers that benchmarks missed. The fix: first and last layers and all self-attention in BF16, row-wise scales, dynamic scale factors capped at 1,200. They checked quality with reward-model score distributions over 100,000 responses.
+- **4-bit weights by post-training quantization** (GPTQ, AWQ, or round-to-nearest MXFP4/NVFP4) lose a little on most benchmarks and more on long generations, reasoning, code and multilingual tasks. Long chain-of-thought accumulates small errors over thousands of tokens.
+- **Quantization-aware training (QAT)**: simulate the quantizer in the forward pass during (post-)training, with straight-through gradients (the rounding is skipped in the backward pass), so the weights adapt to the grid. Then the 4-bit model *is* the model. For reasoning MoE models, **4-bit QAT of the expert weights is the 2026 standard** and replaces "PTQ after release":
+
+| Model (date) | Weights | Activations / KV | How |
+|---|---|---|---|
+| gpt-oss (Aug 2025) | MXFP4 MoE weights | BF16 | MoE weights "post-trained with MXFP4 quantization" |
+| Kimi K2 Thinking (Nov 2025) | INT4 weight-only MoE | BF16 | QAT in post-training; ~2x generation speed |
+| GLM-5 (Feb 2026) | INT4 | FP8 rollouts in RL | "INT4 QAT in the SFT stage" |
+| Nemotron 3 Super (Apr 2026) | NVFP4 *pretraining* on 25T tokens | some layers kept in BF16 | low precision from step one |
+| DeepSeek-V4 (Apr 2026) | MXFP4 routed experts, FP8 for most others | KV: BF16 RoPE dims + FP8 rest | FP4 QAT of experts and indexer in post-training |
+| Kimi K3 (Jul 2026) | MXFP4 experts; attention, router, shared experts higher | MXFP8 expert inputs | QAT from SFT through RL; rollouts use the same format |
+| DeepSeek-V4.1-Flash (Sep 2026) | (not the focus) | FP4 KV cache | 890 B/token in HBM |
+
+The pattern: experts (most of the parameters, and robust) go to 4 bits; attention, routers, embeddings and the output head stay higher. Training and RL rollouts use the same format, so there is no gap between the model that was trained and the model that is served. For a 32B dense model the same logic gives: FP8 on Hopper (no FP4 tensor cores), NVFP4 or MXFP4 with QAT on Blackwell.
+
+- **Bigger models tolerate quantization better** than small ones.
 - **Measure on your own workload**: long-generation evals, reward-model score distributions and side-by-side win rates, not only perplexity.
 
 ## Parallel inference and latency metrics
@@ -407,12 +433,9 @@ Rules of thumb from 2024-2026 practice:
 
 So there are 2 all-reduces per layer per forward pass. Each all-reduce moves a $B \times d$ activation: for Qwen3-32B, $d = 5120$, that is 10 KiB per token in BF16, 128 times per token (64 layers × 2). At small batch these are latency-bound small messages, so TP needs NVLink and is almost always kept **inside one node** (TP ≤ 8).
 
-Why use TP for inference:
+TP at inference buys **capacity** (weights plus cache spread over $p$ GPUs) and **latency** (each GPU reads $1/p$ of the weights per step, so bandwidth-bound decode gets nearly $p$ times faster, minus all-reduce time).
 
-- **Capacity**: the weights plus KV cache do not fit on one GPU.
-- **Latency**: each GPU reads only $1/p$ of the weights per step, so the per-token time drops nearly $p$-fold in the bandwidth-bound regime (minus all-reduce time).
-
-Each GPU also holds $1/p$ of the KV heads. With 8 KV heads you can go up to TP = 8 without duplicating them; beyond that KV heads are replicated, which wastes cache memory. For throughput rather than latency, run several independent replicas (**data parallelism**). Pipeline parallelism splits layers across nodes when the model does not fit in one (Llama 3 405B in BF16 runs on 16 H100s across two machines, with TP inside each machine and pipeline parallelism across). MoE models add **expert parallelism** (M11, M13).
+Each GPU also holds $1/p$ of the KV heads. With 8 KV heads you can go up to TP = 8 without duplicating them; beyond that KV heads are replicated, which wastes cache memory. For throughput rather than latency, run several independent replicas (**data parallelism**). Pipeline parallelism splits layers across nodes when the model does not fit in one. MoE models add **expert parallelism** (M11, M13).
 
 For a 32B dense model the usual choices are: FP8 on one H100 (cheapest), or BF16 / FP8 on 2-4 GPUs with TP for lower latency and more cache.
 
@@ -421,20 +444,20 @@ For a 32B dense model the usual choices are: FP8 on one H100 (cheapest), or BF16
 - **TTFT** (time to first token): queueing time + prefill. Users feel it as responsiveness.
 - **TPOT** (time per output token, also inter-token latency, ITL): the time between generated tokens after the first. Users feel it as streaming speed. Reading speed is a few tokens per second, but reasoning models and agents consume their own tokens, so they want much lower TPOT.
 - **End-to-end latency** for $n$ output tokens: $\text{E2E} = \text{TTFT} + (n - 1) \cdot \text{TPOT}$. With TTFT = 0.3 s, TPOT = 25 ms and 500 output tokens: $0.3 + 499 \times 0.025 = 12.8$ s.
-- **Throughput**: total output tokens per second per GPU (or per dollar) across all users.
+- **Throughput**: output tokens per second per GPU (or per dollar), all users together.
 - **Goodput** (DistServe): the request rate the system can serve while meeting both a TTFT and a TPOT target, for example P99 TTFT < 1 s and P99 TPOT < 50 ms. This is the number that matters for cost.
 
-The core trade-off: a bigger batch raises throughput (weights are read once for more tokens) but raises TPOT for everyone (each step does more work and reads more KV) and, without chunked prefill, raises TTFT spikes. Always report latency as percentiles (P50, P99) at a stated request rate, with stated input and output lengths.
+The core trade-off: a bigger batch raises throughput (weights are read once for more tokens) but raises TPOT for everyone (each step reads more KV and does more work). Report latency as percentiles (P50, P99) at a stated request rate and stated input and output lengths.
 
 ## How frontier labs do it
 
-- **DeepSeek-V3 (Dec 2024)** serves with **disaggregated** prefill and decode. Prefill's minimum unit is 4 nodes / 32 GPUs (attention TP4 with sequence parallelism and DP8, MoE expert parallelism EP32, with 32 redundant copies of hot experts). Decode's unit is 40 nodes / 320 GPUs (attention TP4 + DP80, MoE EP320, one expert per GPU). Weights are FP8 natively (the model was trained in FP8 with 1×128 activation tiles and 128×128 weight blocks; M13), and MLA keeps the cache small.
-- **Llama 3 405B (Meta, 2024)**: BF16 inference needs 16 H100s on two machines; FP8 inference (row-wise scales, first/last layers and attention kept in BF16, scale cap 1,200) fits one 8-GPU machine and gives up to 50% higher prefill throughput.
+- **DeepSeek-V3 (Dec 2024)** serves with **disaggregated** prefill and decode. Prefill's minimum unit is 4 nodes / 32 GPUs (attention TP4 with sequence parallelism and DP8, MoE expert parallelism EP32, with 32 redundant copies of hot experts). Decode's unit is 40 nodes / 320 GPUs (attention TP4 + DP80, MoE EP320, one expert per GPU). Weights are FP8 natively (trained in FP8; M13), and MLA keeps the cache small.
+- **Llama 3 405B (Meta, 2024)**: BF16 inference needs 16 H100s on two machines; FP8 inference fits one 8-GPU machine and gives up to 50% higher prefill throughput.
 - **Qwen3 (Alibaba, 2025)** ships official FP8 checkpoints with "fine-grained fp8 quantization with block size of 128" (128×128 weight blocks, E4M3, dynamic activation scales).
-- **gpt-oss (OpenAI, Aug 2025)**: the MoE weights were post-trained with **MXFP4**, so the 117B-parameter (5.1B active) gpt-oss-120b runs on one 80 GB GPU.
-- **Kimi K2 Thinking (Moonshot, Nov 2025)**: quantization-aware training during post-training with **INT4 weight-only** MoE weights; Moonshot reports about 2x faster generation and reports all benchmark results at INT4. Moonshot serves Kimi with Mooncake, a KV-cache-centric disaggregated system.
-- **Engines**: vLLM (PagedAttention, continuous batching, prefix caching, chunked prefill on by default in V1) and SGLang (RadixAttention) are the open-source standards; TensorRT-LLM on NVIDIA. RL training loops use the same engines for rollouts (M17).
-- **Long context**: DeepSeek-V3.2's sparse attention and hybrid linear-attention models (M09) exist mainly to cut decode cost at 128k+ tokens, which this lesson shows is dominated by KV reads.
+- **4-bit experts trained in (2025-2026)**: gpt-oss, Kimi K2 Thinking, GLM-5, DeepSeek-V4 and Kimi K3 ship 4-bit MoE weights learned during (post-)training, and report benchmarks at that precision (table in "Quality trade-offs"). gpt-oss-120b (117B parameters) runs on one 80 GB GPU this way.
+- **DeepSeek-V4 / V4.1-Flash (2026)**: 1M-token context served with compressed sparse attention, a mixed BF16/FP8 (V4) or FP4 (V4.1-Flash, 890 B/token) KV cache, and on-disk KV storage for shared prefixes ([V4](https://arxiv.org/abs/2606.19348), [V4.1-Flash](https://arxiv.org/abs/2609.19969)).
+- **Engines**: vLLM and SGLang are the open-source standards (TensorRT-LLM on NVIDIA); RL loops use the same engines for rollouts (M17).
+- **Long context**: DeepSeek-V3.2's sparse attention (2025), V4's compressed attention (2026) and hybrid linear-attention models such as Qwen3.5/3.6 (M09) exist mainly to cut decode cost at 128k+ tokens, which this lesson shows is dominated by KV reads. Plain GQA with a BF16 cache, the 2024 default, is now the expensive baseline.
 
 ## Common mistakes and misconceptions
 
@@ -442,7 +465,7 @@ The core trade-off: a bigger batch raises throughput (weights are read once for 
 - "Batching speeds up attention in decode too" → Batching amortizes weight reads only. Each sequence reads its own KV cache, so attention's intensity stays at about $n_h / n_{kv}$ FLOPs/byte no matter the batch size.
 - "KV cache = $L \cdot n_{kv} \cdot d_h \cdot s$ bytes" → Multiply by 2 for K and V, by bytes per element (2 for BF16, 1 for FP8), and by batch size; use $n_{kv}$, not the number of query heads.
 - "Prefix caching or PagedAttention changes the model's outputs" → Both store exactly the same keys and values; they change memory layout and reuse, not math (outside tiny floating-point differences from different kernel batching).
-- "INT4 weight-only quantization makes prefill 4x faster" → Weight-only formats dequantize to BF16 before the matmul, so they speed up bandwidth-bound decode; prefill speeds up only with low-precision compute (FP8 or FP4 activations and weights).
+- "INT4 weight-only quantization makes prefill 4x faster" → Weight-only formats dequantize to BF16 before the matmul, so they speed up bandwidth-bound decode; prefill needs low-precision compute (FP8 or FP4 activations too).
 - "MXFP4 and NVFP4 are both 4 bits per weight" → With scales, MXFP4 costs 4.25 bits (32-block, E8M0 scale) and NVFP4 4.5 bits (16-block, E4M3 scale, plus a per-tensor FP32 scale).
 - "Top-p is always safer than min-p" → At high temperature top-p's cumulative cut admits many low-probability tokens when the distribution is flat; min-p's threshold scales with the top token's probability.
 - "Standard benchmarks prove a quantized model is fine" → Meta found FP8 Llama 3 405B sometimes produced corrupted answers with strong benchmark scores; test long generations and response-quality distributions.
@@ -456,7 +479,7 @@ uv run pytest tests/labs/test_l05_kv_cache_sampling.py                       # r
 LAB_TARGET=exercise uv run pytest tests/labs/test_l05_kv_cache_sampling.py   # your attempt
 ```
 
-Stretch: time generation with and without the cache, convert the lab to GQA, and compute the cache size for a 32B GQA model at 32k context (you should get 8 GiB).
+Stretch: time generation with and without the cache, convert the lab to GQA, and check that Qwen3-32B's cache at 32k context is 8 GiB.
 
 ## Read more
 
@@ -467,7 +490,7 @@ Stretch: time generation with and without the cache, convert the lab to GQA, and
 - [DistServe: Disaggregating Prefill and Decoding for Goodput-optimized Large Language Model Serving](https://arxiv.org/abs/2401.09670) — why to split the phases, and the goodput metric.
 - [Mooncake: A KVCache-centric Disaggregated Architecture for LLM Serving](https://arxiv.org/abs/2407.00079) — how Moonshot serves Kimi in production.
 - [GPTQ](https://arxiv.org/abs/2210.17323) and [AWQ](https://arxiv.org/abs/2306.00978) — the two standard post-training weight quantizers.
-- [SmoothQuant](https://arxiv.org/abs/2211.10438) — moving activation outliers into the weights for W8A8.
+- [DeepSeek-V4.1-Flash: Pushing the Limits of KV Cache Compression](https://arxiv.org/abs/2609.19969) — the 2026 state of the art for KV size: cross-layer reuse, FP4 cache, 890 B/token.
 - [Microscaling Data Formats for Deep Learning](https://arxiv.org/abs/2310.10537) — the MX formats (MXFP8, MXFP6, MXFP4) and their block scales.
 - [Introducing NVFP4 for Efficient and Accurate Low-Precision Inference](https://developer.nvidia.com/blog/introducing-nvfp4-for-efficient-and-accurate-low-precision-inference/) — NVIDIA's description of NVFP4's two-level scaling and comparison with MXFP4.
 - [KIVI: A Tuning-Free Asymmetric 2bit Quantization for KV Cache](https://arxiv.org/abs/2402.02750) — why keys and values need different quantization axes.
@@ -475,14 +498,10 @@ Stretch: time generation with and without the cache, convert the lab to GQA, and
 
 ## Key terms
 
-- **Prefill** — the forward pass over the whole prompt; compute-bound; produces the first token and the prompt's KV cache.
-- **Decode** — generating one token per sequence per step; memory-bandwidth-bound.
+- **Prefill / decode** — the compute-bound pass over the whole prompt / the memory-bound one-token-per-sequence steps after it.
 - **Arithmetic intensity** — FLOPs per byte moved from memory; compare with the GPU's ridge point $F / W$ (about 295 FLOPs/byte for an H100 in BF16).
-- **Roofline** — the bound $t \ge \max(\text{FLOPs}/F, \text{bytes}/W)$.
 - **KV cache** — stored keys and values of past tokens; $2 L n_{kv} d_h b s B$ bytes for GQA, $L (d_c + d_h^R) b s B$ for MLA.
-- **Temperature** — divides logits by $\tau$ before softmax; lower is sharper.
 - **Top-k / top-p / min-p** — keep the $k$ best tokens / the smallest set with mass $\ge p$ / tokens with probability $\ge p_{\min} \cdot p_{\max}$.
-- **Repetition, frequency, presence penalty** — logit adjustments that discourage tokens already in the context (multiplicative, count-based, and flat).
 - **Continuous batching** — adding and removing sequences from the running batch at every decode step.
 - **PagedAttention** — KV cache stored in fixed-size blocks mapped by a per-sequence block table, like virtual memory pages.
 - **Prefix caching / RadixAttention** — reusing KV blocks of shared prompt prefixes; SGLang keeps them in a radix tree with LRU eviction.
@@ -493,6 +512,6 @@ Stretch: time generation with and without the cache, convert the lab to GQA, and
 - **AWQ** — post-training quantization that scales up activation-salient channels before quantizing.
 - **MXFP4 / NVFP4** — 4-bit E2M1 floats with a shared scale per 32 values (E8M0) / per 16 values (E4M3 plus per-tensor FP32).
 - **QAT** — quantization-aware training: simulating the quantizer during training so weights adapt to it.
-- **Tensor parallelism** — splitting each layer's matrices across GPUs with two all-reduces per layer.
+- **Compressed KV cache** — merging several tokens into one cache entry (DeepSeek-V4's CSA/HCA), often combined with sparse selection and 8- or 4-bit storage.
 - **TTFT / TPOT** — time to first token / time per output token after the first.
 - **Goodput** — request rate served while meeting latency targets.

@@ -9,7 +9,7 @@
 - You can derive the gradients of a linear layer, ReLU and squared error, and check a hand-computed 2-layer MLP gradient against PyTorch.
 - You can explain what PyTorch autograd builds (`grad_fn`, saved tensors, leaf `.grad` accumulation) and use `retain_graph`, `no_grad`, `inference_mode` and `detach` correctly.
 - You can estimate activation memory for a real 32B transformer and say how gradient checkpointing trades compute for memory.
-- You can explain vanishing and exploding gradients, derive Xavier and He initialization, and say why transformers use small init, scaled residual init and residual connections.
+- You can explain vanishing and exploding gradients, derive Xavier and He initialization, and say why transformers use small init, scaled residual init and residual connections (and why 2026 widened residuals constrain their mixing matrices).
 
 ## Watch first
 
@@ -345,14 +345,17 @@ $$\frac{\partial h_\ell}{\partial h_{\ell-1}} = I + \frac{\partial F_\ell}{\part
 
 and the gradient to the first layer is $\prod_\ell (I + J_{F_\ell})^\top \bar h_L$. Expand the product: it contains the identity term $\bar h_L$ itself, plus a sum over every subset of blocks. There is always a direct path from the loss to every layer that multiplies by $I$, not by a possibly-small $J$. In graph terms: the add node copies the adjoint unchanged to the skip branch ("add distributes"), so the gradient reaches the bottom of a 64-layer stack at full strength. That is what makes 60-120-layer transformers trainable at all. With a small output-projection init, each $F_\ell$ starts near zero and the whole network starts near the identity map, which is an easy, well-conditioned starting point. M04 develops the "residual stream" view of the same structure.
 
+The identity path is the property to protect when you change the residual. The 2025-2026 widened residuals (M04) keep $n$ parallel streams and mix them with a learned $n \times n$ matrix $H_\ell$ at every sub-block, so the skip path through the network becomes the product $H_L \cdots H_1$ instead of $I$. If the $H_\ell$ are unconstrained, that product can vanish or explode exactly like a product of Jacobians, and the original Hyper-Connections were unstable at scale. DeepSeek's mHC (December 2025, used in DeepSeek-V4) forces each $H_\ell$ to be doubly stochastic (non-negative, rows and columns summing to 1). Any product of such matrices is again doubly stochastic, with largest singular value exactly 1, so the skip path neither shrinks nor grows the gradient, whatever the depth.
+
 Normalization placement matters for the gradient path too. In **post-norm** ($h_\ell = \mathrm{Norm}(h_{\ell-1} + F(h_{\ell-1}))$, the 2017 Transformer) the norm sits on the main path and rescales the gradient at every layer, which needs careful learning-rate warmup. **Pre-norm** ($h_\ell = h_{\ell-1} + F(\mathrm{Norm}(h_{\ell-1}))$) keeps the skip path clean and is the default for LLMs (M07, M10).
 
 ## How frontier labs do it
 
 - **Reverse mode everywhere, with fused custom backward kernels.** All frontier training stacks (Megatron-LM, TorchTitan, DeepSpeed, JAX-based stacks) run reverse-mode autodiff with hand-written backward kernels for attention (FlashAttention 2/3), norms, activation functions and cross-entropy. The kernels save fewer tensors and recompute the cheap ones.
 - **Activation recomputation is standard.** Megatron-LM provides full and selective recomputation (Korthikanti et al., 2022). DeepSeek-V3 (Dec 2024) recomputes all RMSNorm operations and MLA up-projections during backpropagation so it does not have to store their outputs, and in its MoE layers caches only the inputs of the SwiGLU operator and recomputes its output in the backward pass. PyTorch-native stacks (TorchTitan) expose full and selective policies and pick per-region what to keep.
+- **2026: recomputation at tensor level, and new architectures shaped by activation memory.** DeepSeek-V4 (April 2026, [arXiv 2606.19348](https://arxiv.org/abs/2606.19348)) describes a framework where developers write only the forward pass and mark single tensors for checkpointing. The framework traces the graph with TorchFX, finds the smallest subgraph that recomputes each marked tensor, and inserts it before the matching gradient computation. V4's 4-stream mHC residual (M04) would make residual activations 4× larger, so V4 recomputes most hidden states between layers and all normalized layer inputs. Kimi's Attention Residuals ([arXiv 2603.15031](https://arxiv.org/abs/2603.15031), March 2026) show the same pressure from the other side. Attending over all earlier layer outputs costs no extra memory in plain training, because backward keeps those outputs anyway. Under recomputation and pipeline parallelism, however, they would have to be kept and sent between GPUs, so Kimi groups layers into blocks and keeps only one summary per block.
 - **Init.** GPT-2 (2019) introduced $1/\sqrt{N}$ scaling of residual-layer weights; Megatron-LM and nanoGPT use $\sigma/\sqrt{2L}$ for output projections. DeepSeek-V3 reports std 0.006 for all parameters. OLMo 2 (arXiv Jan 2025) uses $\mathcal{N}(0, 0.02^2)$ for every parameter after finding its older depth-scaled init less stable. The Hugging Face configs of Qwen3, Llama 3.1, OLMo 2/3, DeepSeek-V3 and Kimi K2 all list `initializer_range = 0.02`. That field only controls how the library initializes new weights, so do not read it as each lab's exact pretraining init.
-- **Stability tools on top of init.** OLMo 2 pairs its init with reordered norms, QK-norm and no weight decay on embeddings. Qwen3 and Gemma 3 use QK-norm. Kimi K2 uses MuonClip (M02). These are covered in M10 and M12.
+- **Stability tools on top of init.** OLMo 2 pairs its init with reordered norms, QK-norm and no weight decay on embeddings. Qwen3 and Gemma 3 use QK-norm. Kimi K2 uses MuonClip (M02). DeepSeek-V4 (2026) applies RMSNorm to every query head and to the compressed KV entries, so it does not need QK-Clip, and it clamps the SwiGLU branches to remove activation outliers (M04). These are covered in M10 and M12.
 - **Gradient clipping** at global norm 1.0 is used in nearly every published recipe as a guard against the occasional exploding step (M02).
 
 ## Common mistakes and misconceptions
@@ -386,6 +389,7 @@ Lab L01 builds a scalar autograd engine in the spirit of micrograd: a `Value` cl
 - [Deep Residual Learning for Image Recognition (He et al., 2015)](https://arxiv.org/abs/1512.03385) — residual connections.
 - [2 OLMo 2 Furious (OLMo Team, 2025)](https://arxiv.org/abs/2501.00656) — an open, ablated account of init and stability choices for 7-32B models.
 - [DeepSeek-V3 Technical Report (2024)](https://arxiv.org/abs/2412.19437) — section 3.2.3 on recomputation and memory saving at 671B scale.
+- [mHC: Manifold-Constrained Hyper-Connections (DeepSeek, 2025)](https://arxiv.org/abs/2512.24880) — why an unconstrained widened residual breaks the identity path, the doubly stochastic fix, and recomputation of the wider residual state.
 
 ## Key terms
 
@@ -404,3 +408,4 @@ Lab L01 builds a scalar autograd engine in the spirit of micrograd: a `Value` cl
 - **Xavier / He initialization** — weight variance $2/(n_\text{in}+n_\text{out})$ or $2/n_\text{in}$, chosen to keep signal variance constant across layers.
 - **Scaled residual init** — smaller init std (for example $\sigma/\sqrt{2L}$) for sub-block output projections so the residual stream does not grow with depth.
 - **Residual connection** — $h_\ell = h_{\ell-1} + F(h_{\ell-1})$; gives the gradient an identity path through every layer.
+- **Doubly stochastic mixing (mHC)** — constraining a widened residual's stream-mixing matrix so rows and columns sum to 1; the skip path then keeps norm 1 at any depth.

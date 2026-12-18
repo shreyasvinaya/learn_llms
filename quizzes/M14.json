@@ -106,7 +106,7 @@
         {
           "text": "Synthetic math and code, plus reasoning traces",
           "correct": true,
-          "why": "Yes. Olmo 3's Dolmino Mix is about 20% synthetic math, 20% code and ~8% reasoning traces; Qwen3's S2 raises STEM/code/reasoning/synthetic data."
+          "why": "Yes. Olmo 3's Dolmino Mix is about 20% synthetic math, 20% code and ~6% reasoning traces; Qwen3's S2 raises STEM/code/reasoning/synthetic data."
         },
         {
           "text": "Decontaminating the mix against your evaluation benchmarks",
@@ -417,16 +417,16 @@
     {
       "id": "M14-q15",
       "type": "order",
-      "difficulty": 1,
-      "ref": "Qwen3 three-stage pretraining (Alibaba, 2025)",
-      "prompt": "Put Qwen3's training stages in order, from first to last.",
+      "difficulty": 2,
+      "ref": "Mid-training in 2026: agentic data and model surgery",
+      "prompt": "Put the steps of converting a trained dense-attention model to DeepSeek Sparse Attention (as in DeepSeek-V3.2) in order, from first to last.",
       "items": [
-        "General stage (S1): 30T+ tokens at 4,096 context",
-        "Reasoning stage (S2): ~5T higher-quality STEM/code/reasoning tokens with faster LR decay",
-        "Long-context stage (S3): hundreds of billions of tokens at 32,768 context, RoPE base 10,000 → 1,000,000",
-        "Post-training: SFT and RL on the base model"
+        "Start from a dense-attention base model that already works at 128K context",
+        "Add the lightning indexer and train only it, with the main model frozen and still using dense attention, to match the main attention distribution (KL loss, ~2.1B tokens)",
+        "Switch every query to its top-2,048 keys and train the whole model on the language-modeling loss while the indexer keeps its KL loss (~944B tokens)",
+        "Post-train the sparse model (SFT, then RL)"
       ],
-      "explanation": "Qwen3 builds general knowledge first (S1), then shifts the mix toward reasoning while the LR decays (S2, its mid-training), then extends context (S3), and only then post-trains. Note that labs differ on where long context goes: Llama 3.1 extended before its anneal, Qwen after."
+      "explanation": "Surgery must preserve function at step 0. The model first needs a working long-context dense checkpoint. The new indexer starts random, so it is trained alone (main model frozen, dense attention) until its scores imitate the real attention; switching to sparse attention before that would feed the model badly chosen keys. Only then does the model run sparse and train jointly, which takes most of the tokens. Post-training comes last, on the final architecture. GLM-5 (20B sparse tokens) and Mistral Large 4 (15.1B warm-up + 198B joint) used the same two-stage pattern."
     },
     {
       "id": "M14-q16",

@@ -192,9 +192,9 @@
         "Count every adjacent pair of symbols, weighted by chunk frequency",
         "Merge the most frequent pair into a new id and record the merge rule",
         "Replace that pair everywhere and repeat counting until the target vocabulary size",
-        "Add special tokens (end-of-text, chat roles, FIM) as reserved ids"
+        "Encode new text: pre-tokenize it, then apply the learned merges in the order they were learned"
       ],
-      "explanation": "Pre-tokenization comes first so that merges never cross chunk boundaries. Each chunk becomes a byte sequence. The trainer then loops: count pairs, merge the most frequent, replace it, record the rule, until the vocabulary reaches its target size. Special tokens are added directly as reserved ids; they are never learned from merges, so ordinary text cannot produce them."
+      "explanation": "Pre-tokenization comes first so that merges never cross chunk boundaries. Each chunk becomes a byte sequence. The trainer then loops: count pairs, merge the most frequent, record the rule, replace the pair everywhere, until the vocabulary reaches its target size. Only then can you encode new text, by pre-tokenizing it with the same regex and replaying the merges in learned order. (Special tokens are reserved ids added outside this loop; they are never produced by merges, so ordinary text cannot create them.)"
     },
     {
       "id": "M05-q08",
@@ -431,6 +431,66 @@
         }
       ],
       "explanation": "Uniform gives every token probability $1/V$, so the loss is $-\\ln(1/V) = \\ln 128{,}256 \\approx 11.76$ nats. Its perplexity is exactly $V$."
+    },
+    {
+      "id": "M05-q17",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "Multilingual fertility",
+      "prompt": "Qwen3's pre-tokenization regex matches letters with `[^\\r\\n\\p{L}\\p{N}]?\\p{L}+`. Qwen3.5 (2026) changed it to `[^\\r\\n\\p{L}\\p{N}]?[\\p{L}\\p{M}]+`, where `\\p{M}` is the Unicode class of combining marks (e.g. Devanagari vowel signs). A Hindi sentence went from 52 tokens (Qwen3) to 21 (Qwen3.5), while an English sentence stayed at 12. Why did the regex change matter so much for Hindi?",
+      "options": [
+        {
+          "text": "Hindi words contain combining marks; the old regex ended a pre-token at every mark, and BPE merges can never cross a pre-token boundary, so whole words could never become tokens.",
+          "correct": true,
+          "why": "Correct. Pre-tokenization sets hard walls for merges. With marks outside the letter class, 'विशाल' was cut into three pieces before BPE ever saw it."
+        },
+        {
+          "text": "`\\p{M}` makes the tokenizer treat Hindi as single characters, which are fewer than bytes.",
+          "correct": false,
+          "why": "This mixes up the regex with the base alphabet. Both tokenizers are byte-level BPE; the change only decides where pre-token boundaries fall, so longer chunks become available for merging."
+        },
+        {
+          "text": "The only cause is the larger vocabulary (151k → 248k); the regex change is cosmetic.",
+          "correct": false,
+          "why": "More vocabulary cannot merge across a pre-token boundary. Without the regex change, no vocabulary size could produce a token for a whole Hindi word containing a vowel sign."
+        },
+        {
+          "text": "Combining marks are deleted during pre-tokenization, so there is less text to encode.",
+          "correct": false,
+          "why": "Pre-tokenization only splits text, it never deletes anything; decode(encode(s)) must still equal s. The byte count (139) is the same for both tokenizers."
+        }
+      ],
+      "explanation": "BPE merges operate inside pre-tokens only. In Unicode, Indic vowel signs and the virama are combining marks (`\\p{M}`), not letters (`\\p{L}`), so Qwen3's `\\p{L}+` broke words at each mark. Qwen3.5 adds `\\p{M}` to the letter class, so a whole word is one pre-token and frequent words can become single tokens; together with the larger vocabulary that cut the Hindi sentence from 52 to 21 tokens. English has no combining marks, so it was unaffected."
+    },
+    {
+      "id": "M05-q18",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "Where byte-level models stand, December 2026",
+      "prompt": "BLT matches BPE models on bits-per-byte at equal training FLOPs. Which problem most limits its practical use, and what does Fast BLT (2026) change to address it?",
+      "options": [
+        {
+          "text": "Generation is slow because the local decoder emits one byte per step; Fast BLT adds a block-wise diffusion objective so the model can emit several bytes per decoding step.",
+          "correct": true,
+          "why": "Correct. A 4-byte BPE token becomes about 4 sequential steps for a byte model. Generating several bytes per step cuts the number of forward passes and the memory traffic."
+        },
+        {
+          "text": "Training is unstable because entropy patching is not differentiable; Fast BLT replaces it with H-Net's learned router.",
+          "correct": false,
+          "why": "BLT's entropy model is trained separately and its patching does not need gradients, so this is not an instability source. Fast BLT keeps BLT's design and targets decoding."
+        },
+        {
+          "text": "Its vocabulary of 256 bytes makes the output softmax too large; Fast BLT adds a BPE output head.",
+          "correct": false,
+          "why": "A 256-way softmax is tiny compared with a 128k-262k head. The cost problem is the number of sequential steps, not the size of each output."
+        },
+        {
+          "text": "It cannot read non-English text; Fast BLT adds language-specific patchers.",
+          "correct": false,
+          "why": "Bytes cover every script; robustness across languages and noisy input is one of BLT's strengths, not its weakness."
+        }
+      ],
+      "explanation": "Byte-level models remove the tokenizer but still decode autoregressively, one byte at a time, so generation needs several times more sequential steps than a BPE model. Fast BLT (Kallini et al., May 2026) trains BLT with an extra block-wise diffusion loss (BLT-D) so that it can generate several bytes in parallel, and adds speculative variants (BLT-S, BLT-DV) that verify drafts; it reports an estimated memory-bandwidth cost more than 50% below BLT."
     }
   ]
 }

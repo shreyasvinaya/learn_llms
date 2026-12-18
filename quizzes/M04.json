@@ -143,32 +143,32 @@
     {
       "id": "M04-q06",
       "type": "mcq",
-      "difficulty": 1,
-      "prompt": "What does RMSNorm drop compared with LayerNorm?",
+      "difficulty": 3,
+      "prompt": "Hyper-Connections keep $n$ residual streams and mix them at every sub-block with a learned $n \\times n$ matrix $H^\\text{res}_\\ell$. DeepSeek's mHC (used in DeepSeek-V4) forces each $H^\\text{res}_\\ell$ to be doubly stochastic (non-negative, rows and columns sum to 1). What is the main reason?",
       "options": [
         {
-          "text": "The mean subtraction and the learned bias; it divides by the root mean square and applies only a learned gain.",
+          "text": "Over depth the skip path is the product of the $H^\\text{res}_\\ell$. Doubly stochastic matrices are closed under products and have largest singular value 1, so that path never explodes or dies out.",
           "correct": true,
-          "why": "Correct. $\\mathrm{RMSNorm}(x) = \\gamma \\odot x / \\sqrt{\\tfrac1d \\sum x_k^2 + \\epsilon}$."
+          "why": "Correct. This restores the identity-path property of $x + F(x)$: the signal and gradient through the skip path keep a bounded size at any depth, while the streams can still exchange information."
         },
         {
-          "text": "The learned gain; it only subtracts the mean.",
+          "text": "It makes $H^\\text{res}$ a permutation, so the streams are only reordered and the model stays equivalent to a plain residual network.",
           "correct": false,
-          "why": "It is the other way round: RMSNorm keeps the gain γ and removes the mean subtraction and bias β."
+          "why": "Permutations are only the corners of the doubly stochastic set. Sinkhorn-Knopp gives a soft matrix with real mixing between streams; if mHC were only a reordering, widening the stream would buy nothing."
         },
         {
-          "text": "The per-token statistics; it uses running averages over the training set instead.",
+          "text": "It replaces RMSNorm: rows summing to 1 keep each stream at unit RMS, so no normalization layers are needed.",
           "correct": false,
-          "why": "Running averages are a BatchNorm idea. RMSNorm computes its statistic per token, exactly like LayerNorm, at training and inference."
+          "why": "Row sums of 1 make each output stream a weighted average of input streams; they do not set the RMS of a token's vector. mHC models still use RMSNorm on sub-block inputs."
         },
         {
-          "text": "The division; it only centers the vector.",
+          "text": "It cuts memory: a doubly stochastic matrix needs only $n - 1$ free parameters, so the 4× wider residual costs no extra activation memory.",
           "correct": false,
-          "why": "Division by the RMS is the part RMSNorm keeps. It is the re-scaling invariance that matters; re-centering is what it drops."
+          "why": "The constraint does not shrink the residual state. With $n = 4$ the residual activations are 4× larger, which is why mHC recomputes them in backward and still reports about 6.7% extra training time."
         }
       ],
-      "explanation": "RMSNorm keeps LayerNorm's re-scaling invariance (output unchanged if x is multiplied by c > 0), drops re-centering and the bias, uses one reduction instead of two, and matches LayerNorm's quality in practice.",
-      "ref": "RMSNorm"
+      "explanation": "With a plain residual the skip path is $I$ at every layer. Widening the stream replaces $I$ by learned mixing matrices, and an unconstrained product of $L$ of them can grow or shrink exponentially, like the Jacobian products in M03; Hyper-Connections were unstable at scale for this reason. Doubly stochastic matrices are closed under multiplication, have spectral norm 1 and preserve the average over streams. mHC projects onto this set with 20 Sinkhorn-Knopp iterations (exponentiate, then alternately normalize rows and columns).",
+      "ref": "Beyond x + F(x): widened residual streams (2025-2026)"
     },
     {
       "id": "M04-q07",
@@ -262,33 +262,31 @@
     },
     {
       "id": "M04-q10",
-      "type": "mcq",
-      "difficulty": 3,
-      "prompt": "Qwen3-0.6B/1.7B/4B tie their embeddings; Qwen3-8B/14B/32B do not. What is the best explanation?",
-      "options": [
+      "type": "numeric",
+      "difficulty": 2,
+      "prompt": "DeepSeek-V4 clamps its SwiGLU: the linear (up) branch to $[-10, 10]$ and the gate pre-activation to at most 10. For one hidden unit the gate pre-activation is 14 and the up value is $-25$. What does the clamped unit output, $\\mathrm{SiLU}(\\text{gate}) \\times \\text{up}$? (Use $\\mathrm{SiLU}(10) \\approx 9.9995$.)",
+      "answer": -99.995,
+      "tolerance": 0.01,
+      "common_errors": [
         {
-          "text": "In small models the V × d table is a large fraction of all parameters, so tying saves a lot; in large models it is a few percent, and a separate head gives input and output roles their own geometry for little cost.",
-          "correct": true,
-          "why": "Correct. 389M of 4B (≈ 10%) vs 0.78B of 32.8B (≈ 2.4%)."
+          "value": -350.0,
+          "why": "That is the unclamped output, $\\mathrm{SiLU}(14) \\times (-25)$. The point of clamping is that both branches are cut before the product: gate to 10, up to $-10$."
         },
         {
-          "text": "Tying is mathematically invalid for models deeper than about 30 layers.",
-          "correct": false,
-          "why": "Tying is valid at any depth; it is a design trade-off. Gemma 3 27B (62 layers) ties."
+          "value": -250.0,
+          "why": "You clamped the gate to 10 but left the up branch at $-25$. DeepSeek-V4 clamps the linear branch to $[-10, 10]$ as well."
         },
         {
-          "text": "Large models use bigger vocabularies, so the embedding and head no longer have the same shape.",
-          "correct": false,
-          "why": "All Qwen3 dense sizes share the 151,936-token vocabulary, and embedding and head are always V × d, so shapes always match."
+          "value": -140.0,
+          "why": "You clamped the up branch to $-10$ but left the gate at 14. The gate pre-activation is capped at 10 before SiLU."
         },
         {
-          "text": "Untied heads have fewer parameters, which large models need for memory.",
-          "correct": false,
-          "why": "Untying adds V × d parameters. Large models untie despite the extra parameters, not to save them."
+          "value": -10.0,
+          "why": "You clamped the *output* to 10 in size. The clamp acts on the two branches before they are multiplied, so the output can reach about $10 \\times 10 = 100$ in size."
         }
       ],
-      "explanation": "Tying saves Vd parameters and gives every row gradient through the head, which helps rare tokens. It also forces 'what this token is' (input) and 'when it comes next' (output) into one matrix. The trade-off favors tying when Vd is a big share of the budget.",
-      "ref": "Weight tying"
+      "explanation": "Clamp first: gate $\\min(14, 10) = 10$, up $\\mathrm{clip}(-25, -10, 10) = -10$. Then $\\mathrm{SiLU}(10) \\times (-10) = 9.9995 \\times (-10) \\approx -100.0$. Without the clamp the unit would output about $-350$. Because a gated MLP multiplies two linear functions of the input, its outputs grow like the square of the input scale; clamping both branches bounds every unit at about 100 in size and removes the rare outliers that hurt bf16/FP8 numerics and stability. gpt-oss does the same with limit 7.",
+      "ref": "Gated linear units: GLU, SwiGLU, GeGLU"
     },
     {
       "id": "M04-q11",
@@ -455,7 +453,7 @@
       "type": "free",
       "difficulty": 3,
       "prompt": "You are designing the building blocks of a 32B dense decoder (d = 5120, 64 layers, vocabulary about 150k). Choose and justify: (a) MLP type and intermediate width, (b) normalization type and placement, (c) tied or untied embeddings, (d) dropout. Use at least two numbers to support your choices.",
-      "reference_answer": "(a) SwiGLU MLP without biases, as in Llama 3, Qwen3, DeepSeek-V3 and OLMo 2. Parameter-matched width would be 8/3 × 5120 ≈ 13,653, but recent 32B models go wider (Qwen3-32B: 25,600 = 5d; OLMo 2 32B: 27,648 = 5.4d), because extra MLP width is a cheap place to put parameters. At f = 25,600 the MLPs hold 3 × 5120 × 25,600 × 64 ≈ 25.2B parameters, about 77% of the model. (b) RMSNorm, computed in fp32: same quality as LayerNorm, one reduction instead of two, no bias. Pre-norm placement with a final norm before the head, because it keeps the residual path clean and trains without long warmup; optionally add QK-norm or output-side norms (OLMo 2 reordered norm, Gemma 3 pre+post) for stability, validated in small runs. (c) Untied: the table is 150k × 5120 ≈ 0.77B parameters, only about 2.4% of the model, so tying saves little, and a separate head lets input and output roles use different geometry; Qwen3-32B, Llama 3.1 70B, OLMo 2 32B all untie. Exclude embeddings from weight decay. (d) Dropout 0: single-epoch pretraining on 10T+ tokens does not overfit; dropout costs loss per FLOP, mask memory and RNG complexity under recomputation.",
+      "reference_answer": "(a) SwiGLU MLP without biases, as in Llama 3, Qwen3, DeepSeek-V3 and OLMo 2. Parameter-matched width would be 8/3 × 5120 ≈ 13,653, but recent 32B models go wider (Qwen3-32B: 25,600 = 5d; OLMo 2 32B: 27,648 = 5.4d), because extra MLP width is a cheap place to put parameters. At f = 25,600 the MLPs hold 3 × 5120 × 25,600 × 64 ≈ 25.2B parameters, about 77% of the model. (b) RMSNorm, computed in fp32: same quality as LayerNorm, one reduction instead of two, no bias. Pre-norm placement with a final norm before the head, because it keeps the residual path clean and trains without long warmup; optionally add QK-norm or output-side norms (OLMo 2 reordered norm, Gemma 3 pre+post) for stability, validated in small runs. (c) Untied: the table is 150k × 5120 ≈ 0.77B parameters, only about 2.4% of the model, so tying saves little, and a separate head lets input and output roles use different geometry; Qwen3-32B, Llama 3.1 70B, OLMo 2 32B all untie. Exclude embeddings from weight decay. (d) Dropout 0: single-epoch pretraining on 10T+ tokens does not overfit; dropout costs loss per FLOP, mask memory and RNG complexity under recomputation. (2026 option: widened residuals such as mHC or Qwen's Gated Residual and gated attention are the frontier upgrades; adopt them only after they beat this baseline in small runs.)",
       "rubric": [
         "Chooses a gated MLP (SwiGLU or GeGLU) with no biases and gives a width with a justification (8/3·d parameter match and/or wider ratios of real 32B models)",
         "Chooses RMSNorm with pre-norm placement and a final norm, with at least one correct reason (cost, comparable quality, stable gradients)",

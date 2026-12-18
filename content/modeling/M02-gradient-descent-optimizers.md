@@ -9,7 +9,7 @@
 - You can write the update equations for momentum, Nesterov, RMSProp, Adam and AdamW, and explain bias correction and decoupled weight decay.
 - You can design a warmup + cosine, linear or warmup-stable-decay (WSD) schedule and explain why WSD became popular for frontier runs.
 - You can apply gradient clipping, diagnose loss spikes, and compute optimizer-state memory for a 32B model.
-- You can derive Muon as steepest descent under the spectral norm, relate it to Shampoo/SOAP, compare it with Lion, and explain Kimi K2's MuonClip.
+- You can derive Muon as steepest descent under the spectral norm, relate it to Shampoo/SOAP, compare it with Lion, explain Kimi K2's MuonClip, and list the 2026 production Muon recipe (parameter split, RMS matching, per-head orthogonalization, Newton-Schulz schedule).
 
 ## Watch first
 
@@ -50,7 +50,7 @@ A real-network twist: Cohen et al. (2021) found that with full-batch GD the shar
 
 ### Worked example: the stability limit
 
-Suppose a direction has curvature $h = 2000$. The largest stable learning rate is $\eta < 2/2000 = 10^{-3}$. At $\eta = 3 \times 10^{-4}$ the per-step factor is $1 - 0.6 = 0.4$: fast convergence. Now let that curvature double to $h = 7000$ (it can, when weights or logits grow during training): $\eta h = 2.1$, the factor is $-1.1$, and the error grows by 10% per step, about $1.1^{50} \approx 117\times$ in 50 steps. That is the anatomy of a loss spike: a learning rate that was safe becomes unsafe because curvature changed under it.
+Suppose a direction has curvature $h = 2000$. The largest stable learning rate is $\eta < 2/2000 = 10^{-3}$. At $\eta = 3 \times 10^{-4}$ the per-step factor is $1 - 0.6 = 0.4$: fast convergence. Now let that curvature grow 3.5-fold to $h = 7000$ (it can, when weights or logits grow during training): $\eta h = 2.1$, the factor is $-1.1$, and the error grows by 10% per step, about $1.1^{50} \approx 117\times$ in 50 steps. That is the anatomy of a loss spike: a learning rate that was safe becomes unsafe because curvature changed under it.
 
 ```python
 import numpy as np
@@ -89,6 +89,8 @@ the ratio of total gradient variance to squared true-gradient norm $G = \nabla L
 - $B \gg B_{\text{crit}}$: doubling $B$ barely reduces the steps. You burn compute on redundant examples.
 
 The noise scale grows as the loss falls (the true gradient $\|G\|$ shrinks while the per-example variance does not), so the useful batch size grows during training. This is the reason for batch-size warmup: Llama 3 405B went 4M → 8M → 16M tokens; DeepSeek-V3 ramped from 3,072 to 15,360 sequences over the first 469B tokens; GLM-4.5 ramped from 16M to 64M tokens over the first 500B tokens. Zhang et al. (2024) found that critical batch size scales mainly with the amount of training data rather than model size, which is why runs over 15T+ tokens can use 60M+ token batches.
+
+Batch-size warmup is a choice, not a law, and 2026 reports disagree. Mistral Large 4 (2026) ramps in stages, with the final batch size used for the last 50% of tokens and the learning rate retuned at each stage. Qwen's Qwen3.8-Next design report (Aug 2026) found the opposite for its recipe: with Muon and a more stable architecture, ramping from 6.3M to 25.2M tokens ended no better than using 25.2M from the start and took 18.8% more optimizer steps. The common lesson: the optimal batch size (and learning rate) depends on the optimizer and architecture, so measure it at small scale for your own recipe.
 
 ### Batch size and learning rate scaling
 
@@ -215,6 +217,8 @@ Why frontier labs like WSD:
 - You can extend training without restarting: keep the stable phase going.
 - The decay phase is a natural place to switch the data mixture to high-quality data, which is mid-training/annealing (M14).
 
+WSD is not universal. GLM-4.5 (2025) kept cosine decay because WSD models scored worse on general benchmarks in their early tests, which they read as underfitting during the stable phase. DeepSeek-V4 (2026) uses a hybrid: 2,000 warmup steps, a long hold at the peak, then a cosine (not linear) decay to 10% of the peak near the end.
+
 ### Worked example: a schedule for a 32B run
 
 Plan: 32B dense model, 15T tokens, 16M-token batches (constant, for simplicity), AdamW with $\eta_{\max} = 3 \times 10^{-4}$.
@@ -251,7 +255,7 @@ Global-norm clipping rescales the whole gradient (all parameters together) when 
 
 $$g \leftarrow g \cdot \min\!\left(1, \frac{c}{\|g\|_2}\right).$$
 
-Direction is preserved; only the length is capped. Example: gradient $(3, 4)$ has norm 5; with $c = 1$ it becomes $(0.6, 0.8)$. Nearly every LLM recipe uses $c = 1.0$ (Llama 3, DeepSeek-V3, OLMo 2, SmolLM3). In PyTorch: `torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)`, called after `backward()` and before `optimizer.step()`, and after unscaling if you use fp16 loss scaling. With Adam, clipping matters less than with SGD for the step size (Adam normalizes), but it still limits how much one bad batch pollutes $m$ and $v$. Log the pre-clip norm every step: it is the best early-warning signal you have.
+Direction is preserved; only the length is capped. Example: gradient $(3, 4)$ has norm 5; with $c = 1$ it becomes $(0.6, 0.8)$. Nearly every LLM recipe uses $c = 1.0$ (DeepSeek-V3, OLMo 2, SmolLM3). In PyTorch: `torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)`, called after `backward()` and before `optimizer.step()`, and after unscaling if you use fp16 loss scaling. With Adam, clipping matters less than with SGD for the step size (Adam normalizes), but it still limits how much one bad batch pollutes $m$ and $v$. Log the pre-clip norm every step: it is the best early-warning signal you have.
 
 ### Loss spikes
 
@@ -321,7 +325,7 @@ print(torch.linalg.svdvals(newton_schulz5(G))[[0, 127, 255]])  # tensor([1.1458,
 
 Practical rules:
 
-- Muon only for 2D hidden-layer matrices (attention and MLP weights). Embeddings, the output head, norms and biases use AdamW. PyTorch now ships `torch.optim.Muon` with the same restriction (defaults: momentum 0.95, Nesterov, 5 Newton-Schulz steps).
+- Muon only for 2D hidden-layer matrices (attention and MLP weights). Embeddings, the output head, norms and biases use AdamW. PyTorch now ships `torch.optim.Muon` with the same restriction (defaults: momentum 0.95, Nesterov, 5 Newton-Schulz steps, weight decay 0.1; pass `adjust_lr_fn="match_rms_adamw"` for the Moonlight RMS matching described below).
 - Overhead: the Newton-Schulz FLOPs are at most $T m / B$ relative to the forward/backward, for $T$ iterations, model width $m$ and batch $B$ tokens. For width 5,120, $T = 5$ and a 16M-token batch: $5 \times 5120 / 16.8\text{M} \approx 0.15\%$.
 - Memory: one momentum buffer instead of Adam's two.
 - Distributed cost: orthogonalization needs the whole matrix (or a large block), not a shard, which complicates ZeRO/FSDP sharding; Moonlight's distributed Muon gathers matrices for the Newton-Schulz step at a modest extra communication cost.
@@ -363,9 +367,49 @@ Kimi K2 (Moonshot AI, July 2025; 1T total, 32B active parameters, 15.5T tokens) 
 
 Result: 15.5T tokens with zero loss spikes. Kimi K2's other settings: WSD schedule (500-step warmup, $2 \times 10^{-4}$ for 10T tokens, cosine decay to $2 \times 10^{-5}$ over 5.5T), weight decay 0.1, 67M-token global batch, update RMS matched to 0.2 as in Moonlight.
 
+### Muon in production (2026)
+
+Within 18 months of Kimi K2, Muon became the default optimizer for the matrix weights of most open frontier models: DeepSeek-V4 (Apr 2026), GLM-5 (Feb 2026), Kimi K3 (Jul 2026) and Qwen's Qwen3.8-Next/Qwen4 (Aug-Dec 2026). The reports agree on a recipe, and each adds one refinement.
+
+Which parameters get Muon. Only weights that act as linear maps on hidden states: attention Q/K/V/output projections and expert/MLP matrices. AdamW stays on the input embedding, the output head, RMSNorm gains, MoE routers and small gate or bias vectors. DeepSeek-V4 lists exactly these AdamW groups (plus the gating factors of its widened residual stream). Qwen tried Muon on the MoE router and found it destabilized early training. Their explanation: each router output is an independent expert score, so there is no shared matrix structure for orthogonalization to exploit.
+
+Split fused and multi-head matrices before orthogonalizing. Code often stores Q, K and V (or SwiGLU's gate and up projections) as one fused matrix. Orthogonalizing the fused matrix mixes singular directions of unrelated operators and computes the RMS scale from the wrong shape, so Qwen splits the fused gradient, runs Newton-Schulz on each part, and stitches the results back. GLM-5's "Muon Split" and Kimi K3's "Per-Head Muon" go one step further and orthogonalize each attention head's block separately. Otherwise heads with large gradients dominate the shared update and small heads get under-normalized updates. GLM-5 reports that Muon Split let MLA match GQA quality and kept attention logits stable without any clipping.
+
+Update-RMS matching, with a lab-specific constant. Every report rescales the orthogonalized update to a fixed RMS so AdamW learning rates carry over: 0.2 in Moonlight, Kimi K2, GLM-4.5 and Qwen; 0.18 in DeepSeek-V4 (with momentum 0.95, Nesterov, weight decay 0.1).
+
+More Newton-Schulz steps, and steps that converge. Five quintic steps leave singular values spread from about 0.7 to 1.15 (see the snippet above). Production runs spend a little more compute to get closer to exact orthogonalization. DeepSeek-V4 runs a hybrid schedule: 8 steps with the usual $(3.4445, -4.7750, 2.0315)$, then 2 steps with $(2, -1.5, 0.5)$. The second polynomial $2\sigma - 1.5\sigma^3 + 0.5\sigma^5$ has $p(1) = 1$ and $p'(1) = 0$, so it pulls every singular value near 1 onto 1 quadratically fast. Qwen uses 8 steps with per-step coefficients from the Polar Express method (Amsel et al., 2025) and reports fewer gradient-norm spikes under stress tests.
+
+```python
+import torch
+
+def newton_schulz(G: torch.Tensor, coeffs: list[tuple[float, float, float]]) -> torch.Tensor:
+    X = G / G.norm()                                     # fp32 here to isolate the math
+    for a, b, c in coeffs:
+        A = X @ X.T
+        X = a * X + (b * A + c * A @ A) @ X
+    return X
+
+torch.manual_seed(0)
+G = torch.randn(256, 1024)
+fast, polish = (3.4445, -4.7750, 2.0315), (2.0, -1.5, 0.5)
+for name, sched in [("5 fast", [fast] * 5), ("8 fast + 2 polish (V4)", [fast] * 8 + [polish] * 2)]:
+    s = torch.linalg.svdvals(newton_schulz(G, sched))
+    print(name, round(s.min().item(), 3), round(s.max().item(), 3))
+# 5 fast 0.682 1.134
+# 8 fast + 2 polish (V4) 1.0 1.001
+```
+
+QK-Clip only when queries and keys are not normalized. MuonClip exists because Kimi K2's MLA could not use QK-norm. DeepSeek-V4 applies RMSNorm to its queries and compressed KV entries and states it does not need QK-Clip; GLM-5 gets the same effect from Muon Split. Kimi K3 keeps K2's weight clipping alongside Per-Head Muon. If your 32B design uses QK-norm (as most dense designs now do, M10), you can likely skip QK-Clip, but still log max attention logits.
+
+Refit learning rate and batch size when you switch. Qwen reports that Muon plus their new architecture moved the optimal learning rate and batch size upward, so a recipe tuned for AdamW became suboptimal. Run the small-scale LR and batch sweeps again (M12); do not copy AdamW values blindly, even with RMS matching.
+
+Systems cost. Newton-Schulz FLOPs depend on matrix shape, not parameter count, and need the full (or per-head) matrix. Qwen partitions the data-parallel gradient buffer by estimated orthogonalization cost and captures the many small Newton-Schulz kernels in a CUDA graph; DeepSeek-V4 uses a hybrid ZeRO scheme for Muon. M13 covers the sharding details.
+
+Not everyone switched: Mistral Large 4 (2026, 1T total parameters) pretrained with AdamW, using unusually high coupled betas $(\beta_1, \beta_2) = (0.975, 0.975)$, which it reports gave moderate gains over the usual (0.9, 0.95).
+
 ### How much do new optimizers really buy?
 
-Wen et al. (2025, "Fantastic Pretraining Optimizers and Where to Find Them") compared ten optimizers from 0.1B to 1.2B parameters at 1-8× Chinchilla data with careful per-optimizer tuning. The matrix-based ones (Muon, SOAP) were fastest, but the speedup over well-tuned AdamW fell from 1.4× at 0.1B to about 1.1× at 1.2B. Earlier 1.4-2× claims were often against under-tuned baselines. Meanwhile Essential AI reported that Muon keeps its data efficiency at very large batch sizes better than AdamW, widening the compute-time Pareto frontier, on models up to 4B. The honest summary for a 32B build in 2026: AdamW is the safe, fully understood default; Muon (with weight decay, RMS matching and QK-Clip or QK-norm) is a proven frontier option at 1T scale with modest but real gains, at the cost of extra engineering for sharded training.
+Wen et al. (2025, "Fantastic Pretraining Optimizers and Where to Find Them") compared ten optimizers from 0.1B to 1.2B parameters at 1-8× Chinchilla data with careful per-optimizer tuning. The matrix-based ones (Muon, SOAP) were fastest, but the speedup over well-tuned AdamW fell from 1.4× at 0.1B to about 1.1× at 1.2B. Earlier 1.4-2× claims were often against under-tuned baselines. Meanwhile Essential AI reported that Muon keeps its data efficiency at very large batch sizes better than AdamW, widening the compute-time Pareto frontier, on models up to 4B. The honest summary for a 32B build in December 2026: Muon for hidden matrices (with weight decay, RMS matching, split/per-head orthogonalization, 8-10 Newton-Schulz steps, and QK-norm or QK-Clip) plus AdamW for everything else is now the mainstream frontier recipe, proven on models up to 1.6T total parameters (DeepSeek-V4-Pro). Expect a modest gain (closer to 1.1x than 2x once baselines are tuned), paid for with extra engineering for sharded training. AdamW alone remains a fully valid, simpler choice (Mistral Large 4).
 
 ## How frontier labs do it
 
@@ -377,9 +421,14 @@ Wen et al. (2025, "Fantastic Pretraining Optimizers and Where to Find Them") com
 | SmolLM3 3B (2025) | AdamW | $\beta = (0.9, 0.95)$, wd 0.1, clip 1, peak $2 \times 10^{-4}$; WSD with 2,000 warmup steps and linear decay to 0 over the last 10%; 2.36M-token batch |
 | Moonlight 16B MoE (2025) | Muon + AdamW | Weight decay and update RMS 0.2; reported ~2× compute efficiency vs AdamW |
 | Kimi K2 1T MoE (2025) | MuonClip | QK-Clip $\tau = 100$; WSD $2\times10^{-4}$ → $2\times10^{-5}$; wd 0.1; 67M-token batch; zero loss spikes over 15.5T tokens |
-| GLM-4.5 355B MoE (2025) | Muon (all but embeddings, biases, RMSNorm weights) | 5 Newton-Schulz steps, momentum 0.95, update RMS 0.2; cosine 2.5e-4 → 2.5e-5; batch 16M → 64M tokens over first 500B; wd 0.1 |
+| GLM-4.5 355B MoE (2025) | Muon (all but embeddings, biases, RMSNorm weights) | 5 Newton-Schulz steps, momentum 0.95, update RMS 0.2; cosine (chosen over WSD) $2.5\times10^{-4}$ → $2.5\times10^{-5}$; batch 16M → 64M tokens over first 500B; wd 0.1 |
+| GLM-5 744B MoE ([Feb 2026](https://arxiv.org/abs/2602.15763)) | Muon with Muon Split | Per-head orthogonalization of MLA up-projections; attention logits stable without clipping |
+| DeepSeek-V4 Flash 284B / Pro 1.6T MoE ([Apr 2026](https://arxiv.org/abs/2606.19348)) | Muon + AdamW | Muon: momentum 0.95, Nesterov, wd 0.1, update RMS 0.18, Newton-Schulz 8 + 2 polish steps, no QK-Clip (RMSNorm on q and KV). AdamW ($\beta = (0.9, 0.95)$, $\epsilon = 10^{-20}$, wd 0.1) on embedding, head, RMSNorm, residual-mixing gates. 2,000 warmup steps, hold at $2.7\times10^{-4}$ (Flash) / $2.0\times10^{-4}$ (Pro), cosine to 10% of peak |
+| Kimi K3 2.8T MoE ([Jul 2026](https://arxiv.org/abs/2607.24653)) | Per-Head Muon + K2 weight clipping | Q/K/V momentum orthogonalized per head; cosine schedule with 1% linear warmup; wd 0.1 |
+| Qwen3.8-Flash-Next 125B MoE ([Aug 2026](https://github.com/QwenLM/Qwen4)) | Muon + AdamW | 8 Polar Express Newton-Schulz steps, update RMS 0.2, fused matrices split; router, embeddings, head on AdamW; no batch-size warmup |
+| Mistral Large 4 1T MoE ([2026](https://huggingface.co/mistralai/Mistral-Large-4-1T-A52B)) | AdamW | $\beta = (0.975, 0.975)$; staged batch ramp-up with LR retuned per stage |
 
-Patterns to copy: $\beta_2 = 0.95$, clip at 1.0, weight decay 0.1 on matrices only, batch-size ramp, and a schedule that ends with a decay phase on the best data (WSD or a WSD-like constant-then-decay). Muon moved from speedrun curiosity (Dec 2024) to two of the largest open models (Kimi K2, GLM-4.5) within a year.
+Patterns to copy: weight decay 0.1 on matrices only, clip at 1.0, warmup, and a schedule that holds the peak and ends with a decay phase on the best data (WSD, or hold-then-cosine as in DeepSeek-V4 and Kimi K2). For AdamW parameters $\beta_2 = 0.95$ is still the norm. Muon moved from a speedrun curiosity (Dec 2024) to the default for hidden matrices in DeepSeek, Kimi, GLM and Qwen models within 18 months. Batch-size ramps are now recipe-dependent (Mistral ramps; Qwen found it unnecessary), so measure rather than copy.
 
 ## Common mistakes and misconceptions
 
@@ -399,13 +448,13 @@ Patterns to copy: $\beta_2 = 0.95$, clip at 1.0, weight decay 0.1 on matrices on
 - [Why Momentum Really Works (Goh, Distill 2017)](https://distill.pub/2017/momentum/) — interactive analysis of momentum on quadratics.
 - [An Empirical Model of Large-Batch Training (McCandlish et al., 2018)](https://arxiv.org/abs/1812.06162) — the gradient noise scale and critical batch size.
 - [On the SDEs and Scaling Rules for Adaptive Gradient Algorithms (Malladi et al., 2022)](https://arxiv.org/abs/2205.10287) — the square-root LR rule for Adam.
-- [Gradient Descent on Neural Networks Typically Occurs at the Edge of Stability (Cohen et al., 2021)](https://arxiv.org/abs/2103.00065) — sharpness settles at $2/\eta$.
 - [Scaling Laws and Compute-Optimal Training Beyond Fixed Training Durations (Hägele et al., 2024)](https://arxiv.org/abs/2405.18392) — constant LR + cooldown matches cosine.
 - [Understanding Warmup-Stable-Decay Learning Rates: A River Valley Perspective (Wen et al., 2024)](https://arxiv.org/abs/2410.05192) — why WSD's loss plunges during decay.
 - [Muon: An optimizer for hidden layers in neural networks (Keller Jordan, 2024)](https://kellerjordan.github.io/posts/muon/) — the original write-up, code and overhead analysis.
 - [Muon is Scalable for LLM Training (Moonshot AI, 2025)](https://arxiv.org/abs/2502.16982) — weight decay and RMS matching; Moonlight.
 - [Kimi K2: Open Agentic Intelligence (2025)](https://arxiv.org/abs/2507.20534) — MuonClip and QK-Clip at 1T parameters.
 - [Fantastic Pretraining Optimizers and Where to Find Them (Wen et al., 2025)](https://arxiv.org/abs/2509.02046) — a careful, sobering benchmark of AdamW alternatives.
+- [DeepSeek-V4 Technical Report (2026)](https://arxiv.org/abs/2606.19348) — Section 2.4: the full production Muon recipe (parameter split, RMS 0.18, hybrid Newton-Schulz).
 
 ## Key terms
 
@@ -431,4 +480,6 @@ Patterns to copy: $\beta_2 = 0.95$, clip at 1.0, weight decay 0.1 on matrices on
 - **Shampoo** — Kronecker-factored preconditioner $L^{-1/4}GR^{-1/4}$.
 - **SOAP** — Adam run in Shampoo's eigenbasis.
 - **Lion** — sign-of-momentum optimizer with one state buffer.
+- **Update-RMS matching** — rescaling Muon's orthogonalized update to a fixed RMS (0.2 or 0.18) so AdamW learning rates and weight decay carry over.
+- **Per-head Muon / Muon Split** — orthogonalizing each attention head's block of Q/K/V momentum separately instead of the whole matrix.
 - **QK-Clip / MuonClip** — per-head rescaling of query/key weights when max attention logit exceeds $\tau$; Muon + QK-Clip.

@@ -148,7 +148,8 @@ def apply_rope(x: Tensor, cos: Tensor, sin: Tensor) -> Tensor:
 
     Uses the "half-split" pairing of GPT-NeoX / Llama: feature ``i`` pairs with
     feature ``i + d/2``. Each pair ``(x1, x2)`` becomes
-    ``(x1 cos - x2 sin, x1 sin + x2 cos)``.
+    ``(x1 cos - x2 sin, x1 sin + x2 cos)``. Lesson M08's snippet uses the RoFormer
+    pairing ``(x[2i], x[2i+1])`` instead; the tests here expect half-split.
 
     Hints
     -----

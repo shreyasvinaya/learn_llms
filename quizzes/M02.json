@@ -33,27 +33,33 @@
     },
     {
       "id": "M02-q02",
-      "type": "numeric",
-      "difficulty": 1,
-      "prompt": "The sharpest direction of a loss has curvature $h_{\\max} = 4000$. What is the largest learning rate for which gradient descent does not diverge along it?",
-      "answer": 0.0005,
-      "tolerance": 0.01,
-      "common_errors": [
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "Your Megatron-style model stores the attention Q, K and V projections as one fused weight of shape $[3d, d]$. You switch hidden matrices to Muon and orthogonalize the fused gradient as one matrix. What do the 2026 production reports (Qwen, GLM-5, Kimi K3) say is wrong, and what do they do instead?",
+      "options": [
         {
-          "value": 0.00025,
-          "why": "That is 1/h, the step that reaches the minimum in one move. GD is still stable up to 2/h; it just oscillates between 1/h and 2/h."
+          "text": "Orthogonalizing the fused matrix mixes singular directions of three unrelated operators and computes the RMS scale from the wrong shape; split it (Qwen: into Q, K, V; GLM-5 and Kimi K3: further, per attention head) and orthogonalize each part",
+          "correct": true,
+          "why": "Correct. Q, K and V are independent linear maps that happen to be stored together. Orthogonalizing them jointly lets the largest one dominate the update direction, and $0.2\\sqrt{\\max(A,B)}$ is computed from $3d$ instead of $d$. Per-head splitting goes further so large-gradient heads do not swamp small ones."
         },
         {
-          "value": 8000,
-          "why": "You multiplied instead of dividing. The limit is 2/h = 2/4000."
+          "text": "Nothing is wrong: orthogonalization is invariant to how rows are grouped, so fused and split give the same update",
+          "correct": false,
+          "why": "Orthogonalization is not row-separable. $UV^\\top$ of a stacked matrix is not the stack of each block's $UV^\\top$: the SVD couples all rows through shared right singular vectors."
         },
         {
-          "value": 2000,
-          "why": "That is h/2. Higher curvature must give a smaller limit: 2/h."
+          "text": "The fused matrix is too large for Newton-Schulz to converge; move Q, K and V to AdamW",
+          "correct": false,
+          "why": "Newton-Schulz converges for any shape after Frobenius normalization, and attention projections are exactly what Muon is for. The reports keep them on Muon and only split them."
+        },
+        {
+          "text": "Muon cannot handle non-square matrices; pad the fused weight to $[3d, 3d]$",
+          "correct": false,
+          "why": "Muon works on any 2D shape: it iterates on the smaller Gram matrix ($XX^\\top$ after transposing if needed). Padding would add fake directions and change the update."
         }
       ],
-      "explanation": "Stability needs $\\eta h_{\\max} < 2$, so $\\eta < 2/4000 = 5 \\times 10^{-4}$. If training later doubles this curvature, the same learning rate becomes unstable: a classic loss-spike mechanism.",
-      "ref": "Worked example: the stability limit"
+      "explanation": "Muon's update depends on the matrix it sees. Fused storage is an implementation detail; the math should see the true operators. Qwen splits fused QKV/SwiGLU/GDN projections before Newton-Schulz and gathers the results back; GLM-5 (Muon Split) and Kimi K3 (Per-Head Muon) orthogonalize per attention head. GLM-5 reports this also kept attention logits stable without clipping.",
+      "ref": "Muon in production (2026)"
     },
     {
       "id": "M02-q03",
@@ -322,16 +328,15 @@
       "id": "M02-q12",
       "type": "order",
       "difficulty": 1,
-      "prompt": "Order the operations of one bf16 training step with AdamW, global-norm clipping and an LR schedule.",
+      "prompt": "Order the operations of one bf16 training step with AdamW, global-norm clipping and an LR schedule (gradients were zeroed at the end of the previous step).",
       "items": [
         "Forward pass on the batch and compute the loss",
         "Backward pass to compute gradients",
         "Compute the global gradient norm and clip it to the threshold (log the pre-clip norm)",
         "optimizer.step(): AdamW update of the fp32 master weights",
-        "scheduler.step(): set the learning rate for the next step",
-        "Zero the gradients before the next batch"
+        "scheduler.step(): set the learning rate for the next step"
       ],
-      "explanation": "Gradients must exist (after backward) before they can be clipped, and they must be clipped before the optimizer consumes them. The scheduler updates the LR for the next step after the update. Zeroing gradients (or letting the next backward overwrite them) prepares the next iteration; with gradient accumulation you would run several forward/backward passes before the clip.",
+      "explanation": "Gradients must exist (after backward) before they can be clipped, and they must be clipped before the optimizer consumes them. The scheduler then sets the LR for the next step; calling it before optimizer.step() would skip the first value of the schedule (PyTorch warns about this). With gradient accumulation you would run several forward/backward passes before the clip.",
       "ref": "Gradient clipping"
     },
     {

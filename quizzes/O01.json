@@ -22,32 +22,32 @@
     {
       "id": "O01-q02",
       "type": "mcq",
-      "difficulty": 1,
-      "prompt": "Which stage puts most of a model's factual knowledge and general skill into its weights?",
+      "difficulty": 2,
+      "prompt": "DeepSeek-V4 (2026) trained more than ten domain specialists, each with SFT and then GRPO RL. How did DeepSeek turn them into the single model it released?",
       "options": [
         {
-          "text": "Pretraining",
+          "text": "It trained one student by on-policy distillation from all the specialists",
           "correct": true,
-          "why": "Right. Next-token prediction over trillions of tokens is where the model sees almost all the text it will ever learn from; later stages mostly select, format and sharpen."
+          "why": "Right. The student generates its own text, every specialist scores each token, and the student minimizes a weighted reverse KL to the specialists' next-token distributions. This replaced the mixed RL stage of V3.2."
         },
         {
-          "text": "SFT",
+          "text": "It averaged the specialists' weights into one model (model souping)",
           "correct": false,
-          "why": "SFT uses millions of examples at most (a few billion tokens), under 0.1% of pretraining tokens. It teaches the chat format and instruction following, not most of the knowledge. The misconception is that 'teaching the model' happens when you show it answers."
+          "why": "Weight averaging is the older, cheaper way to combine checkpoints (OLMo 2 souped mid-training runs, SmolLM3 merged checkpoints). It works best for close checkpoints of one run; RL specialists drift apart and averaging blurs their skills. V4 distills instead."
         },
         {
-          "text": "Preference optimization (DPO / RLHF)",
+          "text": "It kept every specialist and added a router that picks one per prompt",
           "correct": false,
-          "why": "Preference data tells the model which of two answers is better. That shapes style and helpfulness, but the comparisons carry very little new factual information."
+          "why": "This confuses an ensemble of whole models with mixture-of-experts. MoE experts are small MLPs inside one network, chosen per token. Shipping ten full models behind a router would multiply serving memory; V4 ships one set of weights."
         },
         {
-          "text": "Serving",
+          "text": "It pooled the specialists' SFT data and ran one SFT on the union",
           "correct": false,
-          "why": "Serving does not change the weights' knowledge at all; it changes latency, throughput and memory (quantization, batching, KV cache). The confusion is between how well a model runs and what it knows."
+          "why": "That copies the specialists' starting data, not what they learned in RL, which lives in their policies. On-policy distillation transfers the RL gains by scoring the student's own samples, which SFT on fixed data cannot do."
         }
       ],
-      "explanation": "Pretraining is $\\sim 10^{24}$ FLOPs over 10-40T tokens for a 32B-class model; it sets the knowledge ceiling. Everything after it uses orders of magnitude fewer tokens and mainly changes behaviour.",
-      "ref": "Stage by stage: what changes"
+      "explanation": "The 2026 post-training shape is 'specialists, then distill': train each domain expert with SFT + RL, then train one student on its own samples to match all experts token by token (DeepSeek-V4, Kimi K3, Nemotron 3 Ultra). The student gets the dense signal of SFT and the on-policy property of RL.",
+      "ref": "SFT, preference optimization and RL"
     },
     {
       "id": "O01-q03",
@@ -281,7 +281,7 @@
         {
           "text": "A single model can offer both thinking and non-thinking modes",
           "correct": true,
-          "why": "Correct. Qwen3 and SmolLM3 switch modes through the chat template (e.g. /think and /no_think)."
+          "why": "Correct. Qwen3 and SmolLM3 switch modes through the chat template (/think and /no_think); in 2026 one model usually offers graded effort levels instead, e.g. DeepSeek-V4's Non-think / High / Max."
         },
         {
           "text": "Reasoning models are always better choices than instruct models for every task",
@@ -296,7 +296,7 @@
       "id": "O01-q11",
       "type": "mcq",
       "difficulty": 2,
-      "prompt": "Chinchilla-optimal for 32B is ~640B tokens, yet modern 32B models train on 10-36T tokens. Why?",
+      "prompt": "Chinchilla-optimal for 32B is ~640B tokens, yet modern ~32B models train on 6-36T tokens. Why?",
       "options": [
         {
           "text": "Inference cost scales with model size, so a smaller model trained longer is cheaper to serve for the same quality",
@@ -349,7 +349,7 @@
           "why": "A permissive license on the weights says nothing about whether the training data and code are released."
         }
       ],
-      "explanation": "Fully open (OLMo, SmolLM, Marin) > open-weight (DeepSeek, Qwen, Llama, Kimi, gpt-oss) > closed (Claude, GPT, Gemini) in terms of what you can learn about *how* the model was built.",
+      "explanation": "Fully open (OLMo, SmolLM, Marin, NVIDIA Nemotron 3) > open-weight (DeepSeek, Qwen, Llama, Kimi, gpt-oss) > closed (Claude, GPT, Gemini) in terms of what you can learn about *how* the model was built.",
       "ref": "Fully open labs"
     },
     {
@@ -416,13 +416,13 @@
       "type": "free",
       "difficulty": 3,
       "prompt": "A colleague says: 'Post-training is a rounding error in the budget, so we should put all our effort into pretraining.' Using numbers from real reports, argue where they are right and where they are wrong.",
-      "reference_answer": "They are right about compute for a classic chat model: DeepSeek-V3's table shows pretraining at 2,664K of 2,788K H800-hours (~96%), context extension ~4%, and post-training only 5K hours (~0.2%). SmolLM3's SFT used ~8B tokens versus 11.2T pretraining tokens (<0.1%). Pretraining also sets the knowledge ceiling. But they are wrong in three ways. (1) RL for reasoning models is no longer tiny: R1's RL stage was reported at ~$294K on 512 H800s, and OLMo 3.1 Think 32B's RL extension ran ~113K GPU-hours; RL is inference-bound and its share is growing. (2) Post-training determines behaviour users actually see: InstructGPT's 1.3B RLHF model beat 175B GPT-3 base in human preference. (3) The real cost of post-training is people and iteration (data curation, reward/verifier building, evals), not FLOPs. So: put most compute into pretraining, but budget real compute for RL and most of the team's time for data and post-training.",
+      "reference_answer": "They are right about compute for a classic chat model: DeepSeek-V3's table shows pretraining at 2,664K of 2,788K H800-hours (~96%), context extension ~4%, and post-training only 5K hours (~0.2%). SmolLM3's SFT used ~8B tokens versus 11.2T pretraining tokens (<0.1%). Pretraining also sets the knowledge ceiling. But they are wrong in three ways. (1) RL is no longer tiny: R1's RL stage was reported at ~$294K on 512 H800s, OLMo 3.1 Think 32B's RL extension ran ~113K GPU-hours, and DeepSeek-V3.2 reported a post-training budget above 10% of its pretraining cost; RL is inference-bound (long rollouts) and now mostly agentic, so it also needs sandboxes. (2) Post-training determines the behaviour users see: InstructGPT's 1.3B RLHF model beat the 175B GPT-3 base in human preference. (3) The real cost of post-training is people and iteration (data curation, reward models, verifiers and environments, evals), not FLOPs. So: put most compute into pretraining, but budget 10%+ for RL and most of the team's time for data and post-training.",
       "rubric": [
-        "Cites a concrete compute split showing pretraining dominates for a chat model (e.g. DeepSeek-V3 ~96% pretraining, ~0.2% post-training)",
-        "Notes that RL for reasoning models is a growing, non-trivial compute line with a number or example (R1 RL, OLMo 3.1 RL)",
-        "Explains why RL is expensive (rollout generation / inference-bound)",
+        "Cites a concrete compute split showing pretraining dominates for a classic chat model (e.g. DeepSeek-V3 ~96% pretraining, ~0.2% post-training)",
+        "Shows that RL is now a large compute line with a number (e.g. DeepSeek-V3.2 post-training >10% of pretraining cost, OLMo 3.1 RL ~113K GPU-hours, R1 RL ~$294K)",
+        "Explains why RL is expensive (rollout generation is inference-bound; agentic rollouts need sandboxes)",
         "Argues that post-training controls user-visible behaviour (e.g. InstructGPT 1.3B vs 175B)",
-        "Mentions that post-training cost is mostly people/data/eval time rather than FLOPs"
+        "Mentions that post-training cost is mostly people/data/environment/eval time rather than FLOPs"
       ],
       "explanation": "The key is separating compute share from importance. Pretraining dominates compute for chat models, but RL is growing and post-training dominates behaviour and human effort.",
       "ref": "What each stage costs"
@@ -432,13 +432,13 @@
       "type": "free",
       "difficulty": 2,
       "prompt": "Explain how one pretraining run can yield a base model, an instruct model and a reasoning model. For each, say what training produced it and give one situation where you would choose it.",
-      "reference_answer": "All three share the same architecture and pretraining (+ mid-training) run. The base model is the checkpoint right after pretraining/mid-training: a document continuer, used for few-shot/log-likelihood evals and as the starting point for fine-tuning or continued pretraining (choose it when you will fine-tune it yourself). The instruct model is base + SFT on prompt/response pairs with a chat template + preference optimization (DPO/RLHF), sometimes light RL; it answers directly and stops (choose it for low-latency chat, extraction, simple tool use). The reasoning model is trained with long chain-of-thought SFT and RL with verifiable rewards (or R1-Zero style RL directly from base, or distillation of traces from a bigger reasoner); it thinks for many tokens before answering (choose it for hard math, code, multi-step agentic tasks where accuracy beats latency). Some families ship separate models (OLMo 3 Base/Instruct/Think), others one hybrid model with thinking on/off (Qwen3, SmolLM3).",
+      "reference_answer": "All three share the same architecture and pretraining (+ mid-training) run. The base model is the checkpoint right after pretraining/mid-training: a document continuer, used for few-shot/log-likelihood evals and as the starting point for fine-tuning or continued pretraining (choose it when you will fine-tune it yourself). The instruct model is base + SFT on prompt/response pairs with a chat template + preference optimization (DPO/RLHF), sometimes light RL; it answers directly and stops (choose it for low-latency chat, extraction, simple tool use). The reasoning model is trained with long chain-of-thought SFT and RL with verifiable rewards (or R1-Zero style RL directly from base, or distillation of traces from a bigger reasoner); it thinks for many tokens before answering (choose it for hard math, code, multi-step agentic tasks where accuracy beats latency). Some families ship separate models (OLMo 3 Base/Instruct/Think, Qwen3-2507 Instruct/Thinking), others one model with thinking on/off (Qwen3, SmolLM3) or, the 2026 default, with graded effort levels (DeepSeek-V4 Non-think/High/Max, Qwen3.8 reasoning_effort).",
       "rubric": [
         "States that all three share architecture and pretraining; differences come from post-training",
         "Base: pretraining/mid-training only, continues documents; sensible use case (fine-tuning, few-shot eval)",
         "Instruct: SFT + preference optimization; answers directly; sensible use case",
         "Reasoning: long-CoT SFT and/or RL with verifiable rewards (or distillation); spends inference tokens to gain accuracy; sensible use case",
-        "Mentions separate vs hybrid packaging (e.g. OLMo 3 variants vs Qwen3 thinking mode)"
+        "Mentions packaging: separate models (e.g. OLMo 3 variants) vs one model with a thinking switch or effort levels (e.g. Qwen3, DeepSeek-V4)"
       ],
       "explanation": "The point is that behaviour, not architecture, separates the three; post-training is what you change.",
       "ref": "Base, instruct and reasoning models"
@@ -500,7 +500,7 @@
           "why": "Chat preference pairs mostly shape style and helpfulness; they do not teach multi-step verified reasoning."
         }
       ],
-      "explanation": "Distillation then RLVR is the small-team default. Big labs use large RL because they are building the teacher; you can often borrow one (respecting licenses).",
+      "explanation": "Distillation then RLVR is the small-team default. Big labs use large RL because they are building the teacher; you can often borrow one (respecting licenses). If the teacher shares your tokenizer, on-policy distillation (the teacher scores your model's own samples token by token) is a stronger and still cheap variant of the first step.",
       "ref": "Reasoning (\"thinking\") model"
     }
   ]

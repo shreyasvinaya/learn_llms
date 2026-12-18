@@ -8,10 +8,26 @@
       "ref": "What looping buys and what it costs",
       "prompt": "You replace a 64-layer dense model by a looped model with 16 unique layers run 4 times (same width, same attention shape). Which resource does this clearly reduce?",
       "options": [
-        {"text": "FLOPs per generated token", "correct": false, "why": "This is the most common confusion. Each token still passes through 16 x 4 = 64 layer applications, so FLOPs per token are the same as the 64-layer model. Looping trades parameters for repeated compute; it does not remove compute."},
-        {"text": "Memory for the model weights", "correct": true, "why": "Correct. Only 16 layers of weights exist, a quarter of the dense model, so the model fits in less GPU memory and is cheaper to store and ship."},
-        {"text": "KV-cache size at long context", "correct": false, "why": "Each loop of each layer produces its own keys and values, so a naive looped model caches 64 layers' worth, the same as the dense model. Only cache-sharing tricks (e.g. Ouro's last-loop reuse at decode) reduce it."},
-        {"text": "Activation memory in training with full backpropagation through all loops", "correct": false, "why": "Full backprop must store activations for all 64 layer applications, just like the dense model. Only truncated backprop (gradients through the last k loops) caps this, and that is a separate choice."}
+        {
+          "text": "FLOPs per generated token",
+          "correct": false,
+          "why": "This is the most common confusion. Each token still passes through 16 x 4 = 64 layer applications, so FLOPs per token are the same as the 64-layer model. Looping trades parameters for repeated compute; it does not remove compute."
+        },
+        {
+          "text": "Memory for the model weights",
+          "correct": true,
+          "why": "Correct. Only 16 layers of weights exist, a quarter of the dense model, so the model fits in less GPU memory and is cheaper to store and ship."
+        },
+        {
+          "text": "KV-cache size at long context",
+          "correct": false,
+          "why": "Each loop of each layer produces its own keys and values, so a naive looped model caches 64 layers' worth, the same as the dense model. Only cache-sharing tricks (e.g. Ouro's last-loop reuse at decode) reduce it."
+        },
+        {
+          "text": "Activation memory in training with full backpropagation through all loops",
+          "correct": false,
+          "why": "Full backprop must store activations for all 64 layer applications, just like the dense model. Only truncated backprop (gradients through the last k loops) caps this, and that is a separate choice."
+        }
       ],
       "explanation": "Separate three resources: weights scale with unique layers (16), while FLOPs and the naive KV cache scale with effective depth (16 x 4 = 64). Looping saves parameters and weight memory; it does not save compute and, by default, does not save KV cache."
     },
@@ -22,10 +38,26 @@
       "ref": "Recurrent depth with input injection (Huginn)",
       "prompt": "In Huginn, the core block computes $s_i = R(e, s_{i-1})$, re-injecting the prelude output $e$ at every iteration. Why inject $e$ every time instead of only using it to initialize $s_0$?",
       "options": [
-        {"text": "So the state stays conditioned on the input however many loops run, instead of drifting away from the question after many iterations", "correct": true, "why": "Correct. With injection, each step is a map from (state, input) to state, so the iteration can converge to an input-dependent answer and the model does not 'forget' the input after 32+ loops. It also lets $s_0$ be random noise."},
-        {"text": "Because the KV cache of the prelude would otherwise be lost", "correct": false, "why": "This mixes up caching with the forward computation. Injection is about what information each core step sees, not about storing keys and values."},
-        {"text": "To reduce the parameter count of the core block", "correct": false, "why": "Injection actually adds parameters (the adapter matrix from 2d to d). Its purpose is conditioning, not saving parameters."},
-        {"text": "Because concatenating $e$ is how positional information enters the core", "correct": false, "why": "Position comes from the attention mechanism's positional encoding (e.g. RoPE, M08) inside the blocks. Injection carries the content of the input, not its positions."}
+        {
+          "text": "So the state stays conditioned on the input however many loops run, instead of drifting away from the question after many iterations",
+          "correct": true,
+          "why": "Correct. With injection, each step is a map from (state, input) to state, so the iteration can converge to an input-dependent answer and the model does not 'forget' the input after 32+ loops. It also lets $s_0$ be random noise."
+        },
+        {
+          "text": "Because the KV cache of the prelude would otherwise be lost",
+          "correct": false,
+          "why": "This mixes up caching with the forward computation. Injection is about what information each core step sees, not about storing keys and values."
+        },
+        {
+          "text": "To reduce the parameter count of the core block",
+          "correct": false,
+          "why": "Injection actually adds parameters (the adapter matrix from 2d to d). Its purpose is conditioning, not saving parameters."
+        },
+        {
+          "text": "Because concatenating $e$ is how positional information enters the core",
+          "correct": false,
+          "why": "Position comes from the attention mechanism's positional encoding (e.g. RoPE, M08) inside the blocks. Injection carries the content of the input, not its positions."
+        }
       ],
       "explanation": "Huginn starts from random $s_0$ and applies $s_i = \\text{Blocks}(A[s_{i-1}; e])$. Because $e$ enters every step, the recurrence is a fixed input-conditioned map, which is what makes running more or fewer loops at inference meaningful and stable."
     },
@@ -39,10 +71,22 @@
       "tolerance": 0.03,
       "unit": "billion parameters",
       "common_errors": [
-        {"value": 24, "why": "You counted only the 16 core loops (16 x 1.5B) and forgot that the prelude, coda and head run once per token too: add 2.0B."},
-        {"value": 56, "why": "You multiplied the whole 3.5B model by 16. Only the core is looped; the prelude and coda run once."},
-        {"value": 52, "why": "That is the FLOPs in GFLOP per token, 2 x 26B. A dense model uses 2N FLOPs per token, so the equivalent dense size is N = 26B, not 52B."},
-        {"value": 3.5, "why": "That is the parameter count. Compute grows with the number of loops even though parameters do not."}
+        {
+          "value": 24,
+          "why": "You counted only the 16 core loops (16 x 1.5B) and forgot that the prelude, coda and head run once per token too: add 2.0B."
+        },
+        {
+          "value": 56,
+          "why": "You multiplied the whole 3.5B model by 16. Only the core is looped; the prelude and coda run once."
+        },
+        {
+          "value": 52,
+          "why": "That is the FLOPs in GFLOP per token, 2 x 26B. A dense model uses 2N FLOPs per token, so the equivalent dense size is N = 26B, not 52B."
+        },
+        {
+          "value": 3.5,
+          "why": "That is the parameter count. Compute grows with the number of loops even though parameters do not."
+        }
       ],
       "explanation": "FLOPs per token $\\approx 2(N_{outer} + r N_{core}) = 2(2.0 + 16 \\times 1.5) \\times 10^9 = 2 \\times 26 \\times 10^9$. A dense model costs $2N$, so the equivalent dense size is $N = 26$B. At $r = 32$ the same arithmetic gives 50B, matching the paper's 'computation load equivalent to 50 billion parameters'."
     },
@@ -53,10 +97,26 @@
       "ref": "Recurrent depth with input injection (Huginn)",
       "prompt": "Huginn trains with truncated backpropagation: the first $r - k$ core iterations run without gradients and only the last $k = 8$ get gradients. How can the **prelude** still learn, given that it runs before all the no-gradient iterations?",
       "options": [
-        {"text": "It cannot; the prelude is frozen after initialization", "correct": false, "why": "This assumes the only path from the prelude to the loss goes through $s_0$. In Huginn the prelude output $e$ also enters every iteration, including the last $k$ ones with gradients."},
-        {"text": "Because $e$ is injected into each of the last $k$ iterations, gradients reach the prelude through those injections", "correct": true, "why": "Correct. The no-grad steps only cut the path through the early states; the direct path from $e$ into the last $k$ steps still carries gradient to the prelude."},
-        {"text": "Through a separate auxiliary loss on the prelude output", "correct": false, "why": "No auxiliary loss is needed. This option guesses a fix for a problem that input injection already solves."},
-        {"text": "Because the random initial state $s_0$ carries gradients from the prelude", "correct": false, "why": "$s_0$ is sampled noise and does not depend on the prelude at all, so no gradient flows through it."}
+        {
+          "text": "It cannot; the prelude is frozen after initialization",
+          "correct": false,
+          "why": "This assumes the only path from the prelude to the loss goes through $s_0$. In Huginn the prelude output $e$ also enters every iteration, including the last $k$ ones with gradients."
+        },
+        {
+          "text": "Because $e$ is injected into each of the last $k$ iterations, gradients reach the prelude through those injections",
+          "correct": true,
+          "why": "Correct. The no-grad steps only cut the path through the early states; the direct path from $e$ into the last $k$ steps still carries gradient to the prelude."
+        },
+        {
+          "text": "Through a separate auxiliary loss on the prelude output",
+          "correct": false,
+          "why": "No auxiliary loss is needed. This option guesses a fix for a problem that input injection already solves."
+        },
+        {
+          "text": "Because the random initial state $s_0$ carries gradients from the prelude",
+          "correct": false,
+          "why": "$s_0$ is sampled noise and does not depend on the prelude at all, so no gradient flows through it."
+        }
       ],
       "explanation": "Truncation fixes training memory at $k$ core steps for any $r$. It cuts the gradient path through the early states, but because the input embedding $e$ is re-injected at every step, the prelude still receives gradient from each of the last $k$ iterations. This is one more reason input injection matters."
     },
@@ -70,10 +130,22 @@
       "tolerance": 0.02,
       "unit": "GiB",
       "common_errors": [
-        {"value": 3, "why": "You used the 12 unique layers. Each loop of each layer computes its own keys and values, so the cache scales with effective depth, 12 x 4 = 48 layers."},
-        {"value": 6, "why": "You forgot the factor 2: the cache stores both K and V."},
-        {"value": 12.88, "why": "That is GB (10^9 bytes). The question asks for GiB (2^30 bytes): 12,884,901,888 / 2^30 = 12.0."},
-        {"value": 24, "why": "You used 4 bytes per element (fp32). bf16 is 2 bytes."}
+        {
+          "value": 3,
+          "why": "You used the 12 unique layers. Each loop of each layer computes its own keys and values, so the cache scales with effective depth, 12 x 4 = 48 layers."
+        },
+        {
+          "value": 6,
+          "why": "You forgot the factor 2: the cache stores both K and V."
+        },
+        {
+          "value": 12.88,
+          "why": "That is GB (10^9 bytes). The question asks for GiB (2^30 bytes): 12,884,901,888 / 2^30 = 12.0."
+        },
+        {
+          "value": 24,
+          "why": "You used 4 bytes per element (fp32). bf16 is 2 bytes."
+        }
       ],
       "explanation": "Bytes per token per effective layer: $2 \\times 8 \\times 128 \\times 2 = 4{,}096$. Effective layers: $12 \\times 4 = 48$. Total: $48 \\times 4{,}096 \\times 65{,}536 = 12{,}884{,}901{,}888$ bytes $= 12.0$ GiB. Looping cut weights by 4x but not the cache; Ouro-style last-loop reuse at decode would bring it to 3 GiB."
     },
@@ -84,10 +156,26 @@
       "ref": "Ouro / LoopLM: looping in pretraining at trillions of tokens",
       "prompt": "Ouro trains an exit gate with the loss $\\sum_t p(t)\\,\\ell^{(t)} - \\beta H(p)$. What goes wrong if you set $\\beta = 0$?",
       "options": [
-        {"text": "The gate learns to always exit at the first loop to save compute", "correct": false, "why": "This assumes the loss rewards saving compute. Nothing in the expected-loss term penalizes depth; deeper loops usually have lower loss, so the gate moves toward the last loop, not the first."},
-        {"text": "Probability mass collapses onto the deepest loop: deeper steps get lower loss, so they get more weight and more gradient, which lowers their loss further", "correct": true, "why": "Correct. This is the self-reinforcing collapse the paper describes. The entropy bonus keeps the exit distribution spread so depth can follow input difficulty."},
-        {"text": "Training diverges because the survival product $S_t$ underflows", "correct": false, "why": "With only 4 loops the product of a few probabilities cannot underflow. The issue is the optimization dynamics of the gate, not numerics."},
-        {"text": "Nothing important; the entropy term only speeds up convergence", "correct": false, "why": "This treats the entropy term as a minor regularizer. Without it, adaptive depth stops being adaptive: every token uses the maximum depth."}
+        {
+          "text": "The gate learns to always exit at the first loop to save compute",
+          "correct": false,
+          "why": "This assumes the loss rewards saving compute. Nothing in the expected-loss term penalizes depth; deeper loops usually have lower loss, so the gate moves toward the last loop, not the first."
+        },
+        {
+          "text": "Probability mass collapses onto the deepest loop: deeper steps get lower loss, so they get more weight and more gradient, which lowers their loss further",
+          "correct": true,
+          "why": "Correct. This is the self-reinforcing collapse the paper describes. The entropy bonus keeps the exit distribution spread so depth can follow input difficulty."
+        },
+        {
+          "text": "Training diverges because the survival product $S_t$ underflows",
+          "correct": false,
+          "why": "With only 4 loops the product of a few probabilities cannot underflow. The issue is the optimization dynamics of the gate, not numerics."
+        },
+        {
+          "text": "Nothing important; the entropy term only speeds up convergence",
+          "correct": false,
+          "why": "This treats the entropy term as a minor regularizer. Without it, adaptive depth stops being adaptive: every token uses the maximum depth."
+        }
       ],
       "explanation": "Under pure expected loss, later loops tend to have lower loss, so the gradient shifts mass to them; those loops then get more training signal and improve further. The entropy term $-\\beta H(p)$ (like a KL to a uniform prior over exit steps) resists this collapse. A second stage then trains only the gate with the LM frozen."
     },
@@ -98,11 +186,31 @@
       "ref": "Comparing latent and token reasoning",
       "prompt": "Why do the open frontier reasoning models of 2025-2026 (DeepSeek-R1, Qwen3, gpt-oss, Kimi K2 Thinking) reason in written tokens rather than continuous latent thoughts? Select all that apply.",
       "options": [
-        {"text": "Token reasoning can be trained with RL on verifiable rewards using ordinary sampling", "correct": true, "why": "Correct. RLVR (M17) samples token sequences and reinforces the good ones. RL over continuous thoughts is an open problem."},
-        {"text": "Token CoT trains with teacher forcing on all positions in parallel, while Coconut needs n + 1 sequential forward passes for n thoughts", "correct": true, "why": "Correct. Each continuous thought is the input to the next, so latent chains cannot be teacher-forced."},
-        {"text": "Written reasoning can be read and monitored, which labs value for safety", "correct": true, "why": "Correct. The 2025 CoT-monitorability position paper argues this legibility is a valuable and fragile safety property."},
-        {"text": "A sampled token carries more information than a hidden state", "correct": false, "why": "Backwards. A token carries at most log2(V), about 17 bits for V = 151,936; a 5,120-wide bf16 hidden state is 81,920 bits. Latent reasoning has more bandwidth; it loses on trainability and legibility."},
-        {"text": "Coconut was shown to be worse than CoT on every task", "correct": false, "why": "Overgeneralization. Coconut beat CoT on ProsQA (97.0% vs 77.5%) with fewer tokens, though it trailed on GSM8K (34.1% vs 42.9%)."}
+        {
+          "text": "Token reasoning can be trained with RL on verifiable rewards using ordinary sampling",
+          "correct": true,
+          "why": "Correct. RLVR (M17) samples token sequences and reinforces the good ones. RL over continuous thoughts is an open problem."
+        },
+        {
+          "text": "Token CoT trains with teacher forcing on all positions in parallel, while Coconut needs n + 1 sequential forward passes for n thoughts",
+          "correct": true,
+          "why": "Correct. Each continuous thought is the input to the next, so latent chains cannot be teacher-forced."
+        },
+        {
+          "text": "Written reasoning can be read and monitored, which labs value for safety",
+          "correct": true,
+          "why": "Correct. The 2025 CoT-monitorability position paper argues this legibility is a valuable and fragile safety property."
+        },
+        {
+          "text": "A sampled token carries more information than a hidden state",
+          "correct": false,
+          "why": "Backwards. A token carries at most log2(V), about 17 bits for V = 151,936; a 5,120-wide bf16 hidden state is 81,920 bits. Latent reasoning has more bandwidth; it loses on trainability and legibility."
+        },
+        {
+          "text": "Coconut was shown to be worse than CoT on every task",
+          "correct": false,
+          "why": "Overgeneralization. Coconut beat CoT on ProsQA (97.0% vs 77.5%) with fewer tokens, though it trailed on GSM8K (34.1% vs 42.9%)."
+        }
       ],
       "explanation": "Latent reasoning has a much wider channel and can hold several candidate steps at once, but token reasoning wins on training (teacher forcing, RL with sampling), tooling and inspectability. That is why every shipped open reasoning model writes its reasoning."
     },
@@ -110,15 +218,31 @@
       "id": "M20-q08",
       "type": "mcq",
       "difficulty": 1,
-      "ref": "Coconut: continuous thoughts",
-      "prompt": "What exactly is a 'continuous thought' in Coconut?",
+      "ref": "LLaDA, Mercury, Gemini Diffusion and the 2026 shift to conversion",
+      "prompt": "You want a fast-decoding diffusion variant of a strong 30B-class model. Which route did the strongest diffusion LMs of late 2025-2026 (LLaDA2.0-flash 100B, DiffusionGemma) take?",
       "options": [
-        {"text": "The model's last hidden state, fed back directly as the next input embedding without sampling a token", "correct": true, "why": "Correct. Between <bot> and <eot> the model skips the vocabulary projection and sampling, so the whole hidden state is passed forward."},
-        {"text": "A token sampled at high temperature that is hidden from the user", "correct": false, "why": "This describes hidden token reasoning (like a hidden CoT). Coconut's thoughts are never tokens at all."},
-        {"text": "An extra loop of the same layers at the same position, as in recurrent-depth models", "correct": false, "why": "That is latent reasoning in depth (Huginn, Ouro). Coconut adds latent positions in the sequence, each a full forward pass."},
-        {"text": "A soft mixture of token embeddings weighted by the output probabilities", "correct": false, "why": "This is a plausible variant other papers explore, but Coconut feeds back the raw last hidden state, not a probability-weighted embedding."}
+        {
+          "text": "Start from a pretrained autoregressive model and continue training it with a masked-diffusion objective, changing the block size on a schedule",
+          "correct": true,
+          "why": "Correct. The AR model already knows the language; conversion only teaches it to denoise blocks bidirectionally. LLaDA2.0 grows the block size, runs full-sequence diffusion, then shrinks back to small blocks; DiffusionGemma used under 10% of its AR parent's training tokens."
+        },
+        {
+          "text": "Pretrain a diffusion model from scratch on more tokens than the AR model, because diffusion needs knowledge learned bidirectionally from the start",
+          "correct": false,
+          "why": "This is what LLaDA 8B did in early 2025, and it worked at 8B, but it is the expensive route. At 100B scale LLaDA2.0 converted AR checkpoints instead, because the knowledge in AR weights transfers and only the decoding mode has to be learned."
+        },
+        {
+          "text": "Train a BERT-style encoder with a fixed 15% mask rate on the AR model's outputs",
+          "correct": false,
+          "why": "A fixed 15% mask never teaches the model to write from an all-mask canvas, so it is not a generative model. Masked diffusion samples the mask ratio over the whole range [0, 1]."
+        },
+        {
+          "text": "Add a diffusion loss to the AR model but keep its causal attention mask everywhere",
+          "correct": false,
+          "why": "Denoising a block means each masked position must see the other positions of its block, including later ones. Conversion makes attention bidirectional inside a block and keeps it causal across blocks, which is also what allows KV caching of finished blocks."
+        }
       ],
-      "explanation": "Coconut sets the next input embedding equal to the last hidden state $h_t$. It is trained with a curriculum that gradually replaces written reasoning steps by continuous thoughts; because no sampling happens, the latent chain is differentiable."
+      "explanation": "Since late 2025, large diffusion LMs are made by conversion: LLaDA2.0 (Dec 2025) converts AR MoE checkpoints with a warmup-stable-decay schedule over block size and ships 16B and 100B models; DiffusionGemma (Jul 2026) converts Gemma 4 26B-A4B with SFT then RL plus sampler distillation, using under 10% of the AR training tokens, and still supports AR decoding. Pretraining from scratch (LLaDA 8B) proved the idea but is not the efficient route."
     },
     {
       "id": "M20-q09",
@@ -127,10 +251,26 @@
       "ref": "Masked diffusion: the training objective",
       "prompt": "LLaDA's loss is $-\\mathbb{E}_{t}\\big[\\tfrac{1}{t}\\sum_i \\mathbf{1}[x_t^i = M]\\log p_\\theta(x_0^i \\mid x_t)\\big]$ with $t \\sim U[0,1]$. How does it differ from BERT's masked-LM loss in a way that matters for generation?",
       "options": [
-        {"text": "It uses a causal mask, so it can generate left to right", "correct": false, "why": "Masked diffusion uses bidirectional attention, like BERT. Generation comes from iterative unmasking, not from a causal mask."},
-        {"text": "It computes the loss on all tokens, not only masked ones", "correct": false, "why": "The indicator restricts the loss to masked positions, just as in BERT. The difference lies elsewhere."},
-        {"text": "The mask ratio is random over [0, 1] and weighted by 1/t, which makes the loss an upper bound on the negative log-likelihood, so the model is a proper generative model that can start from all masks", "correct": true, "why": "Correct. BERT always masks about 15% and never learns to write from nothing; random t covers every ratio up to fully masked, and the 1/t weight gives a likelihood bound."},
-        {"text": "It predicts noise added to embeddings, as image diffusion predicts Gaussian noise", "correct": false, "why": "This carries over continuous image diffusion. Masked (discrete) diffusion corrupts by masking tokens and predicts the original tokens with cross-entropy."}
+        {
+          "text": "It uses a causal mask, so it can generate left to right",
+          "correct": false,
+          "why": "Masked diffusion uses bidirectional attention, like BERT. Generation comes from iterative unmasking, not from a causal mask."
+        },
+        {
+          "text": "It computes the loss on all tokens, not only masked ones",
+          "correct": false,
+          "why": "The indicator restricts the loss to masked positions, just as in BERT. The difference lies elsewhere."
+        },
+        {
+          "text": "The mask ratio is random over [0, 1] and weighted by 1/t, which makes the loss an upper bound on the negative log-likelihood, so the model is a proper generative model that can start from all masks",
+          "correct": true,
+          "why": "Correct. BERT always masks about 15% and never learns to write from nothing; random t covers every ratio up to fully masked, and the 1/t weight gives a likelihood bound."
+        },
+        {
+          "text": "It predicts noise added to embeddings, as image diffusion predicts Gaussian noise",
+          "correct": false,
+          "why": "This carries over continuous image diffusion. Masked (discrete) diffusion corrupts by masking tokens and predicts the original tokens with cross-entropy."
+        }
       ],
       "explanation": "Sampling $t$ uniformly trains the model to fill any fraction of blanks, including all of them (generation from scratch). The $1/t$ weight makes $\\mathcal{L}$ an upper bound on $-\\log p_\\theta(x_0)$, so you can compare it with an AR model's loss and the model defines a distribution over text."
     },
@@ -144,10 +284,22 @@
       "tolerance": 0.03,
       "unit": "tokens/s",
       "common_errors": [
-        {"value": 209.4, "why": "That is the autoregressive limit: one full weight read (4.78 ms) per token. The diffusion model commits 4 tokens per weight read."},
-        {"value": 26800, "why": "You assumed all 128 tokens come out of a single step. The block takes 32 steps, each costing a full weight read."},
-        {"value": 966, "why": "You used the compute time (4.14 ms) as the step time. Here the weight read (4.78 ms) is longer, so the step is memory-bound; take the max."},
-        {"value": 1931, "why": "You assumed 100% compute utilization and also used compute time; the step time is the max of 4.78 ms (memory) and 4.14 ms (compute at 50%)."}
+        {
+          "value": 209.4,
+          "why": "That is the autoregressive limit: one full weight read (4.78 ms) per token. The diffusion model commits 4 tokens per weight read."
+        },
+        {
+          "value": 26800,
+          "why": "You assumed all 128 tokens come out of a single step. The block takes 32 steps, each costing a full weight read."
+        },
+        {
+          "value": 966,
+          "why": "You used the compute time (4.14 ms) as the step time. Here the weight read (4.78 ms) is longer, so the step is memory-bound; take the max."
+        },
+        {
+          "value": 1931,
+          "why": "You assumed 100% compute utilization and also used compute time; the step time is the max of 4.78 ms (memory) and 4.14 ms (compute at 50%)."
+        }
       ],
       "explanation": "Weight read per step: $16 \\times 10^9 / 3.35 \\times 10^{12} = 4.78$ ms. Compute per step: $2 \\times 8 \\times 10^9 \\times 128 = 2.05 \\times 10^{12}$ FLOP, which at $0.5 \\times 989$ TFLOP/s is 4.14 ms. Step time = max = 4.78 ms. Block time = $32 \\times 4.78 = 153$ ms for 128 tokens: about 837 tokens/s, 4x the AR limit of 209 tokens/s (128 tokens / 32 steps). Diffusion wins by doing useful work on many positions per weight read."
     },
@@ -158,10 +310,26 @@
       "ref": "Sampling: parallel unmasking and remasking",
       "prompt": "Why can a plain masked diffusion LM with full bidirectional attention not reuse a KV cache across denoising steps the way an AR model does, and what fixes it?",
       "options": [
-        {"text": "Because its vocabulary includes a mask token; removing the mask token fixes it", "correct": false, "why": "The mask token is how corruption works and has nothing to do with caching. Without it, masked diffusion does not exist."},
-        {"text": "Because when any token is unmasked, every other token's representation can change (attention is bidirectional), so cached keys and values go stale; block diffusion with causal attention across blocks lets earlier blocks be cached", "correct": true, "why": "Correct. In AR models, past tokens never see future tokens, so their K/V never change. Block diffusion restores that property between blocks."},
-        {"text": "Because diffusion models have no attention layers", "correct": false, "why": "LLaDA, Mercury and Gemini Diffusion are transformers. The issue is the attention mask, not its absence."},
-        {"text": "Because diffusion models use fp32 activations that are too large to cache", "correct": false, "why": "Precision is unrelated. Diffusion LMs run in bf16 like AR models; staleness of K/V is the actual problem."}
+        {
+          "text": "Because its vocabulary includes a mask token; removing the mask token fixes it",
+          "correct": false,
+          "why": "The mask token is how corruption works and has nothing to do with caching. Without it, masked diffusion does not exist."
+        },
+        {
+          "text": "Because when any token is unmasked, every other token's representation can change (attention is bidirectional), so cached keys and values go stale; block diffusion with causal attention across blocks lets earlier blocks be cached",
+          "correct": true,
+          "why": "Correct. In AR models, past tokens never see future tokens, so their K/V never change. Block diffusion restores that property between blocks."
+        },
+        {
+          "text": "Because diffusion models have no attention layers",
+          "correct": false,
+          "why": "LLaDA, Mercury and Gemini Diffusion are transformers. The issue is the attention mask, not its absence."
+        },
+        {
+          "text": "Because diffusion models use fp32 activations that are too large to cache",
+          "correct": false,
+          "why": "Precision is unrelated. Diffusion LMs run in bf16 like AR models; staleness of K/V is the actual problem."
+        }
       ],
       "explanation": "An AR model's causal mask means the K/V of position $i$ depend only on tokens $\\le i$ and never change. In bidirectional masked diffusion, every position attends to every other, so each unmasking step changes all K/V. Semi-autoregressive block sampling and Block Diffusion (BD3-LM) use causal attention across blocks so finished blocks can be cached."
     },
@@ -172,10 +340,26 @@
       "ref": "TTT layers: the hidden state is a model",
       "prompt": "A TTT-Linear layer keeps a matrix $W$ and updates it by one SGD step on $\\|W k_t - v_t\\|^2$ per token with learning rate $\\eta$. Which known layer is this?",
       "options": [
-        {"text": "Softmax attention with a KV cache", "correct": false, "why": "Softmax attention keeps every past key and value and does not compress them into a fixed matrix; TTT-Linear has a fixed-size state."},
-        {"text": "The delta rule (DeltaNet): $W_t = W_{t-1} - 2\\eta (W_{t-1}k_t - v_t)k_t^\\top$", "correct": true, "why": "Correct. The gradient of $\\|Wk - v\\|^2$ is $2(Wk - v)k^\\top$, which is exactly DeltaNet's overwrite-the-value-at-key-k update with $\\beta = 2\\eta$."},
-        {"text": "Plain linear attention: $W_t = W_{t-1} + v_t k_t^\\top$", "correct": false, "why": "Linear attention only adds outer products and never corrects what is stored. The error term $(W k_t - v_t)$ from the gradient is what makes it the delta rule."},
-        {"text": "A Mamba layer with input-dependent decay", "correct": false, "why": "Mamba's state update is a decayed sum without an error-correcting term. TTT-Linear's update is driven by prediction error."}
+        {
+          "text": "Softmax attention with a KV cache",
+          "correct": false,
+          "why": "Softmax attention keeps every past key and value and does not compress them into a fixed matrix; TTT-Linear has a fixed-size state."
+        },
+        {
+          "text": "The delta rule (DeltaNet): $W_t = W_{t-1} - 2\\eta (W_{t-1}k_t - v_t)k_t^\\top$",
+          "correct": true,
+          "why": "Correct. The gradient of $\\|Wk - v\\|^2$ is $2(Wk - v)k^\\top$, which is exactly DeltaNet's overwrite-the-value-at-key-k update with $\\beta = 2\\eta$."
+        },
+        {
+          "text": "Plain linear attention: $W_t = W_{t-1} + v_t k_t^\\top$",
+          "correct": false,
+          "why": "Linear attention only adds outer products and never corrects what is stored. The error term $(W k_t - v_t)$ from the gradient is what makes it the delta rule."
+        },
+        {
+          "text": "A Mamba layer with input-dependent decay",
+          "correct": false,
+          "why": "Mamba's state update is a decayed sum without an error-correcting term. TTT-Linear's update is driven by prediction error."
+        }
       ],
       "explanation": "With $f(k; W) = Wk$, $\\nabla_W \\|Wk_t - v_t\\|^2 = 2(Wk_t - v_t)k_t^\\top$, so one SGD step gives the delta rule. TTT generalizes this by letting the inner model be an MLP (TTT-MLP) and using other inner optimizers; Titans adds momentum and forgetting."
     },
@@ -186,10 +370,26 @@
       "ref": "Titans: surprise-driven neural memory",
       "prompt": "In Titans, what is the 'surprise' signal that drives writes to the neural memory?",
       "options": [
-        {"text": "The attention entropy of the current token", "correct": false, "why": "This sounds like a natural 'uncertainty' measure, but Titans does not use attention entropy. Surprise is defined on the memory's own loss."},
-        {"text": "The gradient of the memory's associative loss $\\|\\mathcal{M}(k_t) - v_t\\|^2$ with respect to its parameters (with momentum over past surprise)", "correct": true, "why": "Correct. A large gradient means the memory predicts this token's value badly, so it writes more. Momentum $\\eta_t$ carries past surprise forward, and $\\alpha_t$ forgets."},
-        {"text": "The language-model loss of the whole network on the next token", "correct": false, "why": "The LM loss trains the outer weights in pretraining. The memory's test-time update uses its own self-supervised key-value loss, which is available without labels."},
-        {"text": "A learned scalar that is fixed after pretraining", "correct": false, "why": "The gates $\\eta_t, \\theta_t, \\alpha_t$ are data-dependent, and the surprise itself is a gradient computed from each token at test time."}
+        {
+          "text": "The attention entropy of the current token",
+          "correct": false,
+          "why": "This sounds like a natural 'uncertainty' measure, but Titans does not use attention entropy. Surprise is defined on the memory's own loss."
+        },
+        {
+          "text": "The gradient of the memory's associative loss $\\|\\mathcal{M}(k_t) - v_t\\|^2$ with respect to its parameters (with momentum over past surprise)",
+          "correct": true,
+          "why": "Correct. A large gradient means the memory predicts this token's value badly, so it writes more. Momentum $\\eta_t$ carries past surprise forward, and $\\alpha_t$ forgets."
+        },
+        {
+          "text": "The language-model loss of the whole network on the next token",
+          "correct": false,
+          "why": "The LM loss trains the outer weights in pretraining. The memory's test-time update uses its own self-supervised key-value loss, which is available without labels."
+        },
+        {
+          "text": "A learned scalar that is fixed after pretraining",
+          "correct": false,
+          "why": "The gates $\\eta_t, \\theta_t, \\alpha_t$ are data-dependent, and the surprise itself is a gradient computed from each token at test time."
+        }
       ],
       "explanation": "Titans' update: $S_t = \\eta_t S_{t-1} - \\theta_t \\nabla \\ell(\\mathcal{M}_{t-1}; x_t)$, $\\mathcal{M}_t = (1 - \\alpha_t)\\mathcal{M}_{t-1} + S_t$. The gradient term is the momentary surprise; momentum lets one surprising event keep writing for several tokens."
     },
@@ -200,10 +400,26 @@
       "ref": "Native multimodality and unified tokenizers",
       "prompt": "Gemma 3 represents an image as 256 soft tokens from a frozen SigLIP encoder; Chameleon represents a 512x512 image as 1,024 discrete codebook tokens. Which capability does Chameleon's design give that Gemma 3's does not?",
       "options": [
-        {"text": "Generating images with the same next-token objective, because image tokens are in the output vocabulary", "correct": true, "why": "Correct. Discrete image tokens can be predicted by the LM head like text, so one model can output interleaved text and images."},
-        {"text": "Higher image fidelity, because discrete tokens lose no detail", "correct": false, "why": "Backwards: quantizing to an 8,192-entry codebook loses detail (Chameleon's tokenizer struggles with text in images). Continuous embeddings keep more."},
-        {"text": "Shorter sequences per image", "correct": false, "why": "Chameleon uses 1,024 tokens per image, four times Gemma 3's 256."},
-        {"text": "No need for any image tokenizer or encoder", "correct": false, "why": "Chameleon needs a learned VQ tokenizer; Gemma 3 needs a SigLIP encoder. Neither works on raw pixels directly."}
+        {
+          "text": "Generating images with the same next-token objective, because image tokens are in the output vocabulary",
+          "correct": true,
+          "why": "Correct. Discrete image tokens can be predicted by the LM head like text, so one model can output interleaved text and images."
+        },
+        {
+          "text": "Higher image fidelity, because discrete tokens lose no detail",
+          "correct": false,
+          "why": "Backwards: quantizing to an 8,192-entry codebook loses detail (Chameleon's tokenizer struggles with text in images). Continuous embeddings keep more."
+        },
+        {
+          "text": "Shorter sequences per image",
+          "correct": false,
+          "why": "Chameleon uses 1,024 tokens per image, four times Gemma 3's 256."
+        },
+        {
+          "text": "No need for any image tokenizer or encoder",
+          "correct": false,
+          "why": "Chameleon needs a learned VQ tokenizer; Gemma 3 needs a SigLIP encoder. Neither works on raw pixels directly."
+        }
       ],
       "explanation": "Late fusion (Gemma 3) is cheap and strong for understanding but cannot emit images. Early fusion with discrete tokens (Chameleon, Emu3) puts images in the vocabulary, so understanding and generation share one model, at the cost of long sequences, lossy tokens and harder training stability."
     },
@@ -228,7 +444,7 @@
       "difficulty": 3,
       "ref": "Questions to ask any paper",
       "prompt": "A new paper claims: 'Our 1B-parameter looped transformer (8 unique layers x 6 loops) beats a 1B dense transformer by 4 points on GSM8K, so looping is a better way to build LLMs.' List the questions you would ask before adopting this for a 32B model, and explain why each matters.",
-      "reference_answer": "First, the comparison is matched on parameters, not compute: the looped model applies 48 layers per token, so it uses far more FLOPs (and, naively, KV cache) than the 1B dense model. The fair baselines are a dense model with the same training and inference FLOPs, or a comparison at equal training FLOPs. Ouro, for example, compares its 1.4B/2.6B looped models with 4B/8B dense models. Second, how strong and well tuned is the baseline (modern recipe, tuned LR, same data and tokens)? Third, scale: does it hold at more than one size and token budget? Results flip with scale (MoR trailed vanilla at 135M and won above 360M). Fourth, inference cost: KV cache per loop, behavior in batched serving with adaptive depth, kernel and engine support, pipeline parallelism with a revisited stage. Fifth, training stability at depth (Ouro had to drop from 8 to 4 loops) and whether more loops at inference help or hurt beyond the trained depth. Sixth, downstream breadth and post-training: one GSM8K number is noisy (1,319 problems); check many benchmarks, and whether SFT and RL work on top. Finally, are weights and code released for reproduction? Only after matched-compute wins at two scales would I test it as a side track at 1B in my own pipeline.",
+      "reference_answer": "First, the comparison is matched on parameters, not compute: the looped model applies 48 layers per token, so it uses far more FLOPs (and, naively, KV cache) than the 1B dense model. The fair baselines are a dense model with the same training and inference FLOPs, or a comparison at equal training FLOPs. Ouro compares its 1.4B/2.6B looped models with 4B/8B dense models, and Loopie (2026) matters precisely because it claims a win at equal training compute. Second, how strong and well tuned is the baseline (modern recipe, tuned LR, same data and tokens)? Third, scale: does it hold at more than one size and token budget? Results flip with scale (MoR trailed vanilla at 135M and matched or beat it from 360M up). Fourth, inference cost: KV cache per loop, behavior in batched serving with adaptive depth, kernel and engine support, pipeline parallelism with a revisited stage. Fifth, training stability at depth (Ouro had to drop from 8 to 4 loops) and whether more loops at inference help or hurt beyond the trained depth. Sixth, downstream breadth and post-training: one GSM8K number is noisy (1,319 problems); check many benchmarks, and whether SFT and RL work on top. Finally, are weights and code released for reproduction? Only after matched-compute wins at two scales would I test it as a side track at 1B in my own pipeline.",
       "rubric": [
         "Points out the comparison is parameter-matched, not compute-matched, and that the looped model uses about 6x the FLOPs per token (48 layer applications) and, naively, more KV cache",
         "Asks for a strong, tuned baseline trained on the same data and tokens",
@@ -254,6 +470,36 @@
         "Proposes measuring on own evals and real batch sizes before deciding"
       ],
       "explanation": "Diffusion, batching and speculative decoding are three ways to get more useful work per weight read. Which helps depends on whether you are memory-bound (small batch) or compute-bound (large batch)."
+    },
+    {
+      "id": "M20-q18",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "Stability theory and compute-matched wins (2026)",
+      "prompt": "A looped model trains well with 4 loops but its loss spikes and diverges when you train with 16 loops. According to the Parcae analysis, what is the most likely cause and the fix?",
+      "options": [
+        {
+          "text": "The injection and state-update parameters have large spectral norms, so each loop can stretch the state a little and the stretch compounds over loops; constrain them (Parcae uses a discretized negative-diagonal parameterization) so the linear part cannot amplify",
+          "correct": true,
+          "why": "Correct. A gain of 1.1 per loop is harmless once but becomes 1.1^16 = 4.6x over 16 loops and 21x over 32, for activations and for gradients. Keeping the linear part's eigenvalues below 1, as an SSM does for its state decay, makes depth recurrence stable."
+        },
+        {
+          "text": "The model has too few parameters for 16 loops; add unique layers",
+          "correct": false,
+          "why": "More loops do not change the parameter count, and adding layers does not address why the iteration diverges. The problem is the dynamics of applying the same map many times, not capacity."
+        },
+        {
+          "text": "The KV cache for 16 loops does not fit in memory",
+          "correct": false,
+          "why": "Running out of memory gives an out-of-memory error, not a loss spike. The cache does grow with loops, but that is a systems cost, not a training-stability cause."
+        },
+        {
+          "text": "The learning-rate warmup is too short; a longer warmup removes the problem at any loop count",
+          "correct": false,
+          "why": "A longer warmup can delay a spike, but the per-loop gain still compounds as g^r, so the problem returns as r grows. Parcae's fix acts on the cause: the spectral norm of the repeated map."
+        }
+      ],
+      "explanation": "Unrolled, a looped model is a dynamical system $s_i \\approx A s_{i-1} + B e$. If $\\|A\\| > 1$ the state and its gradients grow like $\\|A\\|^r$ (1.1 per loop gives 4.6x at 16 loops, 21x at 32). Parcae (Apr 2026) traces instability to large spectral norms of the injection parameters and constrains them with a negative-diagonal parameterization, then shows that loops and data should scale together. Ouro's choice to cut training from 8 to 4 loops was the older workaround."
     }
   ]
 }

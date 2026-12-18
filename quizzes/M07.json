@@ -136,30 +136,30 @@
       "type": "mcq",
       "difficulty": 2,
       "ref": "Pre-norm vs post-norm",
-      "prompt": "You implement a 48-layer pre-norm GPT and forget the final norm before the LM head. What is the most likely symptom?",
+      "prompt": "In a pre-norm decoder ($x + F(\\mathrm{Norm}(x))$ in every sub-layer), what is the job of the **final** norm between the last block and the LM head?",
       "options": [
         {
-          "text": "Nothing changes, because every block already normalizes its own input, so the final output is normalized too.",
+          "text": "It makes the first loss equal to $\\ln V$; without it the first loss is always far above $\\ln V$.",
           "correct": false,
-          "why": "Each block normalizes the input to its branch, not the stream it adds to. The stream leaving the last block is unnormalized."
+          "why": "The initial loss is set mainly by the init scale. With the usual std-0.02 init the stream starts small, so a model without a final norm still starts near $\\ln V$. That is why forgetting the final norm is a silent bug, not one the first loss reveals."
         },
         {
-          "text": "The causal mask stops working and future tokens start leaking into the logits.",
+          "text": "It applies the causal mask to the last layer's output so the LM head cannot see future tokens.",
           "correct": false,
-          "why": "The mask lives inside attention and is unrelated to normalization. A missing norm changes scale, not information flow."
+          "why": "The mask lives inside attention. A norm acts on each token's vector independently and moves no information between positions."
         },
         {
-          "text": "Badly scaled logits: a very high first loss and unstable early training.",
+          "text": "It gives the LM head a fixed-scale input: the pre-norm stream is never normalized and grows with depth.",
           "correct": true,
-          "why": "Correct. In pre-norm the residual stream is a running sum that is never normalized, so without a final norm the LM head sees an input whose scale depends on depth and training state."
+          "why": "Correct. In pre-norm each block normalizes only its branch input; the stream itself is a running sum whose norm grows with depth and drifts during training. The final norm fixes the scale the LM head reads."
         },
         {
-          "text": "The model can no longer use weight tying between the embedding and the LM head.",
+          "text": "It normalizes the gradients flowing back into the blocks, which replaces gradient clipping.",
           "correct": false,
-          "why": "Weight tying only shares the embedding and LM-head matrix; it works with or without a final norm (though the scale problem would hurt either way)."
+          "why": "A norm changes the forward scale (and so the Jacobian), but it is not a gradient-clipping mechanism. Production runs use the final norm and global-norm clipping together."
         }
       ],
-      "explanation": "The final norm exists precisely because pre-norm never normalizes the residual stream. Without it, the hidden state's norm grows with the number of layers and the LM head's logits are badly scaled; the first sign is an initial loss far above $\\ln V$."
+      "explanation": "Pre-norm keeps normalization off the residual path, so the stream $x_L$ is an un-normalized sum whose scale depends on depth and on training. The final norm $\\hat x = \\mathrm{Norm}_f(x_L)$ gives the LM head a fixed-scale input. Forgetting it is silent: with a small init the first loss still looks like $\\ln V$, so check your architecture against the reference config, not only the first loss."
     },
     {
       "id": "M07-q06",
@@ -196,7 +196,7 @@
           "why": "You used $\\log_{10}$. Cross-entropy in PyTorch is $-\\ln p$, natural log."
         }
       ],
-      "explanation": "A good init gives near-uniform predictions, $p = 1/V$ for every token, so the loss is $-\\ln(1/V) = \\ln 128256 \\approx 11.76$ nats. A first loss far above this points to bad init, a missing final norm or wrong output scaling."
+      "explanation": "A good init gives near-uniform predictions, $p = 1/V$ for every token, so the loss is $-\\ln(1/V) = \\ln 128256 \\approx 11.76$ nats. A first loss far above this points to bad init (for example unit-variance embeddings feeding a tied LM head) or wrong output scaling."
     },
     {
       "id": "M07-q08",
@@ -444,7 +444,7 @@
       "difficulty": 3,
       "ref": "Training a tiny GPT end to end",
       "prompt": "You have just written a tiny GPT and its training loss is not behaving as you expect. Describe four quick checks you would run before touching hyperparameters, what each check catches, and what result you expect if the code is correct.",
-      "reference_answer": "(1) Initial loss: with correct init the first loss should be about $\\ln V$ (e.g. 10.8 for $V = 50257$); much higher means bad init, wrong output scaling or a missing final norm. (2) Overfit one batch: train on a single fixed batch; loss should go near zero; if it does not, the optimizer, gradients or loss wiring are broken (e.g. targets not shifted, gradients not flowing, wrong parameters given to the optimizer). (3) Causal-mask test: change the token at position $t+1$ and verify logits at positions $\\le t$ are unchanged; if they change, the mask is wrong and the model is cheating by looking ahead (training loss will look suspiciously good). (4) Parameter count: compare the model's count with the formula ($12Ld^2$ or the general GQA/SwiGLU formula plus embeddings); a mismatch reveals wrong shapes, missing layers, or accidental untying. Also useful: check that targets are inputs shifted by one and that the loss uses the right reduction.",
+      "reference_answer": "(1) Initial loss: with correct init the first loss should be about $\\ln V$ (e.g. 10.8 for $V = 50257$); much higher means bad init or wrong output scaling (e.g. unit-variance embeddings with a tied head). (2) Overfit one batch: train on a single fixed batch; loss should go near zero; if it does not, the optimizer, gradients or loss wiring are broken (e.g. targets not shifted, gradients not flowing, wrong parameters given to the optimizer). (3) Causal-mask test: change the token at position $t+1$ and verify logits at positions $\\le t$ are unchanged; if they change, the mask is wrong and the model is cheating by looking ahead (training loss will look suspiciously good). (4) Parameter count: compare the model's count with the formula ($12Ld^2$ or the general GQA/SwiGLU formula plus embeddings); a mismatch reveals wrong shapes, missing layers, or accidental untying. Also useful: check that targets are inputs shifted by one and that the loss uses the right reduction.",
       "rubric": [
         "Includes the initial-loss check ≈ ln V and what deviations mean.",
         "Includes overfitting a single batch to near-zero loss and what failure indicates.",
@@ -453,6 +453,31 @@
         "For each check, states the expected result when the code is correct."
       ],
       "explanation": "Cheap structural checks catch most bugs before any tuning: the initial loss should be about $\\ln V$; one batch should overfit to near-zero loss; perturbing a future token must not change earlier logits (causal mask); and the parameter count must match the formula. Each takes seconds and isolates a different class of error: init/scale, optimization wiring, information leakage, and shapes."
+    },
+    {
+      "id": "M07-q18",
+      "type": "numeric",
+      "difficulty": 2,
+      "ref": "Backward: twice the forward",
+      "prompt": "A 2026-style MoE model (like Qwen4-35B-A3B) has 35B total parameters, of which 3B are active per token. Estimate the training compute for 20T tokens with $C \\approx 6ND$, in FLOPs.",
+      "answer": 3.6e+23,
+      "tolerance": 0.03,
+      "unit": "FLOPs",
+      "common_errors": [
+        {
+          "value": 4.2e+24,
+          "why": "You used the total 35B parameters. Each token passes through only the active experts, so $N$ in $6N$ is the active count, 3B."
+        },
+        {
+          "value": 1.2e+23,
+          "why": "You used $2N$, the forward pass only. Training adds the backward pass ($4N$), so use $6N$."
+        },
+        {
+          "value": 1.4e+24,
+          "why": "You used the total parameters and $2N$ (forward only). Use active parameters and $6N$."
+        }
+      ],
+      "explanation": "$C \\approx 6 \\cdot 3 \\times 10^9 \\cdot 20 \\times 10^{12} = 3.6 \\times 10^{23}$ FLOPs, about the cost of a 3B dense model on the same data. The 35B total sets the memory footprint (weights, optimizer state), not the FLOPs per token. Using 35B gives $4.2 \\times 10^{24}$, more than 10x too high."
     }
   ]
 }

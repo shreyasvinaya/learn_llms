@@ -8,6 +8,7 @@
 - You can compare ReLU, GELU and SiLU, write a SwiGLU or GeGLU MLP, and size its hidden width to match a classic 4× MLP.
 - You can explain BatchNorm, LayerNorm and RMSNorm, and say why LLMs use RMSNorm.
 - You can describe the residual stream view of a transformer and what it implies for norms and initialization.
+- You can explain how the 2026 widened residuals (mHC, Gated Residual, Attention Residuals) change $x + F(x)$, and why mHC makes its mixing matrix doubly stochastic.
 - You can explain embeddings, the output head, and weight tying, and count their parameters for a real model.
 - You can explain what dropout does and why modern LLM pretraining usually sets it to zero.
 
@@ -128,6 +129,10 @@ print(sum(p.numel() for p in mlp.parameters()))    # 393,216,000
 
 Real implementations often fuse `gate` and `up` into one matmul of width $2f$ and split the result.
 
+**Clamping the gated MLP.** The gated output is a *product* of two linear functions of $x$, so it grows like the square of the input scale. A rare large input becomes a very large outlier, which hurts bf16 and FP8 numerics and can start a loss spike. Two recent models clamp the branches. gpt-oss (2025) clamps the gate input from above at 7 and the linear branch to $[-7, 7]$. DeepSeek-V4 (April 2026) clamps the linear branch to $[-10, 10]$ and caps the gate at 10 in both V4 models; the report says this "effectively eliminates outliers" with no quality loss, and calls the exact mechanism an open question. Numeric example: with gate pre-activation 14 and linear value $-25$, the unclamped unit outputs $\mathrm{SiLU}(14) \times (-25) \approx -350$. With V4's clamp it outputs $\mathrm{SiLU}(10) \times (-10) \approx -100$, and no unit can ever exceed $10 \times 10 = 100$ in size.
+
+**Gates beyond the MLP.** The same multiplicative-gate idea moved into attention. Gated attention (Qwen team, May 2025; one of the NeurIPS 2025 best papers) multiplies each head's attention output elementwise by $\sigma(x W_g)$ before the output projection. This adds a nonlinearity and removes the "attention sink" (heads that dump attention on the first token). Qwen3-Next (September 2025) and Qwen3.5 (February 2026) use it. M09 covers it in detail.
+
 ### Matching parameter count: the 8/3 rule
 
 A gated MLP has **three** matrices instead of two. To compare it fairly with a $4d$ ReLU/GELU MLP, match parameters:
@@ -238,6 +243,53 @@ Practical consequences:
 - **Init.** Since the stream is a sum of $2L$ writes, output projections get small or depth-scaled init so the sum starts at a sensible size (M03).
 - **Near-identity start.** With small output projections, each block starts as an almost-identity map, and the network learns by adding small corrections.
 
+### Beyond x + F(x): widened residual streams (2025-2026)
+
+The plain residual has two limits. First, it is one channel of width $d$, so it is a bandwidth bottleneck. Second, every layer gets the same unweighted sum of all earlier writes. In pre-norm models this sum grows about linearly with depth, so each new layer's write counts for less and less ("pre-norm dilution"). Three designs shipped in 2026 frontier models fix this. All three keep the attention and MLP sub-blocks at width $d$ and change only how a sub-block reads from and writes to the residual state.
+
+**Hyper-Connections and mHC.** Hyper-Connections (HC; Zhu et al., ByteDance, 2024) keep $n$ parallel copies of the stream, stacked as $X_\ell \in \mathbb{R}^{n \times d}$. One sub-block does:
+
+$$X_{\ell+1} = H^\text{res}_\ell X_\ell + (H^\text{post}_\ell)^\top F_\ell\big(H^\text{pre}_\ell X_\ell\big),$$
+
+where $H^\text{pre} \in \mathbb{R}^{1 \times n}$ mixes the $n$ streams into the one width-$d$ input (read), $H^\text{post} \in \mathbb{R}^{1 \times n}$ says how much of the output each stream gets (write), and $H^\text{res} \in \mathbb{R}^{n \times n}$ mixes the streams with each other. The $H$ are computed from the current input plus learned static terms. With $n = 1$ and every $H = 1$ this is the plain residual. The problem: the skip path through $L$ sub-blocks is now the product $H^\text{res}_L \cdots H^\text{res}_1$, not $I$. Like the Jacobian products in M03, an unconstrained product can grow or shrink exponentially, and HC was unstable at scale.
+
+**mHC** (manifold-constrained HC; DeepSeek, December 2025) forces every $H^\text{res}$ to be **doubly stochastic**: all entries non-negative, every row and every column summing to 1. It gets there with 20 Sinkhorn-Knopp iterations (exponentiate the entries, then alternately divide each row by its sum and each column by its sum). It also makes $H^\text{pre} = \sigma(\cdot)$ and $H^\text{post} = 2\sigma(\cdot)$ non-negative. Why doubly stochastic:
+
+- The product of doubly stochastic matrices is again doubly stochastic, however deep the network.
+- Its largest singular value is exactly 1, so the skip path can mix streams but can never amplify or kill the signal.
+- Each output stream is a weighted average of input streams, so the mean over streams is preserved.
+
+Worked example with $n = 2$: $H = \begin{bmatrix}0.7 & 0.3\\0.3 & 0.7\end{bmatrix}$ has eigenvalue 1 for the direction $[1, 1]$ (the stream average) and 0.4 for $[1, -1]$ (the difference between streams). After 10 such mixes the average is unchanged and the difference is scaled by $0.4^{10} \approx 10^{-4}$. Nothing explodes.
+
+```python
+import torch
+
+def sinkhorn(logits: torch.Tensor, iters: int = 20) -> torch.Tensor:
+    m = logits.exp()
+    for _ in range(iters):
+        m = m / m.sum(-1, keepdim=True)   # rows sum to 1
+        m = m / m.sum(-2, keepdim=True)   # columns sum to 1
+    return m
+
+torch.manual_seed(0)
+skip = torch.linalg.multi_dot([sinkhorn(torch.randn(4, 4)) for _ in range(64)])
+free = torch.linalg.multi_dot([torch.eye(4) + 0.3 * torch.randn(4, 4) for _ in range(64)])
+print(torch.linalg.matrix_norm(skip, 2).item())   # 1.0: 64 doubly stochastic mixes
+print(torch.linalg.matrix_norm(free, 2).item())   # unconstrained: about 2,000 with this seed
+```
+
+The cost is memory traffic: with $n = 4$ the residual state is 4× larger ($4 \times 5{,}120 \times 2$ bytes = 40 KB per token per layer in bf16 at $d = 5{,}120$, instead of 10 KB). mHC recomputes these intermediates in the backward pass (M03) and uses fused kernels. With that, DeepSeek reports 6.7% extra training time at $n = 4$. DeepSeek-V4 (April 2026) uses mHC with $n = 4$ and 20 Sinkhorn iterations in both V4-Pro and V4-Flash.
+
+**Gated Residual (GR; Qwen, August 2026).** The Qwen3.8-Next design report keeps 4 branches $R_1, \dots, R_4$ but drops the mixing matrix. It also replaces the pre-norm. Read: normalize each branch with RMSNorm, compute an elementwise sigmoid gate $G_i$ from all branches through a low-rank bottleneck, and average, $x = \tfrac14 \sum_i G_i \odot \mathrm{RMSNorm}(R_i)$. Write: $R_i \leftarrow R_i + s_i\, F(x)$ with one scalar gate $s_i = 2\sigma(\cdot)$ per branch. In their ablation (25B-total, 3B-active MoE, 560B tokens) the final loss was 1.617 for pre-norm, 1.594 for dynamic mHC and 1.590 for GR. Qwen4-35B-A3B (December 2026) ships GR with 4 branches and bottleneck rank 256.
+
+**Attention Residuals (AttnRes; Kimi, March 2026).** This design does not widen the stream. It replaces the fixed sum with softmax attention over depth. Layer $l$'s input is
+
+$$h_l = \sum_{i=0}^{l-1} \alpha_{i \to l}\, v_i, \qquad \alpha_{i \to l} = \mathrm{softmax}_i\big(w_l^\top \mathrm{RMSNorm}(v_i)\big),$$
+
+where $v_0$ is the embedding, $v_i$ ($i \ge 1$) is sub-block $i$'s output, and $w_l \in \mathbb{R}^d$ is one learned "pseudo-query" per layer. The plain residual is the special case where every weight is 1. Storing all $L$ outputs costs $O(Ld)$ memory per token, and under recomputation and pipeline parallelism those outputs must be kept and sent between GPUs. **Block AttnRes** therefore groups layers into $N$ blocks and attends over $N$ block summaries, which costs $O(Nd)$. Kimi reports that Block AttnRes matches a baseline trained with 1.25× more compute, with under 2% inference-latency overhead. Kimi K3 (July 2026, 2.8T total / 104B active) is built on it.
+
+**What this means for a 30-40B build.** A single stream with $x + F(x)$ is still a safe, well-understood baseline (pre-norm in Qwen3-32B, OLMo 2's output-side norm in OLMo 3 32B). Widened or learned residuals are the 2026 frontier upgrade, with reported loss gains of about 0.02-0.03 at the 25B-scale ablation above. They cost memory traffic and custom kernels. Validate them against your own baseline with small runs before you adopt them (M10, M12).
+
 ## Embeddings, output head and weight tying
 
 ### The embedding layer
@@ -326,10 +378,12 @@ Dropout still has uses: fine-tuning on small datasets (LoRA adapters often use d
 
 ## How frontier labs do it
 
-- **The settled block (2023-2026).** Pre-norm RMSNorm, a SwiGLU MLP, no biases, residual adds, and a final RMSNorm before the head: Llama 2/3 (2023-2024), Qwen3 (2025, which also removed Qwen2's QKV bias and added QK-norm), DeepSeek-V3 (2024) and Kimi K2 (2025, DeepSeek-V3-style), OLMo 2/3 (2024-2025) and SmolLM3 (2025). Each released config uses `hidden_act: silu` with gate/up/down projections.
-- **GeGLU and other variants.** Gemma 3 (2025) uses a tanh-approximated GELU gate (GeGLU; config `gelu_pytorch_tanh`), RMSNorm in both pre- and post-norm positions, QK-norm in place of Gemma 2's soft-capping, and $\sqrt d$-scaled tied embeddings. NVIDIA's Nemotron-4 15B (2024) uses squared ReLU, no biases, zero dropout and untied embeddings. gpt-oss (2025) uses what its model card calls an "unconventional" SwiGLU, with clamping and a residual connection; the reference code clamps the gate and up projections at ±7, uses $z\,\sigma(1.702z)$ as the gate activation, and multiplies by $(\text{up} + 1)$.
+- **The settled block (2023-2025), still the baseline for a dense 30-40B model.** Pre-norm RMSNorm, a SwiGLU MLP, no biases, one residual stream, and a final RMSNorm before the head: Llama 2/3 (2023-2024), Qwen3 (2025, which also removed Qwen2's QKV bias and added QK-norm), DeepSeek-V3 (2024), Kimi K2 (2025, DeepSeek-V3-style) and SmolLM3 (2025). OLMo 2 and OLMo 3 (2024-2025) use the same parts but put the RMSNorm on sub-block outputs (see below). Each of these released configs uses `hidden_act: silu` with gate/up/down projections.
+- **2026: the residual connection changes.** For the first time since pre-norm, frontier labs changed the residual itself (see "Beyond x + F(x)"). DeepSeek-V4 (April 2026, [arXiv 2606.19348](https://arxiv.org/abs/2606.19348)) uses mHC with 4 streams and 20 Sinkhorn iterations. Qwen3.8-Flash-Next ([arXiv 2608.30320](https://arxiv.org/abs/2608.30320), August 2026) and Qwen4-35B-A3B ([model card](https://huggingface.co/Qwen/Qwen4-35B-A3B), December 2026) use Gated Residual with 4 branches. Kimi K3 ([arXiv 2607.24653](https://arxiv.org/abs/2607.24653), July 2026) uses Attention Residuals. The single-stream $x + F(x)$ is no longer the only frontier choice, but it is still the well-tested default.
+- **More gates and clamps for stability.** Gated attention (NeurIPS 2025 best paper) is used in Qwen3-Next and Qwen3.5. DeepSeek-V4 clamps both SwiGLU branches at 10, and applies RMSNorm to every query head and to the compressed KV entries to avoid exploding attention logits.
+- **GeGLU and other variants.** Gemma 3 (2025) uses a tanh-approximated GELU gate (GeGLU; config `gelu_pytorch_tanh`), RMSNorm in both pre- and post-norm positions, QK-norm in place of Gemma 2's soft-capping, and $\sqrt d$-scaled tied embeddings. NVIDIA's Nemotron-4 15B (2024) uses squared ReLU, no biases, zero dropout and untied embeddings. gpt-oss (2025) uses what its model card calls an "unconventional" SwiGLU, with clamping and a residual connection; the reference code clamps the gate input from above at 7 and the up branch to $[-7, 7]$, uses $z\,\sigma(1.702z)$ as the gate activation, and multiplies by $(\text{up} + 1)$.
 - **MLP width.** Wider than the 8/3 parameter match: 3.5× (Llama 3.1 70B), 5× (Qwen3-32B), 5.4× (OLMo 2 32B). In MoE models (DeepSeek-V3, Kimi K2, Qwen3 MoE, gpt-oss) each expert is a small SwiGLU MLP; M11 covers this.
-- **Norm placement for stability.** OLMo 2 moved the RMSNorm to sub-block outputs inside the residual ("reordered norm") and added QK-norm, reporting fewer loss spikes. Gemma 3 uses norms on both sides. M10 and M12 compare these choices.
+- **Norm placement for stability.** OLMo 2 moved the RMSNorm to sub-block outputs inside the residual ("reordered norm") and added QK-norm, reporting fewer loss spikes; OLMo 3 32B keeps this layout. Gemma 3 uses norms on both sides. Qwen's Gated Residual replaces the pre-norm with a per-branch RMSNorm inside its read gate. M10 and M12 compare these choices.
 - **Embeddings.** Small models tie (Qwen3 ≤ 4B, Llama 3.2 1B/3B, SmolLM3), and so does Gemma 3 27B, whose 262k-token vocabulary makes the table large even at that size. Other 30B+ models untie (Qwen3-32B, Llama 3.1 70B, OLMo 2 32B, DeepSeek-V3, Kimi K2). OLMo 2 excludes embeddings from weight decay.
 - **Dropout.** Zero in pretraining for every model above. Dropout survives mainly in parameter-efficient fine-tuning.
 
@@ -337,26 +391,27 @@ Dropout still has uses: fine-tuning on small datasets (LoRA adapters often use d
 
 - "The universal approximation theorem means a big enough MLP will learn any function" → It only says suitable weights *exist* for a wide enough network; it says nothing about how many units, whether SGD finds them, or generalization.
 - "SwiGLU is just a different activation, drop-in for GELU" → SwiGLU is a different *MLP*: three matrices and an elementwise product. To compare at equal parameters you must shrink $f$ to about $\tfrac83 d$.
-- "RMSNorm is an approximation of LayerNorm that loses quality" → At LLM scale it matches LayerNorm quality, is cheaper, and has no bias; the dropped mean-centering is not needed.
-- "BatchNorm would work fine in a transformer if the batch is large enough" → Batch statistics couple sequences, differ between training and inference, and are undefined for token-by-token generation; per-token norms avoid all of this.
+- "RMSNorm is a lossy shortcut, and BatchNorm would also work with a big enough batch" → RMSNorm matches LayerNorm quality at LLM scale and is cheaper. BatchNorm's statistics couple sequences, differ between training and inference, and are undefined for token-by-token generation; per-token norms avoid all of this.
 - "Pre-norm makes the residual stream normalized" → Pre-norm normalizes only the *input* to each sub-block. The stream itself grows with depth, which is why there is a final norm and why output projections get a small init.
 - "Weight tying is always better because it has fewer parameters" → It saves $Vd$ parameters (big for small models) but forces input and output roles into one matrix. At 30B+ scale most labs untie.
 - "Dropout always improves generalization, so keep 0.1" → In single-epoch pretraining on trillions of tokens there is no overfitting to prevent; dropout costs loss per FLOP and memory. Use it for small-data fine-tuning.
 - "The embedding layer is a matmul with a one-hot vector, so it costs $2Vd$ FLOPs" → It is an index lookup with no FLOPs. The output head is the expensive matmul ($2Vd$ FLOPs per token).
+- "A widened residual stream just needs a learned mixing matrix" → An unconstrained mixing matrix, multiplied over every layer, can blow up or kill the skip path, like any product of Jacobians. mHC makes it doubly stochastic (largest singular value 1); Qwen's Gated Residual drops the mixing matrix entirely.
 
 ## Read more
 
 - [GLU Variants Improve Transformer (Shazeer, 2020)](https://arxiv.org/abs/2002.05202) — SwiGLU and GeGLU, the 2/3 width reduction, and the results table.
 - [Gaussian Error Linear Units (Hendrycks and Gimpel, 2016)](https://arxiv.org/abs/1606.08415) — GELU, and the SiLU as a related function.
-- [Searching for Activation Functions (Ramachandran et al., 2017)](https://arxiv.org/abs/1710.05941) — Swish, found by automated search.
 - [Root Mean Square Layer Normalization (Zhang and Sennrich, 2019)](https://arxiv.org/abs/1910.07467) — RMSNorm, its invariance properties and speed numbers.
-- [Layer Normalization (Ba et al., 2016)](https://arxiv.org/abs/1607.06450) — the per-example normalization that replaced BatchNorm for sequences.
 - [On Layer Normalization in the Transformer Architecture (Xiong et al., 2020)](https://arxiv.org/abs/2002.04745) — why pre-norm trains without long warmup.
 - [A Mathematical Framework for Transformer Circuits (Elhage et al., 2021)](https://transformer-circuits.pub/2021/framework/index.html) — the residual stream view.
 - [Using the Output Embedding to Improve Language Models (Press and Wolf, 2016)](https://arxiv.org/abs/1608.05859) — weight tying.
 - [Drop Dropout on Single-Epoch Language Model Pretraining (Liu et al., 2025)](https://arxiv.org/abs/2505.24788) — evidence that dropout hurts single-epoch pretraining.
-- [LLaMA: Open and Efficient Foundation Language Models (Touvron et al., 2023)](https://arxiv.org/abs/2302.13971) — the paper that made pre-norm RMSNorm + SwiGLU + RoPE the open-model default.
+- [mHC: Manifold-Constrained Hyper-Connections (DeepSeek, 2025)](https://arxiv.org/abs/2512.24880) — widened residual streams with a doubly stochastic mixing matrix; Sinkhorn-Knopp, recomputation and the 6.7% overhead.
+- [Attention Residuals (Kimi Team, 2026)](https://arxiv.org/abs/2603.15031) — softmax attention over depth instead of a fixed residual sum; Block AttnRes.
+- [On the Design of Qwen3.8-Next Architecture (Qwen Team, 2026)](https://arxiv.org/abs/2608.30320) — Gated Residual and its ablation against pre-norm and mHC.
 - [Qwen3 Technical Report (2025)](https://arxiv.org/abs/2505.09388) — architecture tables, including which sizes tie embeddings.
+- [Gated Attention for Large Language Models (Qiu et al., 2025)](https://arxiv.org/abs/2505.06708) — the sigmoid output gate on attention heads; NeurIPS 2025 best paper.
 - [Neural Networks and Deep Learning, chapter 4 (Nielsen)](http://neuralnetworksanddeeplearning.com/chap4.html) — a visual proof of universal approximation.
 
 ## Key terms
@@ -369,11 +424,17 @@ Dropout still has uses: fine-tuning on small datasets (LoRA adapters often use d
 - **SiLU / Swish** — $z\,\sigma(z)$ (Swish: $z\,\sigma(\beta z)$); smooth, similar in shape to GELU.
 - **Gated linear unit (GLU)** — elementwise product of a gated projection and a linear projection of the same input.
 - **SwiGLU / GeGLU** — GLU MLPs with a SiLU or GELU gate; SwiGLU is the default LLM MLP.
+- **SwiGLU clamping** — capping the gate and linear branches (gpt-oss at 7, DeepSeek-V4 at 10) to remove activation outliers.
+- **Gated attention** — a per-head sigmoid gate on the attention output, before the output projection.
 - **BatchNorm** — normalizes each feature across the batch; unsuitable for autoregressive LMs.
 - **LayerNorm** — normalizes each token's vector by its own mean and variance, with gain and bias.
 - **RMSNorm** — divides each token's vector by its root mean square and applies a gain; no mean, no bias.
 - **Pre-norm / post-norm** — normalization before the sub-block inside the residual branch, or after the residual add.
 - **Residual stream** — the running sum $x_\ell$ that every sub-block reads from and adds to.
+- **Hyper-Connections (HC) / mHC** — $n$ parallel residual streams with learned read, write and mixing weights; mHC constrains the mixing matrix to be doubly stochastic.
+- **Doubly stochastic matrix** — non-negative matrix whose rows and columns each sum to 1; products of them stay doubly stochastic, with largest singular value 1.
+- **Gated Residual (GR)** — Qwen's 4-branch residual with an elementwise gated read and a scalar gated write, and no mixing matrix.
+- **Attention Residuals (AttnRes)** — each layer's input is a softmax-weighted sum of earlier layer outputs, using one learned pseudo-query per layer.
 - **Embedding (table)** — $V \times d$ matrix whose rows are looked up by token ID.
 - **Output head (unembedding, LM head)** — linear map from $d$ to $V$ logits.
 - **Weight tying** — using one matrix for both the embedding and the output head.

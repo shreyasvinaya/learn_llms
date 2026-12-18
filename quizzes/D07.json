@@ -141,7 +141,7 @@
     {
      "text": "Math should never exceed 10% of a mixture, so the result is invalid on principle.",
      "correct": false,
-     "why": "There is no universal 10% rule; Qwen2.5-Coder used 10% math, Llama 3 25% math and reasoning. The problem is the epoch count, not the percentage."
+     "why": "There is no universal percentage rule; Llama 3's final mix had about 25% math and reasoning tokens. The problem here is not the percentage but the epoch count it implies for a 150B-token source."
     }
    ],
    "explanation": "Proxies trained on a few billion tokens see every domain at most about once, so they always say 'more of the best domain'. At full scale the same weight means $0.45 \\times 12{,}000 / 150 = 36$ epochs. Constrained mixing (OLMo 3) puts the token budget and repetition caps into the optimizer."
@@ -377,7 +377,7 @@
     {
      "text": "It reliably speeds up training by about 2x, which is why all frontier labs sort documents by difficulty.",
      "correct": false,
-     "why": "No frontier lab reports fine-grained difficulty sorting. The 2x-style results are for sequence-length warmup, a different kind of curriculum."
+     "why": "No frontier lab reports fine-grained difficulty sorting, and studies such as Campos (2021) found no compelling gains. The curricula that do help are coarse: stage-wise mixtures, annealing on the best data, and short-to-long sequence length."
     },
     {
      "text": "It is mostly not helpful: studies such as Campos (2021) found no compelling gains; what labs use is coarse stages plus annealing.",
@@ -457,6 +457,36 @@
     }
    ],
    "explanation": "Small datasets matter most in the decay phase, so test them there. The microanneal with an ablation baseline (same anneal, same tokens, without the new data) isolates the dataset's effect at a fraction of the cost of a pretraining run."
+  },
+  {
+   "id": "D07-q18",
+   "type": "mcq",
+   "difficulty": 2,
+   "ref": "Scale-aware and constrained mixing",
+   "prompt": "Three months into data work, you have an optimized mixture over 30 domains from a 150-run proxy swarm. A new 800B-token PDF corpus with 24 topic buckets arrives. What does conditional mixing (Olmix, as used for OLMo 3) do?",
+   "options": [
+    {
+     "text": "Throws away the old swarm and reruns the full search over all 54 domains, because any new domain can change every optimal weight.",
+     "correct": false,
+     "why": "That is the expensive baseline conditional mixing is designed to avoid. Olmix reported matching full recomputation with 74% less compute by not redoing the search over unchanged domains."
+    },
+    {
+     "text": "Freezes the existing mix as one virtual domain and runs a small new swarm over that virtual domain plus the 24 PDF buckets.",
+     "correct": true,
+     "why": "Correct. The search space shrinks from 54 dimensions to 25, so the swarm is much smaller, and the old optimization result is reused rather than discarded."
+    },
+    {
+     "text": "Gives the PDF corpus a weight proportional to its size and renormalizes the other weights.",
+     "correct": false,
+     "why": "That is the size-proportional default the lesson warns against. Conditional mixing still optimizes the new domains' weights with proxy runs; it just keeps the old ratios fixed among themselves."
+    },
+    {
+     "text": "Adds the PDF corpus only in the annealing stage, because mixtures cannot be changed after the stable phase starts.",
+     "correct": false,
+     "why": "Mixtures can be changed at any point before training; conditional mixing is a search procedure, not a rule about stages. OLMo 3 mixed its late-arriving PDFs into the main pretraining mix this way."
+    }
+   ],
+   "explanation": "Domains change constantly during a real project. Conditional mixing treats the already optimized mixture as a single virtual domain with frozen internal ratios and re-runs the swarm-plus-regression procedure only over that virtual domain and the new or changed domains. OLMo 3 built its Dolma 3 Mix in three such rounds: web topics, then programming languages, then the PDF topics that finished curation late."
   }
  ]
 }

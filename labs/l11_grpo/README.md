@@ -35,7 +35,7 @@ You build:
    - `"dr_grpo"`: sum over all tokens divided by `N · T` (a constant).
 5. `train_grpo(...)`: each step, sample `n_prompts` targets, repeat each `G` times, sample, score, compute advantages, compute `logp_old` (and `logp_ref`) without grad, then take `inner_steps` Adam steps on `grpo_loss`.
 
-The tests check hand values, the gradient at `ρ = 1`, all four clipping cases (sign of `A` × side of the clip), that `k3` is an unbiased estimate of `KL(π‖π_ref)`, the length bias of `"grpo"` vs `"dr_grpo"`, and that the policy learns the task.
+The tests check hand values, the gradient at `ρ = 1`, all four clipping cases (sign of `A` × side of the clip), that `k3` is an unbiased estimate of `KL(π‖π_ref)`, the length bias of `"grpo"` vs `"dr_grpo"`, the training-loop wiring (contiguous groups, fixed `logp_old` across inner steps, frozen reference, no std scaling for Dr. GRPO), and that the policy learns the task.
 
 ## Run
 

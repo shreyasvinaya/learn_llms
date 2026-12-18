@@ -1,34 +1,55 @@
-# Plan: Build-Your-Own-LLM study guide
+# Cross-device handoff · 18 December 2026
 
-Decisions (from user, 2026-12-18): local site in repo; fixed answers + Claude-graded free answers via the
-Claude Code CLI (no API key); reader knows Python + ML; small runnable labs.
+This is a work-in-progress snapshot of the local LLM course. The previous run
+hit a usage limit. Resume from the files on main, without assuming any agents
+or servers are running. The owner requested an as-is push, so the issues below
+were left for the next pass.
 
-## Scaffold (main thread)
-- [x] curriculum.json — 37 lessons (2 core, 21 modeling, 14 data), 16 labs, scope per lesson
-- [x] CONTENT_SPEC.md — lesson template, quiz schema, lab layout, link rules
-- [x] scripts/validate_content.py, scripts/check_links.py (+ tests)
-- [x] pyproject.toml (uv, ruff, ty, pytest), tests/conftest.py load_lab()
+## Start on another device
 
-## Workflow (parallel agents)
-- [ ] 19 writer agents: 2 lessons + 2 quizzes each, verified videos/links
-- [ ] 19 verifier agents: fact-check lessons, check every quiz answer, fix in place
-- [ ] 5 lab agents: 16 labs (exercise + solution + README + tests)
-- [ ] 5 lab reviewers: correctness of solutions/tests
-- [ ] 1 app agent: app/server.py (stdlib, `claude -p` grading) + web/ SPA (lessons, quiz, review deck)
-- [ ] completeness critic
+```bash
+git clone https://github.com/shreyasvinaya/learn_llms.git
+cd learn_llms
+uv sync --frozen
+uv run python app/server.py --port 8000
+```
 
-## Integration (main thread)
-- [ ] validate_content.py all OK; check_links.py 0 failed
-- [ ] uv run pytest, ruff check, ty check green
-- [ ] server smoke test incl. real Claude grading call
-- [ ] README.md
-- [ ] commit
+Open http://localhost:8000. Use the local Claude Code login for open answers
+or self-grade with the rubric. Keep API keys out of the project. Browser study
+progress transfers separately through Export/Import, never through Git.
 
-## Publish (user asked 2026-12-18)
-- [x] .gitignore covers .env, keys, credentials, local progress
-- [x] LICENSE (MIT)
-- [ ] secret scan of every tracked file and of git history (scaffold: clean; repeat before final push)
-- [x] gh repo create shreyasvinaya/learn_llms --public, push main (scaffold pushed; push again when build is done)
+Read curriculum.json for the lesson order and CONTENT_SPEC.md for the writing
+and quiz rules. The target reader knows Python and some ML and wants to build
+a 30–40B model from scratch across both modeling and data.
 
-## Review
-(fill in at end)
+## What landed
+
+- [x] Local study app with fixed quizzes, Claude grading, review deck and exams.
+- [x] 38 lessons and 38 quizzes covering 21 modeling, 14 data and 3 core lessons.
+- [x] The missing D04, D08 and D10 quizzes, D12–D14 lessons and quizzes, and O03 frontier reports are now present. O03 precedes the O02 capstone.
+- [x] Three frontier research digests in research/ and edits across all 34 earlier lessons since draft 98d0502.
+- [x] 16 labs with exercises, solutions and tests. Earlier runs reported all lab reviews complete. This snapshot includes extra regression tests.
+- [x] MIT license and ignore rules for credentials and local progress.
+
+## Next work in order
+
+- [ ] Fix the 27 diagnostics from `uv run ty check --output-format concise`. All are in tests. Start with imports in tests/test_scripts.py and typing in the L01, L04, L07, L08 and L16 tests.
+- [ ] Review `uv run ruff format --check .` findings in 39 files, including Markdown examples. Inspect the diff for unintended changes to teaching material.
+- [ ] Finish the source and quiz audit. Check December 2026 claims against primary reports, especially DeepSeek V4 and Qwen3 in O03 and research/. Record which lessons were checked. The interrupted run left edits but no complete review record.
+- [ ] Run `uv run python scripts/check_links.py` for lessons and quizzes. Check video titles and inspect blocked links manually. Check research links separately.
+- [ ] Do a final consistency review across lessons, quizzes, lab examples and capstone. Update README.md from 37 to 38 lessons and include O03 in the study order and table.
+- [ ] Smoke-test the site, wrong-answer feedback, review deck, export/import and a real Claude grade on the new device. A prior run reported successful live grading. This checkpoint did not repeat it.
+- [ ] Repeat the checks below and scan for secrets before publishing further changes.
+
+## Checkpoint review
+
+| Command | Result |
+| --- | --- |
+| `uv run --frozen python scripts/validate_content.py` | 38/38 passed structural checks |
+| `uv run --frozen pytest -q` | 359 passed |
+| `bun test web/logic.test.js` | 29 passed |
+| `uv run --frozen ruff check .` | Passed |
+| `uv run --frozen ruff format --check .` | 39 files would change |
+| `uv run --frozen ty check` | 27 diagnostics |
+
+Structural checks do not establish factual accuracy or link availability.

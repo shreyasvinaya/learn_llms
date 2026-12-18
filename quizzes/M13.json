@@ -391,7 +391,7 @@
         },
         {
           "value": 360000.0,
-          "why": "You forgot the square root: $2\\delta M$ has units of seconds squared."
+          "why": "You forgot the square root: $2\\delta M = 2.16\\times10^7$ (units of s²), and dividing that by 60 gives 360,000. Take the square root first: $\\sqrt{2.16\\times10^7} \\approx 4{,}648$ s."
         }
       ],
       "explanation": "$M = 25 \\times 3600 = 90{,}000$ s. $\\tau = \\sqrt{2 \\times 120 \\times 90{,}000} = \\sqrt{2.16\\times10^7} \\approx 4{,}648$ s $\\approx 77.5$ min. Checkpointing more often wastes time writing; less often wastes more recomputed work after each failure. Async checkpointing shrinks $\\delta$ and so the optimal interval."
@@ -432,7 +432,7 @@
       "difficulty": 3,
       "ref": "Worked example: sizing a 32B run",
       "prompt": "You must run the 32K-token long-context stage of a Qwen3-32B-shaped dense model (64 layers, $d=5120$, 64 query / 8 KV heads) on 1,024 H100 80 GB GPUs (128 nodes of 8). Propose a parallel layout (degrees of TP, CP, PP, DP/FSDP, recomputation) and justify it with rough memory and communication numbers.",
-      "reference_answer": "At 32K tokens the activations dominate: about 45·s·b·h bytes per layer ≈ 0.95 GB × 8 ≈ 7.6 GB per layer, ~485 GB per sequence for 64 layers without recomputation. Model states are 524 GB total. Layout: TP=8 inside each node with sequence parallelism (TP=8 matches the 8 KV heads and divides weights, grads and activations by 8, so activations drop to ~61 GB per sequence and weights+grads to ~16 GB per GPU). That still does not fit with other buffers, so add selective or full recomputation (full: ~2.7 GB of layer inputs per sequence ÷ 8 plus one layer's working set) and/or CP=2-4 with zig-zag load balancing and all-gather K/V (K/V is 1/8 of Q with GQA, so the all-gather is cheap relative to O(s²) attention compute). Keep PP=1 if memory allows, to avoid bubbles; otherwise PP=2-4 with interleaving across nodes. The rest is DP with ZeRO-1 or FSDP across nodes, e.g. TP=8 × CP=2 × DP=64. Keep the global batch in tokens about the same as before (fewer sequences, each 8× longer), check that the per-DP-rank batch still hides gradient communication, and expect lower MFU because attention FLOPs now rival the 6N term (Llama 3 went 43%→38%).",
+      "reference_answer": "At 32K tokens the activations dominate: about 45·s·b·h bytes per layer ≈ 0.95 GB × 8 ≈ 7.6 GB per layer, ~485 GB per sequence for 64 layers without recomputation. Model states are 524 GB total. Layout: TP=8 inside each node with sequence parallelism (TP=8 matches the 8 KV heads and divides weights, grads and activations by 8, so activations drop to ~61 GB per sequence and weights+grads to ~16 GB per GPU). That still does not fit with other buffers, so add selective or full recomputation (full: the layer inputs are ~21 GB per 32K sequence, ÷8 with SP ≈ 2.7 GB per GPU, plus one layer's working set) and/or CP=2-4 with zig-zag load balancing and all-gather K/V (K/V is 1/8 of Q with GQA, so the all-gather is cheap relative to O(s²) attention compute). Keep PP=1 if memory allows, to avoid bubbles; otherwise PP=2-4 with interleaving across nodes. The rest is DP with ZeRO-1 or FSDP across nodes, e.g. TP=8 × CP=2 × DP=64. Keep the global batch in tokens about the same as before (fewer sequences, each 8× longer), check that the per-DP-rank batch still hides gradient communication, and expect lower MFU because attention FLOPs now rival the 6N term (Llama 3 went 43%→38%).",
       "rubric": [
         "Identifies activations (not model states) as the binding constraint at 32K, with a roughly right magnitude (hundreds of GB per sequence without TP/recompute)",
         "Keeps TP ≤ 8 inside the NVLink node and uses sequence parallelism with it",
@@ -457,6 +457,36 @@
         "Explains CP (or PP) and its communication cost; notes ZeRO/FSDP does not shard activations"
       ],
       "explanation": "Activation memory grows with sequence length and batch; sharding model states does nothing for it. Recompute (FLOPs), TP+SP (NVLink comm), CP (K/V exchange) and PP (bubble) are the four levers."
+    },
+    {
+      "id": "M13-q18",
+      "type": "mcq",
+      "difficulty": 3,
+      "ref": "Sharding a matrix optimizer: Muon (2025-2026)",
+      "prompt": "You switch a 32B run from AdamW to Muon for the matrix weights and keep your ZeRO-1 code unchanged: it flattens all parameters into one buffer and gives each data-parallel rank an equal contiguous slice. What goes wrong, and what is the standard fix?",
+      "options": [
+        {
+          "text": "Nothing: ZeRO-1 only shards optimizer state, and Muon's momentum buffer can be sharded like Adam's moments",
+          "correct": false,
+          "why": "Storing Muon's momentum in shards is fine; updating from a shard is not. Newton-Schulz orthogonalizes the whole matrix, so a rank holding a slice that cuts through a matrix cannot compute that matrix's update from its slice alone."
+        },
+        {
+          "text": "Slices cut through matrices that Newton-Schulz needs whole; give each rank whole matrices (or gather them first), balanced by Newton-Schulz cost",
+          "correct": true,
+          "why": "Right. DeepSeek-V4 assigns complete matrices with knapsack balancing and padded buckets; Moonshot's Distributed Muon all-gathers each gradient matrix inside the DP group, then keeps the local slice of the result."
+        },
+        {
+          "text": "Muon needs twice as many optimizer bytes per parameter as Adam, so ZeRO-1 runs out of memory",
+          "correct": false,
+          "why": "It is the other way round: Muon keeps one momentum buffer, Adam keeps two moments. Memory is not the issue; whole-matrix access is."
+        },
+        {
+          "text": "Let every rank compute the full Muon update for all matrices, since Newton-Schulz is only 0.2% of the step's FLOPs",
+          "correct": false,
+          "why": "0.2% of the whole cluster's step FLOPs becomes about 9 s per GPU if every rank repeats all of it, four times the 2 s step in the lesson's 32B example. The work must be divided across ranks; only beyond a cap on the ZeRO degree does DeepSeek-V4 accept redundant computation."
+        }
+      ],
+      "explanation": "ZeRO was designed for element-wise optimizers and cuts flat buffers anywhere. Muon's update is a function of the whole matrix (Newton-Schulz orthogonalization, about $4m^2n + 2m^3$ FLOPs per iteration), so sharding must respect matrix boundaries and spread the orthogonalization work: whole-matrix assignment (DeepSeek-V4), gather-then-orthogonalize (Distributed Muon), or owner-only fetches (GLM-5, Kimi K3)."
     }
   ]
 }

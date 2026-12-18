@@ -61,6 +61,14 @@ def test_sequence_logprobs_no_grad_to_prompt_positions() -> None:
     assert used == [False, False, True, True, False, False]
 
 
+def test_sequence_logprobs_stable_for_large_logits() -> None:
+    """log(softmax(x)) underflows to -inf here; log_softmax stays exact."""
+    logits = torch.tensor([[[0.0, -1000.0], [0.0, 0.0]]])
+    got = impl.sequence_logprobs(logits, torch.tensor([[IGNORE, 1]]))
+    assert torch.isfinite(got).all()
+    assert got.item() == pytest.approx(-1000.0, rel=1e-6)
+
+
 # ---------- DPO ----------
 
 

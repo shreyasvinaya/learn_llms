@@ -1,6 +1,6 @@
 # M14 · Mid-Training and Continual Pretraining (CPT)
 
-> Every 2025-2026 open frontier recipe (Llama 3, OLMo 2/3, Qwen3, DeepSeek-V3, SmolLM3) ends pretraining with special stages: an anneal on the best data, a long-context extension, often a reasoning-heavy phase. They cost only a few percent of the compute but move key benchmarks a lot. The same tools let you adapt a 30-40B model to a new domain or language without paying for a new pretraining run.
+> Every open frontier recipe since 2024 (Llama 3, OLMo 2/3, Qwen3, DeepSeek-V3/V4, GLM-5, SmolLM3) ends pretraining with special stages: an anneal on the best data, a long-context extension, often a reasoning- or agent-heavy phase, and in 2026 sometimes an architecture change. They cost only a few percent of the compute but move key benchmarks a lot. The same tools let you adapt a 30-40B model to a new domain or language without paying for a new pretraining run.
 
 ## Learning goals
 
@@ -10,6 +10,7 @@
 - You can plan a continual-pretraining (CPT) run for a new domain or language: data mix, replay fraction, LR re-warming and re-decay, and the token and GPU-hour budget.
 - You can explain catastrophic forgetting and the stability gap, and how to detect and limit them.
 - You can extend a tokenizer's vocabulary and initialize the new embeddings sensibly.
+- You can explain how 2026 labs change a model's architecture during mid-training (sparse-attention conversion, attention surgery) and what that costs in tokens.
 - You can choose between CPT, SFT and RAG for a given need, using evidence from Code Llama, DeepSeek-Coder-V2, DeepSeekMath, Llama 3 and OLMo 2/3.
 
 ## Watch first
@@ -26,7 +27,7 @@ A modern base model is not trained with one data mix and one LR schedule. It is 
 ```mermaid
 flowchart LR
   PT["Pretraining<br/>10-36T tokens, mostly web<br/>4K-8K context, high LR"] --> MT["Mid-training / anneal<br/>50B-5T tokens, high-quality + STEM/code/reasoning<br/>LR decays to ~0"]
-  MT --> LC["Long-context extension<br/>~50B-800B tokens<br/>32K-128K context, RoPE changes"]
+  MT --> LC["Long-context extension<br/>~50B-1.5T tokens<br/>32K-1M context, RoPE changes"]
   LC --> BASE["Base model"]
   BASE --> POST["Post-training: SFT, preference, RL (M15-M17)"]
   BASE -.-> CPT["Continual pretraining<br/>new domain / language<br/>10B-6T tokens"]
@@ -35,7 +36,7 @@ flowchart LR
 
 Terms used in this lesson:
 
-- **Mid-training**: a short stage after the main pretraining run, with the same next-token objective (M12) but a higher-quality, more targeted data mix, usually while the learning rate decays to near zero. OLMo 2 defines it as the second stage, "5–10% of training FLOPs", in which they "linearly decay the learning rate to zero". The name comes from Phi-3 (Abdin et al., 2024) and OpenAI; Llama 3 calls the same idea **annealing**.
+- **Mid-training**: a short stage after the main pretraining run, with the same next-token objective (M12) but a higher-quality, more targeted data mix, usually while the learning rate decays to near zero. OLMo 2 defines it as the second stage, "5–10% of training FLOPs", in which they "linearly decay the learning rate to zero". OLMo 2 took the term from Phi-3 (Abdin et al., 2024) and OpenAI; Llama 3 calls the same idea **annealing**.
 - **Long-context extension**: a stage that trains on long sequences after RoPE is adjusted, so the model works at 32K-128K tokens.
 - **Continual pretraining (CPT)**: more next-token training on a finished (or nearly finished) base model, on a new distribution: a domain (code, math, medicine, law) or a language. Mid-training is a planned, in-house form of CPT; "CPT" usually means adapting someone else's base model or your own after the fact.
 
@@ -71,7 +72,7 @@ Concrete examples:
 |---|---|---|---|
 | Llama 3 405B (2024) | Annealing at the end of pretraining | the paper says "the final 40M tokens", at 128K context | upsampled very-high-quality sources; checkpoint averaging |
 | OLMo 2 7B/13B/32B (2024-25) | Dolmino Mix 1124, LR linearly to 0 | 50B (7B), 100B and 300B (13B, 32B) tokens per run | 752B-token high-quality web pool, FLAN, peS2o papers, Wikipedia, Stack Exchange, 10.7B tokens of (mostly synthetic) math |
-| Olmo 3 7B/32B (2025) | Dolma 3 Dolmino Mix | 100B tokens, sampled from a 2.19T-token pool | 22.5% high-quality Common Crawl, ~20% synthetic math, 20% code, QA, instruction data, ~8% reasoning traces, science PDFs |
+| Olmo 3 7B/32B (2025) | Dolma 3 Dolmino Mix | 100B tokens, sampled from a 2.19T-token pool | 22.5% high-quality Common Crawl, ~20% synthetic math, 20% code, QA, instruction data, ~6% reasoning traces, science PDFs |
 | Qwen3 (2025) | "Reasoning Stage (S2)" | about 5T tokens at 4,096 context | higher share of STEM, code, reasoning and synthetic data; "we also accelerate the learning rate decay during this stage" |
 | SmolLM3 3B (2025) | reasoning mid-training after long context | 35B tokens × 4 epochs ≈ 140B | OpenThoughts3 and Llama-Nemotron post-training reasoning data |
 
@@ -109,6 +110,17 @@ The end of an anneal is also where labs **average weights**:
 
 Averaging works because the anneal runs start from the same checkpoint and end in the same low-loss basin; their average sits closer to the centre of that basin. It costs only extra anneal runs, not extra pretraining. Model merging in post-training is covered in M15.
 
+### Mid-training in 2026: agentic data and model surgery
+
+Two things changed in 2025-2026.
+
+**Mid-training is now planned for post-training.** OctoThinker (Wang et al., Jun 2025) showed that the mid-training mix decides how far RL can later push a base model: some math corpora raised RL results, others did not. So labs now put agent data into mid-training. DeepSeek-V4 (Apr 2026) adds agentic coding data there; GLM-5 (Feb 2026) mined about 10M GitHub issue-PR pairs, about 160B unique tokens, for its mid-training. Mistral Large 4 (autumn 2026) tuned the mid-training LR and the replay rate together and found the best trade-off at 1/5 of the peak pretraining LR and a pretraining "rehearsal" (replay) rate of 1/10.
+
+**Mid-training is where architecture changes happen.** A few hundred billion tokens of continued training are far cheaper than a new pretraining run, so labs now change a trained model's attention here. The rule in every case: make the change preserve the model's function at step 0, train the new part alone first, then train everything together.
+
+- **Dense → sparse attention** (DSA, M09). DeepSeek-V3.2 (Sep-Dec 2025) added a small "lightning indexer" that picks the top 2,048 keys per query. Step 1: freeze the model, keep dense attention, and train only the indexer to match the main attention distribution with a KL loss: $1{,}000 \text{ steps} \times 16 \times 131{,}072 \approx 2.1$B tokens. Step 2: switch to sparse attention and train everything: $15{,}000 \times 480 \times 131{,}072 \approx 943.7$B tokens. GLM-5 needed only 20B tokens of sparse adaptation; Mistral Large 4 used 15.1B (indexer warm-up) + 198B (joint). Qwen's 2026 models replace their full-attention layers with Qwen Sparse Attention the same way, at continued-pretraining time.
+- **Attention surgery.** Mistral Large 4 was designed with 512-token sliding windows in 3 of 4 layers plus two kinds of cross-layer KV sharing, which cut the KV cache 16× with negligible perplexity cost. But after mid-training and SFT, checkpoints were clearly worse on agentic tasks such as SWE-bench (an "agentic penalty" that perplexity did not show). Before the second pretraining phase they removed the windows and one of the sharing schemes, and gave each layer that had borrowed K/V its own KV weights, copied from the nearest earlier layer that had them. The converted layers learned to attend far: about 55% of their attention mass went to tokens more than 512 back, against 67% for native full-attention layers.
+
 ## Long-context extension
 
 ### Why extend late
@@ -125,9 +137,9 @@ RoPE (M08) rotates each query/key pair of dimensions $(2i, 2i+1)$ by angle $m\,\
 
 The extension methods change the angles so that long positions look familiar (details in M08):
 
-- **Position interpolation** (Chen et al., 2023): divide positions by the extension factor $s = L_{new}/L_{old}$, squeezing 32K positions into the trained 4K range.
+- **Position interpolation** (Chen et al., 2023): divide positions by the extension factor $L_{new}/L_{old}$, squeezing 32K positions into the trained 4K range.
 - **ABF, adjusted base frequency** (Xiong et al., 2023): raise $b$ (e.g. 10,000 → 1,000,000), which slows every rotation. Code Llama, Qwen2.5/Qwen3 and many others do this.
-- **YaRN** (Peng et al., 2023): interpolate only the low-frequency dimensions, leave high-frequency ones alone, and rescale attention temperature. Used by DeepSeek-V3, Olmo 3, and Qwen3 at inference time.
+- **YaRN** (Peng et al., 2023): interpolate only the low-frequency dimensions, leave high-frequency ones alone, and rescale attention temperature. Used in training by DeepSeek-V3 and Olmo 3, and by Qwen3 at inference time.
 
 All of them need some training at the new length to work well. The question is how much and on what.
 
@@ -135,23 +147,29 @@ All of them need some training at the new length to work well. The question is h
 
 What the open reports agree on:
 
-- **Mix long and short data.** Long documents (books, code repositories, long PDFs) alone hurt short-context skills. ProLong (Gao et al., 2024) found that code repositories and books are excellent long data but "it is crucial to combine them with high-quality short-context data"; their best mix was 60% long, 40% short. Olmo 3 uses 34% long-context data and 66% of its mid-training mix.
+- **Mix long and short data.** Long documents (books, code repositories, long PDFs) alone hurt short-context skills. ProLong (Gao et al., 2024) found that code repositories and books are excellent long data but "it is crucial to combine them with high-quality short-context data"; their best mix was 60% long, 40% short. Olmo 3 uses 34% long-context data and 66% of its mid-training mix. Nemotron 3 Nano (Dec 2025) trained on a mix of 512K and 4K sequences, which kept short-benchmark scores while extending context.
 - **Balance domains when upsampling length.** Fu et al. (2024) showed that naively upsampling long documents from one domain (e.g. books) hurts; keep the domain mix and upsample long documents within each domain. They found 1-5B tokens of such data enough to extend a 7B model to 128K.
-- **Mask across documents.** When packing several documents into one long sequence, use document (intra-document) attention masks so tokens do not attend across document boundaries (Llama 3, Olmo 3).
+- **Mask across documents.** When packing several documents into one long sequence, use document (intra-document) attention masks so tokens do not attend across document boundaries (Llama 3, Olmo 3). DeepSeek-V3 did not mask; DeepSeek-V4 (2026) switched to sample-level masking.
 - **Grow length in steps and check both directions.** Llama 3 grew context "in six stages, starting from the original 8K context window and ending in the final 128K", using about 800B tokens; it advanced a stage when "(1) model performance on short-context evaluations has recovered completely and (2) the model perfectly solves 'needle in a haystack' tasks up to that length".
 - **Evaluate with more than needles.** Use RULER and HELMET-style suites (retrieval, aggregation, multi-hop, summarization), not only needle-in-a-haystack, plus your standard short-context suite.
 - **Systems.** Long sequences need context parallelism and more recomputation (M13).
 
-Token budgets vary widely, per the Olmo 3 report's survey: SmolLM3 100B, DeepSeek-V3 ~123B, Kimi K2 400B, Llama 3.1 800B, DeepSeek-V3.1 840B, and some recipes under 20B. Examples in detail:
+Token budgets range from under 20B tokens (Apple's AFM and Nemotron Nano 2, per the Olmo 3 survey) to more than a trillion:
 
-| Model | Lengths | Tokens | RoPE / method |
+| Model | Lengths | Tokens | Notes |
 |---|---|---|---|
-| Code Llama (2023) | 4K → 16K training, works to ~100K | 10,000 steps × 1-2M tokens | base 10,000 → 1,000,000 |
-| Llama 3 405B (2024) | 8K → 128K in six stages | ~800B | (RoPE base 500,000 from the start) |
-| DeepSeek-V3 (2024) | 4K → 32K → 128K | 1,000 steps each: 1,920 × 32K, then 480 × 128K (~126B) | YaRN, LR $7.3 \times 10^{-6}$ |
-| Qwen3 (2025) | 4K → 32K, ×4 more at inference | "hundreds of billions"; 75% of texts 16K-32K, 25% 4K-16K | base 10,000 → 1,000,000 (ABF), YaRN + Dual Chunk Attention at inference |
-| SmolLM3 (2025) | 4K → 32K → 64K, 128K at inference | 50B + 50B | base 1.5M then 5M, YaRN at inference |
-| Olmo 3 (2025) | 8K → 65K | 50B (7B), 100B (32B) | YaRN on full-attention layers only (3 of 4 layers use 4K sliding windows) |
+| Llama 3 405B (2024) | 8K → 128K in six stages | ~800B | RoPE base 500,000 from the start |
+| DeepSeek-V3 (Dec 2024) | 4K → 32K → 128K | 1,000 steps each: 1,920 × 32K, then 480 × 128K (~126B) | YaRN, LR $7.3 \times 10^{-6}$ |
+| Qwen3 (May 2025) | 4K → 32K, ×4 more at inference | "hundreds of billions"; 75% of texts 16K-32K, 25% 4K-16K | base 10,000 → 1,000,000 (ABF); YaRN + Dual Chunk Attention at inference |
+| SmolLM3 (Jul 2025) | 4K → 32K → 64K | 50B + 50B | base 1.5M then 5M; YaRN to 128K at inference |
+| DeepSeek-V3.1 (Aug 2025) | 32K, then 128K | 630B + 209B (10× and 3.3× V3's phases) | same YaRN recipe, far more tokens |
+| Olmo 3 (Nov 2025) | 8K → 65K | 50B (7B), 100B (32B) | YaRN on full-attention layers only (3 of 4 layers use 4K sliding windows) |
+| Nemotron 3 Nano (Dec 2025) | → 512K | 121B, mixing 512K and 4K sequences | 1M context at release |
+| GLM-5 (Feb 2026) | 32K → 128K → 200K | 1T + 500B + 50B | run as part of mid-training |
+| DeepSeek-V4 (Apr 2026) | 4K → 16K → 64K → 1M | inside the 32-33T-token pretraining run | sparse attention switched on at 64K |
+| Kimi K3 (Jul 2026) | 8K → 64K in pretraining, 256K → 1M in the cooldown | not stated | long data upsampled in the cooldown |
+
+**The 2026 shift.** Budgets grew several-fold in two years (DeepSeek: 126B in V3, 839B in V3.1; GLM-5: 1.55T), and at the frontier the separate "extension stage" has merged into the pretraining schedule: sequence length grows in steps through pretraining and the cooldown, up to 1M (DeepSeek-V4, Kimi K3; Qwen4 ships 1,048,576 tokens native). The reasons in "Why extend late" still hold, since most tokens are still trained short. For a 32B model aiming at 128K, the Olmo 3 and SmolLM3 budgets (about 100B tokens) are the documented reference at your size.
 
 **Ordering differs.** The Olmo 3 report notes that "Llama 3.1 models apply long-context extension prior to midtraining, Qwen 2.5 and 3 perform it afterwards, and GLM 4.5 applies extension only after supervised finetuning." Llama 3 finished its 128K stage and then annealed at 128K. There is no settled answer; extending after the quality anneal is the common default for open models.
 
@@ -262,11 +280,12 @@ Two practical consequences:
 1. **Do not judge a CPT run from its first checkpoints.** An early dip is expected. Judge after the recovery and the final decay.
 2. **Shrink the gap** with a gentler re-warm (lower peak or longer warmup), replay from the start (not added later), a high-quality subset of the new data, and a mix close to the pretraining distribution (Guo et al.'s three strategies).
 
-Other mitigations, in order of how often they are used for LLMs:
+Other mitigations:
 
 - **Replay** (above): cheap, reliable.
 - **Lower LR / fewer tokens**: trades adaptation for retention.
-- **Weight averaging with the base**: interpolate between the base and CPT weights ($\theta = \alpha\,\theta_{CPT} + (1-\alpha)\,\theta_{base}$) and pick $\alpha$ on a validation set; often recovers general skills with a small loss of new ones. (M15 covers merging.)
+- **Weight averaging with the base**: interpolate between the base and CPT weights ($\theta = \alpha\,\theta_{CPT} + (1-\alpha)\,\theta_{base}$) and pick $\alpha$ on a validation set; often recovers general skills with a small loss of new ones. SmolLM3 (Jul 2025) found that reasoning mid-training and post-training hurt long-context (RULER) scores, and recovered them with a linear merge: 0.9 × the preference-tuned model soup + 0.1 × a mid-training checkpoint. (M15 covers merging.)
+- **On-policy distillation from the model before CPT** (M15). Thinking Machines (Oct 2025) continued training Qwen3-8B on internal documents. With 100% documents, internal-QA accuracy went 18% → 43% but IFEval fell 85% → 45%. A 70/30 document/chat mix gave 36% and 79%. Then on-policy distillation with the original Qwen3-8B as teacher brought IFEval back to 83% while internal QA rose to 41%. This is the tool when you continue training an already post-trained model.
 - **Parameter-efficient training**: "LoRA Learns Less and Forgets Less" (Biderman et al., 2024) found exactly what the title says for code and math CPT. Useful when retention matters more than adaptation, but full-parameter CPT learns new domains better.
 - **Regularizers** such as EWC (penalize moving weights important for old tasks): important in the continual-learning literature, rarely used at LLM pretraining scale because replay is simpler and works.
 
@@ -278,7 +297,7 @@ Other mitigations, in order of how often they are used for LLMs:
 
 A tokenizer trained mostly on English splits other scripts into many small pieces. The original LLaMA vocabulary covered "less than a thousand Chinese characters", so each unknown Chinese character fell back to 3-4 byte tokens. That causes three problems: sequences are 2-4× longer (more compute per document, less text per context window), byte tokens are shared across many languages and carry little meaning, and generation is slower.
 
-Measure **fertility** (tokens per word, or tokens per character for unsegmented scripts) on target-language text with the current tokenizer, and compare to English. If it is much higher (say 2× or more), extending the vocabulary pays off. Modern multilingual tokenizers with 150K-256K entries (Qwen3 has 151,936) often do not need extension for major languages; check before you extend.
+Measure **fertility** (tokens per word, or tokens per character for unsegmented scripts) on target-language text with the current tokenizer, and compare to English. If it is much higher (say 2× or more), extending the vocabulary pays off. Modern multilingual tokenizers with 150K-262K entries (Qwen3 151,936; Gemma 3 262K; Qwen3.5 moved to about 250K, 248,320 in its model card) often do not need extension for major languages; check before you extend.
 
 ### How to extend
 
@@ -366,20 +385,13 @@ They combine: a domain model often gets CPT (language of the domain), then SFT (
 
 ### Llama 3 annealing and expert branches (Meta, 2024)
 
-- Three-stage pretraining: initial pretraining, long-context pretraining (8K → 128K in six stages, ~800B tokens), annealing (LR linearly to 0 over the final tokens at 128K context, upsampling very-high-quality sources, Polyak averaging).
-- Annealing as a data-quality test: 50%-trained 8B, 40B tokens, 30% candidate / 70% default.
-- **Branching as CPT**: a code expert continued on 1T tokens (>85% code) with long-context fine-tuning to 16K at the end, and a multilingual expert on a 90% multilingual mix. Both were used to produce better post-training data, not shipped as separate models.
+- Three stages: pretraining, long context (8K → 128K in six stages, ~800B tokens), then an anneal (LR linearly to 0 over the final 40M tokens at 128K, very-high-quality sources upsampled, Polyak averaging). Annealing also served as the data-quality test above.
+- **Branching as CPT**: a code expert continued on 1T tokens (>85% code), ending with long-context fine-tuning to 16K, and a multilingual expert on a 90% multilingual mix. Both produced better post-training data; neither was shipped.
 
 ### OLMo 2 and Olmo 3 mid-training (Ai2, 2024-2025)
 
-- **OLMo 2**: two stages; stage 2 (mid-training, 5-10% of FLOPs) on Dolmino Mix 1124 with linear decay to zero, micro-annealing to pick math sources, souping of 3-4 anneal runs. OLMo 2 32B: 6.06T pretraining + mid-training to 6.6T total.
-- **Olmo 3**: three base-model stages. Pretraining on Dolma 3 Mix (5.9T tokens), mid-training on Dolma 3 Dolmino Mix (100B tokens from a 2.19T pool: synthetic math, code, QA, instruction data, reasoning traces, science PDFs, high-quality web), then long-context extension on Dolma 3 Longmino Mix (50B for 7B, 100B for 32B; 34% long documents filtered by gzip compressibility, 66% mid-training data) from 8K to 65K with YaRN. Everything is released, including the data, which makes it the best public reference for this lesson.
-
-### Qwen3 three-stage pretraining (Alibaba, 2025)
-
-- **S1 General**: over 30T tokens at 4,096 context, 119 languages.
-- **S2 Reasoning**: about 5T higher-quality tokens with more STEM, coding, reasoning and synthetic data, and a faster LR decay.
-- **S3 Long context**: hundreds of billions of tokens at 32,768 context (75% of texts 16K-32K long, 25% 4K-16K), RoPE base 10,000 → 1,000,000, with YaRN and Dual Chunk Attention for 4× longer inference contexts.
+- **OLMo 2**: stage 2 (5-10% of FLOPs) on Dolmino Mix 1124 with linear decay to zero, micro-annealing to pick math sources, and souping of 3-4 anneal runs.
+- **Olmo 3**: pretraining on Dolma 3 Mix (5.9T tokens) → Dolmino mid-training (100B tokens from a 2.19T pool) → Longmino long-context extension (50B for 7B, 100B for 32B; 34% long documents, filtered by gzip compressibility, plus 66% mid-training data; 8K → 65K with YaRN). Data, code and checkpoints are all released, so it is the best public reference for this lesson.
 
 ## Worked example: a CPT plan for a 32B model
 
@@ -414,11 +426,11 @@ about 0.36% of the $2.95 \times 10^{24}$ FLOPs of the original pretraining. At 4
 
 ## How frontier labs do it
 
-- **Staged pretraining is universal.** Llama 3 (2024): pretrain → long context (~800B tokens, 8K → 128K) → anneal with Polyak averaging. Qwen3 (2025): 30T+ general → ~5T reasoning-heavy with faster decay → long context at 32K. OLMo 2 (2024-25) and Olmo 3 (2025): pretrain → mid-train (50-300B tokens, souped) → long context (Olmo 3). DeepSeek-V3 (2024): 14.8T pretraining, then two YaRN phases to 32K and 128K (~126B tokens).
-- **Mid-training mixes moved toward synthetic and reasoning data in 2025.** Olmo 3's Dolmino Mix is mostly synthetic math, code, QA and reasoning traces plus filtered web and science PDFs; SmolLM3 adds ~140B tokens of reasoning traces as a dedicated mid-training stage; Qwen3's S2 raises STEM, code, reasoning and synthetic data.
-- **Micro-anneals are the data team's main experiment.** Llama 3 (40B-token anneals of a half-trained 8B) and OLMo 2/3 (10B-token microanneals) evaluate datasets this way instead of with full scaling-law sweeps.
-- **Domain models are CPT models.** Code Llama (500B-1T tokens from Llama 2), DeepSeek-Coder-V2 (6T tokens from a DeepSeek-V2 intermediate checkpoint), DeepSeekMath (500B tokens from a code model), and Llama 3's internal code and multilingual experts.
-- **Language adaptation with vocabulary extension** is standard practice for languages poorly served by the base tokenizer: Chinese LLaMA/Alpaca (2023), Swallow for Japanese (2024), Hungarian/Thai adaptation (Csaki et al., 2023).
+- **Staged pretraining is universal.** Llama 3 (2024): pretrain → long context (~800B tokens, 8K → 128K) → anneal with Polyak averaging. Qwen3 (May 2025): 30T+ general → ~5T reasoning-heavy with faster decay → long context at 32K. OLMo 2 and Olmo 3 (2024-2025): pretrain → mid-train (50-300B tokens, souped) → long context (Olmo 3: 100B tokens for 32B). These remain the best fully documented recipes at 7-32B.
+- **Mid-training mixes moved to synthetic, reasoning and agent data.** 2025: Olmo 3's Dolmino Mix is mostly synthetic math, code, QA and reasoning traces; SmolLM3 adds ~140B tokens of reasoning traces; Qwen3's S2 raises STEM, code and synthetic data. 2026: DeepSeek-V4 ([arXiv 2606.19348](https://arxiv.org/abs/2606.19348)) adds agentic coding data in mid-training; GLM-5 ([arXiv 2602.15763](https://arxiv.org/abs/2602.15763)) adds ~160B tokens from ~10M issue-PR pairs and runs its 32K → 128K → 200K extension (1.55T tokens) inside mid-training.
+- **Long context moved into pretraining and grew to 1M.** DeepSeek-V4 (Apr 2026) grows length 4K → 16K → 64K → 1M inside its 32-33T-token run; Kimi K3 ([arXiv 2607.24653](https://arxiv.org/abs/2607.24653), Jul 2026) reaches 1M in its cooldown (table above). The "extend at the end" recipe is still the right default for a 32B model at 128K, but flagships no longer use it.
+- **Architecture changes ride on continued pretraining.** DSA conversion in DeepSeek-V3.2 (~946B tokens), GLM-5 (20B) and Mistral Large 4 (~213B), and Mistral's attention surgery after its agentic penalty ([technical report](https://huggingface.co/mistralai/Mistral-Large-4-1T-A52B/blob/main/assets/technical_report.pdf), autumn 2026); details in "Mid-training in 2026".
+- **Domain models are CPT models.** Code Llama (500B-1T tokens from Llama 2), DeepSeek-Coder-V2 (6T tokens from a DeepSeek-V2 intermediate checkpoint), DeepSeekMath (500B tokens from a code model), and Llama 3's internal code and multilingual experts. Language adaptation with vocabulary extension is standard for languages the base tokenizer serves poorly: Chinese LLaMA (2023), Swallow for Japanese (2024), Hungarian/Thai (Csaki et al., 2023).
 
 ## Common mistakes and misconceptions
 
@@ -428,8 +440,8 @@ about 0.36% of the $2.95 \times 10^{24}$ FLOPs of the original pretraining. At 4
 - "The first CPT checkpoints show the model got worse, so the recipe failed" → That is the stability gap: an early drop then recovery is expected. Judge after the recovery and the final decay.
 - "Teach the model our company's facts with SFT" → Fine-tuning learns new facts slowly and raises hallucination. Use RAG for facts, SFT for behaviour, CPT for whole domains or languages.
 - "Always extend the vocabulary for a new language" → Only if fertility is much worse than for English. Large modern vocabularies often cover major languages; extension adds parameters, undertrained tokens and engineering work.
-- "Long-context ability = passing needle-in-a-haystack" → Needles are easy. Use RULER/HELMET-style tasks, and check that short-context scores recovered, as Llama 3 did before each length increase.
-- "Train long context from the start for best results" → It multiplies attention cost and wastes compute on packed short documents. Extending at the end with a few percent of tokens is the standard, cheaper recipe.
+- "Train long context from the start for best results" → It multiplies attention cost and wastes compute on packed short documents. Train short first and grow the length in steps: at the end with ~1% of tokens for a 32B model, or through pretraining and the cooldown as the 1M-context flagships of 2026 do.
+- "If the loss is unchanged, an architecture change during mid-training is free" → Mistral Large 4's KV-saving layout matched full attention on perplexity but lost on agentic tasks after mid-training and SFT. Judge surgery by post-mid-training task evals, not loss.
 
 ## Read more
 
@@ -437,8 +449,8 @@ about 0.36% of the $2.95 \times 10^{24}$ FLOPs of the original pretraining. At 4
 - [Olmo 3](https://arxiv.org/abs/2512.13961) — Olmo Team, 2025. Fully open: Dolmino mid-training mix, microanneal methodology, Longmino long-context recipe and a survey of others' extension budgets.
 - [The Llama 3 Herd of Models](https://arxiv.org/abs/2407.21783) — Llama Team, 2024. Sections 3.1.3 and 3.4: annealing data, annealing as a data-quality test, long-context stages, expert branches.
 - [Qwen3 Technical Report](https://arxiv.org/abs/2505.09388) — Qwen Team, 2025. Section 3.2: the three-stage (general, reasoning, long-context) pretraining.
-- [Simple and Scalable Strategies to Continually Pre-train Large Language Models](https://arxiv.org/abs/2403.08763) — Ibrahim et al., 2024. LR re-warming/re-decaying, replay percentages, infinite schedules.
-- [Continual Pre-Training of Large Language Models: How to (re)warm your model?](https://arxiv.org/abs/2308.04014) — Gupta et al., 2023. The effect of re-warming on loss and downstream performance.
+- [Simple and Scalable Strategies to Continually Pre-train Large Language Models](https://arxiv.org/abs/2403.08763) — Ibrahim et al., 2024. LR re-warming/re-decaying, replay percentages, infinite schedules; builds on [Gupta et al., 2023](https://arxiv.org/abs/2308.04014) on how re-warming first raises the loss.
+- [Mistral Large 4 technical report](https://huggingface.co/mistralai/Mistral-Large-4-1T-A52B/blob/main/assets/technical_report.pdf) — Mistral, 2026. The agentic penalty, attention surgery mid-pretraining, DSA conversion budgets, and how mid-training LR and rehearsal were tuned.
 - [Efficient Continual Pre-training by Mitigating the Stability Gap](https://arxiv.org/abs/2406.14833) — Guo et al., 2024. The stability gap in LLM CPT and three strategies to shrink it.
 - [Code Llama: Open Foundation Models for Code](https://arxiv.org/abs/2308.12950) — Rozière et al., 2023. A complete domain-CPT recipe including long-context fine-tuning.
 - [DeepSeek-Coder-V2](https://arxiv.org/abs/2406.11931) and [DeepSeekMath](https://arxiv.org/abs/2402.03300) — DeepSeek-AI, 2024. Large-scale code and math CPT with explicit mixes.
@@ -458,7 +470,8 @@ about 0.36% of the $2.95 \times 10^{24}$ FLOPs of the original pretraining. At 4
 - **YaRN** — A RoPE extension method that interpolates low-frequency dimensions and rescales attention temperature.
 - **Continual pretraining (CPT)** — More next-token training of an existing base model on a new distribution (domain or language).
 - **LR re-warming / re-decaying** — Raising the LR again at the start of CPT, then decaying it again at the end.
-- **Replay** — Mixing a fraction of the original pretraining distribution into CPT data to limit forgetting.
+- **Replay (rehearsal)** — Mixing a fraction of the original pretraining distribution into CPT data to limit forgetting.
+- **Model surgery** — Changing a trained model's architecture (e.g. dense → sparse attention, removing sliding windows) and continuing training so it recovers, instead of pretraining anew.
 - **Catastrophic forgetting** — Loss of old abilities when a network is trained on a new distribution.
 - **Stability gap** — The sharp early drop and later recovery of performance after switching training distributions.
 - **Fertility** — Average number of tokens a tokenizer produces per word (or character) of a language.

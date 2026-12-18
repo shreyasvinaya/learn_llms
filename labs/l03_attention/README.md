@@ -30,7 +30,10 @@ position embeddings (RoPE). Your attention must match
 4. `rope_cos_sin(seq_len, head_dim, base)` — the angle table $m\theta_i$,
    $\theta_i = b^{-2i/d}$.
 5. `apply_rope(x, cos, sin)` — rotate each pair `(x[i], x[i + d/2])` by its angle
-   (half-split pairing, as in GPT-NeoX and Llama).
+   (half-split pairing, as in GPT-NeoX and Hugging Face Llama). Careful: the code in
+   M08 ("Code: RoPE in PyTorch") uses the RoFormer pairing `(x[2i], x[2i+1])`. Both
+   give the same model up to a fixed permutation of the `wq`/`wk` rows, but the tests
+   here expect half-split.
 6. `MultiHeadAttention.forward` — project, split heads, RoPE on q and k, `repeat_kv`,
    attention, merge heads, output projection.
 

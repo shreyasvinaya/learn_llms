@@ -1,6 +1,6 @@
 # M08 · Positional Encoding and Long Context
 
-> A 30-40B model in 2026 is expected to read 128k tokens; the choice of positional encoding (RoPE and its base), how you extend it (YaRN, base increase), and how you train and test long context decide whether that number is real or only printed in the config.
+> A 30-40B model in late 2026 is expected to read 128K-256K tokens, and the 2026 flagships (DeepSeek-V4, Qwen4, Kimi K3) claim 1M; the choice of positional encoding (RoPE, its base, which layers get it), how you extend it (YaRN, base increase), and how you train and test long context decide whether that number is real or only printed in the config.
 
 ## Learning goals
 
@@ -9,7 +9,7 @@
 - You can compute RoPE frequencies and wavelengths for a given head size and base, and explain what the base $\theta$ controls.
 - You can compare ALiBi, NoPE, partial RoPE and hybrid RoPE/NoPE layers, and name models that use each.
 - You can explain position interpolation, NTK-aware scaling, YaRN and Llama 3.1-style scaling, and compute their parameters for a concrete extension (e.g. 32k to 128k).
-- You can plan a long-context training stage and choose evaluations (needle-in-a-haystack, RULER, downstream tasks) that will expose a fake context length.
+- You can plan a long-context training stage and choose evaluations (needle-in-a-haystack, RULER, MRCR, downstream and agentic tasks at the target length) that will expose a fake context length.
 
 ## Watch first
 
@@ -35,7 +35,7 @@ The MLP is applied per token, so it cannot fix this either. Position must enter 
 
 ### Does the causal mask already give position?
 
-Partly. With a causal mask, token $i$ attends only to tokens $1..i$, so the set it averages over has size $i$. A head that attends uniformly to all visible tokens outputs an average whose statistics depend on $i$ (for example, the weight on the first token is $1/i$), so the network can **infer** position. Haviv et al. (2022) showed causal language models trained with no positional encoding (**NoPE**) still learn positional information and reach perplexity close to models with explicit encodings. But this signal is indirect, coarse for distant tokens, and it does not exist in bidirectional encoders. Modern LLMs use NoPE only in some layers, as a complement to RoPE (see "ALiBi, NoPE and partial RoPE").
+Partly. With a causal mask, token $i$ attends only to tokens $1..i$, so the set it averages over has size $i$. A head that attends uniformly to all visible tokens outputs an average whose statistics depend on $i$ (for example, the weight on the first token is $1/i$), so the network can **infer** position. Haviv et al. (2022) showed causal language models trained with no positional encoding (**NoPE**) still learn positional information and reach perplexity close to models with explicit encodings. But this signal is indirect, coarse for distant tokens, and it does not exist in bidirectional encoders. Modern LLMs use NoPE only in some layers, next to layers that do carry position (see "NoPE and hybrid RoPE/NoPE layers").
 
 ## Sinusoidal and learned absolute positions
 
@@ -170,16 +170,19 @@ Why it faded: the linear penalty is a built-in recency bias. A head with slope $
 
 **NoPE** means a layer with no positional encoding at all; in a causal model it gets position implicitly from the mask, as shown above. Kazemnejad et al. (2023) found that on small reasoning tasks, NoPE length-generalized better than ALiBi, RoPE and absolute encodings, and proved that NoPE can represent both absolute and relative positions. A NoPE layer has no frequencies to go out of distribution, so it does not break when the context grows; but it is worse at precise local position.
 
-The 2025 practice is a **hybrid**: mostly RoPE layers, with every $k$-th layer NoPE.
+The 2025-2026 practice is a **hybrid**: some layers carry position, and the global (full-context) layers often do not.
 
-- **Llama 4** calls this **iRoPE** ("interleaved"): the released Scout config has `no_rope_layers` set so that every 4th layer has no RoPE, and Meta adds inference-time temperature scaling of attention to improve length generalization. Scout is pre-trained and post-trained at 256K context, and Meta claims a 10M-token context.
-- **SmolLM3** (Hugging Face, 2025) removes RoPE from every 4th layer, following Cohere's "Rope to Nope and Back Again" (Yang et al., 2025), whose final design uses three RoPE layers with 4,096-token sliding-window attention followed by one NoPE layer with full attention, repeated.
+- **Llama 4** (Apr 2025) calls this **iRoPE** ("interleaved"): the released Scout config has `no_rope_layers` set so that every 4th layer has no RoPE, and Meta adds inference-time temperature scaling of attention to improve length generalization. Scout is pre-trained and post-trained at 256K context, and Meta claims a 10M-token context.
+- **SmolLM3** (Hugging Face, Jul 2025) removes RoPE from every 4th layer, following Cohere's "Rope to Nope and Back Again" (Yang et al., 2025), whose final design uses three RoPE layers with 4,096-token sliding-window attention followed by one NoPE layer with full attention, repeated.
+- **NoPE on the global layers, position from the other layers (2025-2026).** [Kimi Linear](https://arxiv.org/abs/2510.26692) (Oct 2025) and [Kimi K3](https://arxiv.org/abs/2607.24653) (Jul 2026) apply NoPE to all MLA (full-attention) layers; the interleaved linear-attention (KDA) layers are order-sensitive by construction and supply position. [Muse Glimmer 30B](https://arxiv.org/abs/2610.24628) (Meta, Oct 2026, dense) repeats [local, local, local, global] and applies RoPE ($\theta = 500{,}000$) only to the 2,048-token sliding-window layers. Mistral Large 4 (2026) also kept NoPE global layers.
 
-The intuition: RoPE layers handle local syntax and order; NoPE layers do content-based retrieval over the whole context without any position-dependent distortion.
+The intuition: position-carrying layers (RoPE windows, linear recurrences) handle local syntax and order; NoPE global layers do content-based retrieval over the whole context, with no RoPE angles that can go out of distribution when the context grows.
+
+**Counter-evidence: NoPE is not free.** Qwen's design report for Qwen3.8-Next/Qwen4 ([tech report](https://github.com/QwenLM/Qwen4/blob/main/tech_report.pdf), Aug 2026) tested NoPE in the full-attention layers of its 3:1 Gated DeltaNet hybrid. RoPE and NoPE "show little difference during pretraining, but the NoPE variant exhibits a substantially higher rate of endless generation after post-training", so Qwen kept RoPE. The lesson for you: a position-encoding choice that looks neutral in pretraining loss can fail after SFT/RL, so carry ablations through post-training before you commit.
 
 ### Partial RoPE and decoupled RoPE
 
-**Partial RoPE** rotates only a fraction of each head's dimensions and leaves the rest position-free. Configs show it is common: GPT-NeoX-20B rotates 25% of each head (`rotary_pct: 0.25`), GPT-J 64 of 256 dimensions, Phi-2 40%, GLM-4.5 50% (`partial_rotary_factor: 0.5`), and MiniMax-M2 64 of 128 (`rotary_dim: 64`). The unrotated dimensions act like NoPE channels inside each head. Barbero et al. (2024) proposed **p-RoPE**, which removes the lowest frequencies (keeping a fraction $p$); on Gemma 2B trained from scratch, keeping 75% of frequencies slightly improved validation perplexity over full RoPE.
+**Partial RoPE** rotates only a fraction of each head's dimensions and leaves the rest position-free. Configs show it is common: GPT-NeoX-20B rotates 25% of each head (`rotary_pct: 0.25`), GPT-J 64 of 256 dimensions, Phi-2 40%, GLM-4.5 50% (`partial_rotary_factor: 0.5`), and MiniMax-M2 64 of 128 (`rotary_dim: 64`). The 2026 frontier keeps this: Qwen3.5 rotates 64 of its 256 attention-head dimensions ([model card](https://huggingface.co/Qwen/Qwen3.5-397B-A17B), Feb 2026), Qwen4's attention and its sparse-attention indexer rotate 64 dimensions per head, and DeepSeek-V4 applies RoPE to the last 64 dimensions of each query and compressed KV entry. The unrotated dimensions act like NoPE channels inside each head. Barbero et al. (2024) proposed **p-RoPE**, which removes the lowest frequencies (keeping a fraction $p$); on Gemma 2B trained from scratch, keeping 75% of frequencies slightly improved validation perplexity over full RoPE. Gemma 4 (2026) ships "Proportional RoPE (p-RoPE)" on its global layers ([model card](https://gemma.ai/models/gemma-4/model-card/)).
 
 **Decoupled RoPE** is a structural cousin used by DeepSeek-V2/V3 and Kimi K2's multi-head latent attention (MLA): each head has a 128-dimensional part with no position and a separate 64-dimensional part that carries RoPE (`qk_nope_head_dim: 128`, `qk_rope_head_dim: 64`). The split exists so the position-free part can be compressed into a small latent KV cache; why RoPE blocks that compression is explained in M09.
 
@@ -256,6 +259,15 @@ Llama 3.1 uses a close cousin of NTK-by-parts, defined on wavelengths. The relea
 
 For $d_h = 128$, that is 29 pairs unchanged, 29 pairs divided by 8, and 6 blended. There is no attention temperature. Llama 4 Scout uses the same scheme with `factor = 16`.
 
+### Learned frequencies and length-aware softmax (2026)
+
+PI, NTK and YaRN all fix the new frequencies by formula. The 2026 alternative is to let training choose them. Mistral Large 4 (2026, [report](https://huggingface.co/mistralai/Mistral-Large-4-1T-A52B)) combined two learnable pieces when it turned its sliding-window layers into full-context layers:
+
+- **LeRoPE** (learnable RoPE frequencies, [Karypis et al., 2026](https://arxiv.org/abs/2607.10134)): the $\theta_i$ become trainable parameters. In Mistral's run, relative to the YaRN frequencies, the largest changes were in two bands near the 4K training context, which sped up by about 1.5x and 1.8x; most other bands changed less.
+- **SSMax** (Scalable-Softmax, [Nakanishi, 2025](https://arxiv.org/abs/2501.19399)): multiplies the logits by $s_h \ln n$, where $n$ is the number of keys and $s_h$ a learned per-head scale. This attacks the second failure mode above, attention entropy: as $n$ grows, plain softmax spreads probability more thinly, and the $\ln n$ factor sharpens it back. YaRN's temperature is a fixed version of the same fix.
+
+Mistral reports that LeRoPE + SSMax beat fixed YaRN on downstream tasks at nearly identical training loss. This is one report, not yet a field-wide default; YaRN or a raised base remains the safe choice.
+
 ### Worked example: extending a 32k model to 128k
 
 Take a Qwen3-like model: $d_h = 128$, base $b = 10^6$, trained at $L = 32{,}768$, target $L' = 131{,}072$, so $s = 4$ (this is exactly Qwen3's documented setting: 32,768 native, 131,072 with YaRN).
@@ -279,6 +291,11 @@ Pretrain most tokens at 4k-8k, then run a dedicated **long-context stage** (part
 | Qwen3 (2025) | hundreds of billions of tokens at 32,768 with base raised from 10k to 1M; YaRN and Dual Chunk Attention give 4x at inference |
 | Gemma 3 (2025) | pretrain at 32K, then rescale global-layer RoPE by 8 to reach 128K; local layers keep base 10k |
 | SmolLM3 (2025) | 4k to 32k (base 1.5M), then 32k to 64k (base 5M), 50B tokens each; YaRN to 128k at inference |
+| DeepSeek-V3.1 (Aug 2025) | same two phases as V3, but the 32K phase grew 10x to 630B tokens and the 128K phase to 209B tokens ([model card](https://huggingface.co/deepseek-ai/DeepSeek-V3.1)) |
+| GLM-5 (Feb 2026) | mid-training at 32K (1T tokens), 128K (500B), then 200K (50B) ([paper](https://arxiv.org/abs/2602.15763)) |
+| MiniMax-M2 (2026 report) | 8K to 32K to 192K, inside a 9.3T-token decay phase ([paper](https://arxiv.org/abs/2605.26494)) |
+| DeepSeek-V4 (Apr 2026) | length grows inside pretraining, 4K to 16K to 64K to 1M; V4-Flash trains dense attention for the first 1T tokens and switches to sparse attention at 64K ([paper](https://arxiv.org/abs/2606.19348)) |
+| Kimi K3 (Jul 2026) | 8K to 64K during pretraining, 256K to 1M in the cooldown; NoPE in the MLA layers ([paper](https://arxiv.org/abs/2607.24653)) |
 
 Lessons from these and from Gao et al. (2024, "How to Train Long-Context Language Models (Effectively)", the ProLong study):
 
@@ -286,11 +303,13 @@ Lessons from these and from Gao et al. (2024, "How to Train Long-Context Languag
 - **Train longer than you evaluate:** ProLong found training at lengths beyond the evaluation length improves long-context results. Their ProLong-8B, from Llama 3 with 40B tokens of long-context training, handles 512K tokens.
 - **Document masking:** when packing several documents into one long sequence, block attention across document boundaries. Llama 3 found it had limited impact in standard pretraining but mattered for continued pretraining on very long sequences; SmolLM3 uses it too.
 - **Evaluate on downstream tasks, not perplexity:** low perplexity on long text mostly reflects local prediction and says little about using distant information.
+- **Budgets grew.** Llama 3's ~800B tokens of long-context training was large in 2024; by 2026 DeepSeek-V3.1 spent ~840B tokens and GLM-5 1.55T tokens on it, and DeepSeek-V4 and Kimi K3 moved the length ramp into pretraining itself. Plan for hundreds of billions of long tokens, not a short fine-tune.
+- **Change the attention while you extend.** DeepSeek-V3.2 (Dec 2025, [paper](https://arxiv.org/abs/2512.02556)) turned a dense 128K model into a sparse-attention one (DSA: a light indexer picks the top 2,048 keys per query) by continued pretraining at 128K: about 2.1B tokens to warm up the indexer, then about 944B tokens of sparse training. GLM-5 and Mistral Large 4 did the same. Treat "convert to sparse attention" as part of the long-context stage; M09 covers DSA.
 - **Systems:** sequences of 128k tokens need context parallelism (M13) and fused attention (M09).
 
 ### Attention sinks
 
-Trained LLMs put a large share of attention on the **first token(s)** of the sequence, whatever they contain. Xiao et al. (2023, StreamingLLM) called these **attention sinks**: softmax must give weights that sum to 1, and a head that wants to "do nothing" dumps its weight on a token that is always visible, the first one. This matters for long context in two ways. First, if a sliding-window cache evicts the first tokens, the model collapses; StreamingLLM showed that keeping the KV of a few initial tokens (they used 4) plus a rolling window gives stable generation over 4 million tokens and up to 22.2x speedup over recomputation, and that adding a dedicated placeholder sink token during pretraining helps further. Second, a sink lets a head assign little real attention when nothing is relevant, which keeps long-context heads from being forced to attend to noise. gpt-oss builds this in: each attention head has a learned bias in the softmax denominator, so it can attend to no token at all. (The mechanics of sinks were introduced in M06; sliding-window attention is in M09.)
+Trained LLMs put a large share of attention on the **first token(s)** of the sequence, whatever they contain. Xiao et al. (2023, StreamingLLM) called these **attention sinks**: softmax must give weights that sum to 1, and a head that wants to "do nothing" dumps its weight on a token that is always visible, the first one. This matters for long context in two ways. First, if a sliding-window cache evicts the first tokens, the model collapses; StreamingLLM showed that keeping the KV of a few initial tokens (they used 4) plus a rolling window gives stable generation over 4 million tokens and up to 22.2x speedup over recomputation, and that adding a dedicated placeholder sink token during pretraining helps further. Second, a sink lets a head assign little real attention when nothing is relevant, which keeps long-context heads from being forced to attend to noise. gpt-oss builds this in: each attention head has a learned bias in the softmax denominator, so it can attend to no token at all. **Gated attention** (Qiu et al., 2025, [paper](https://arxiv.org/abs/2505.06708), a NeurIPS 2025 best paper) removes the need for a sink another way: a per-head sigmoid gate on the attention output, $o' = o \odot \sigma(x W_g)$, lets a head output nearly zero, and the authors report the massive first-token attention disappears and long-context extrapolation improves. Qwen3-Next, Qwen3.5/3.6/4 and Muse Glimmer 30B use it. (The mechanics of sinks were introduced in M06; sliding-window attention is in M09.)
 
 ### Lost in the middle
 
@@ -302,14 +321,34 @@ Liu et al. (2023, TACL) put the answer document at different positions in a mult
 
 **RULER** (Hsieh et al., 2024) is a synthetic benchmark with 13 tasks in four categories: retrieval (8 NIAH variants, including multi-key, multi-value and multi-query), multi-hop tracing (variable tracking), aggregation (common-word and frequent-word extraction) and question answering with distractor documents. It defines **effective context length** as the longest length at which the model's average score stays above Llama 2 7B's score at 4K (85.6%). Of 17 models claiming 32K or more, only about half held that level at 32K. Examples from the paper: GPT-4 claimed 128K, effective 64K; Llama 3.1 70B claimed 128K, effective 64K; Qwen2 72B claimed 128K, effective 32K.
 
-**Beyond synthetic tests:** HELMET (Yen et al., 2024) found that synthetic tasks like NIAH do not reliably predict downstream performance and uses application-centric categories (RAG, citation, re-ranking, long-document QA, summarization, many-shot in-context learning). A credible long-context claim in 2026 shows NIAH (sanity), RULER (effective length) and at least one downstream suite, plus unchanged short-context scores.
+**Beyond synthetic tests:** HELMET (Yen et al., 2024) found that synthetic tasks like NIAH do not reliably predict downstream performance and uses application-centric categories (RAG, citation, re-ranking, long-document QA, summarization, many-shot in-context learning). For 1M-token claims, 2026 reports use harder suites: DeepSeek-V4 reports MRCR (multi-round coreference: find the $k$-th of many similar requests in a long conversation) and CorpusQA at 1M tokens.
+
+### Evaluate at the target length, after post-training
+
+2026 brought two clear, published cases where a cheaper attention or position layout looked free on the usual short tests and was not:
+
+- **MiniMax-M2** ([report](https://arxiv.org/abs/2605.26494), May 2026) compared a sliding-window hybrid with full attention. In pretraining evals the two tied on MMLU (85.6 vs 85.5), but at 128K the hybrid lost badly on RULER common-word extraction (72.0 vs 90.0) and multi-query NIAH (93.0 vs 99.0); after SFT it also trailed on SWE-bench Verified (50.2 vs 54.7). MiniMax shipped full attention in every layer.
+- **Mistral Large 4** (2026) cut KV cache 16x with sliding windows and KV sharing. Perplexity and knowledge benchmarks looked fine; post-SFT agentic scores (SWE-bench, BrowseComp) did not. Mistral called this the **agentic penalty** and did model surgery mid-training back to (almost) full attention.
+
+Qwen's NoPE finding (endless generation only after post-training) is the same pattern. A credible long-context claim in 2026 shows NIAH (sanity), RULER or MRCR at the target length (effective length), at least one downstream suite, an agentic or long-output check on a post-trained checkpoint, and unchanged short-context scores.
 
 ## How frontier labs do it
 
-- **RoPE everywhere, with a large base.** Llama 3 (base 500,000), Qwen3 (1,000,000), OLMo 2/3 (500,000), SmolLM3 (5,000,000 after its 64k stage), gpt-oss (150,000 with YaRN), MiniMax-M2 (5,000,000 on a 64-of-128 partial rotation), per their configs.
-- **YaRN is the default extension.** DeepSeek-V3 ($s = 40$, 4K base length, decoupled RoPE key only), Kimi K2 (factor 32 from 4,096), gpt-oss (factor 32 to 131,072), OLMo 3 32B (factor 8 to 65,536), and Qwen3 (factor 4 to 131,072 at inference) all ship YaRN parameters in their configs. Llama 3.1/4 use their own frequency-dependent "llama3" scaling.
+- **RoPE in most models, with a large base.** Llama 3 (base 500,000), Qwen3 (1,000,000), OLMo 2/3 (500,000), SmolLM3 (5,000,000 after its 64k stage), gpt-oss (150,000 with YaRN), MiniMax-M2 (5,000,000 on a 64-of-128 partial rotation), per their configs.
+- **2026 position-encoding choices.** The 2024 default "full RoPE in every layer" is no longer the only answer:
+
+| Choice | 2025-2026 examples | Evidence and caveat |
+|---|---|---|
+| RoPE only on local/linear layers, NoPE on global layers | Llama 4 (iRoPE), Kimi Linear and K3 (NoPE MLA), Muse Glimmer 30B, Mistral Large 4 | no angles to go out of distribution in global layers; Qwen saw more endless generation after post-training with NoPE and kept RoPE |
+| Partial RoPE (a fraction of each head) | Qwen3.5 (64 of 256 dims), Qwen4 (64 rotary dims), DeepSeek-V4 (last 64 dims), GLM-4.5 (50%), MiniMax-M2 (64 of 128) | position-free channels for content matching; also needed for MLA-style KV compression (M09) |
+| p-RoPE (drop the lowest frequencies) | Gemma 4 global layers | Barbero et al. 2024: small perplexity gain at 2B |
+| Learned frequencies + length-aware softmax | Mistral Large 4 (LeRoPE + SSMax) | beat fixed YaRN downstream in one report |
+
+- **YaRN is the default inference-time extension.** DeepSeek-V3 ($s = 40$, 4K base length, decoupled RoPE key only), Kimi K2 (factor 32 from 4,096), gpt-oss (factor 32 to 131,072), OLMo 3 32B (factor 8 to 65,536), and Qwen3 (factor 4 to 131,072 at inference) all ship YaRN parameters in their configs. Llama 3.1/4 use their own frequency-dependent "llama3" scaling.
 - **Different RoPE per layer type.** Gemma 3 uses base 10k on sliding-window layers (window 1,024) and base 1M plus a factor-8 linear scale on its global layers, 5 local layers per global one. Llama 4 and SmolLM3 drop RoPE from every 4th layer. gpt-oss alternates 128-token banded-window layers and dense layers, and adds learned attention sinks.
-- **Long context is a short, staged phase.** Llama 3: ~800B tokens over 6 stages to 128K. DeepSeek-V3: 2,000 steps total (about 63B tokens per phase at its batch sizes). Qwen3: hundreds of billions of tokens at 32K. SmolLM3: 100B tokens over two stages.
+- **Long context is a staged phase, and it grew.** Llama 3: ~800B tokens over 6 stages to 128K. DeepSeek-V3: 2,000 steps total (about 63B tokens per phase at its batch sizes); V3.1: 630B + 209B. Qwen3: hundreds of billions of tokens at 32K. SmolLM3: 100B tokens over two stages. GLM-5: 1.55T tokens up to 200K.
+- **Native 1M context in 2026 flagships.** DeepSeek-V4 (4K to 1M inside pretraining), Kimi K3 (256K to 1M in the cooldown), Qwen4-35B-A3B (about 1M native, per its [repo](https://github.com/QwenLM/Qwen4)), Mistral Large 4 (1M). These pair the position scheme with sparse, compressed or linear attention (M09); at 1M tokens dense attention FLOPs would dwarf the parameter FLOPs (M07). For a 30-40B dense model, 128K-256K via a raised base or YaRN plus a long-context stage is still the practical target.
+- **Pick layouts on long and agentic evals.** MiniMax-M2 and Mistral Large 4 both found that layouts that looked free on MMLU and perplexity lost at 128K or on post-SFT agentic tasks (see "Evaluate at the target length, after post-training").
 - **Claims vs reality.** RULER showed that claimed lengths often exceed effective lengths by 2x or more. Report effective length, not `max_position_embeddings`.
 
 ## Common mistakes and misconceptions
@@ -319,8 +358,8 @@ Liu et al. (2023, TACL) put the answer document at different positions in a mult
 - "A bigger RoPE base is free extra context" → A bigger base only helps if the model is trained at that base on long sequences; changing it at inference without training shifts every angle and hurts quality.
 - "Position interpolation is the best extension method" → PI also slows the high-frequency pairs that did not need it, blurring local order; NTK-by-parts/YaRN keep fast pairs untouched and interpolate only slow ones.
 - "YaRN is just a different base" → YaRN interpolates per pair based on how many turns it makes in the original context and adds an attention temperature $\sqrt{1/t} = 0.1 \ln s + 1$.
-- "Low perplexity at 128k proves the model uses 128k" → Perplexity mostly measures local prediction. Use NIAH at all depths, RULER for effective length, and downstream long-context tasks.
-- "Passing needle-in-a-haystack means long context works" → NIAH is a single lexical lookup; RULER found many models that pass simple NIAH fail multi-hop and aggregation tasks at half their claimed length.
+- "If MMLU and perplexity do not move, the cheaper attention or position layout is safe" → MiniMax-M2's sliding-window hybrid tied on MMLU but lost 18 points on RULER-128K CWE, and Qwen's NoPE variant only failed after post-training. Test at the target length, on downstream and agentic tasks, on a post-trained checkpoint.
+- "Passing needle-in-a-haystack means long context works" → NIAH is a single lexical lookup, and low long-text perplexity mostly reflects local prediction; RULER found many models that pass simple NIAH fail multi-hop and aggregation tasks at half their claimed length.
 - "ALiBi extrapolates, so it is the best choice for long context" → ALiBi keeps perplexity low by down-weighting distant tokens; its linear penalty makes long-range retrieval hard, which is why 2024-2026 models use RoPE plus extension.
 
 ## Read more
@@ -337,6 +376,7 @@ Liu et al. (2023, TACL) put the answer document at different positions in a mult
 - [Rope to Nope and Back Again: A New Hybrid Attention Strategy (Yang et al., 2025)](https://arxiv.org/abs/2501.18795) — the RoPE/NoPE hybrid behind SmolLM3-style layers.
 - [Efficient Streaming Language Models with Attention Sinks (Xiao et al., 2023)](https://arxiv.org/abs/2309.17453) — attention sinks and StreamingLLM.
 - [Lost in the Middle (Liu et al., 2023)](https://arxiv.org/abs/2307.03172), [RULER (Hsieh et al., 2024)](https://arxiv.org/abs/2404.06654), [HELMET (Yen et al., 2024)](https://arxiv.org/abs/2410.02694) and [How to Train Long-Context Language Models (Effectively) (Gao et al., 2024)](https://arxiv.org/abs/2410.02660) — how to evaluate and train long context honestly.
+- [DeepSeek-V4 (2026)](https://arxiv.org/abs/2606.19348), [Kimi K3 (2026)](https://arxiv.org/abs/2607.24653), [the MiniMax-M2 series report (2026)](https://arxiv.org/abs/2605.26494) and [Qwen's Qwen3.8-Next/Qwen4 design report (2026)](https://github.com/QwenLM/Qwen4/blob/main/tech_report.pdf) — 2026 practice: 1M-token schedules, NoPE global layers, partial RoPE, and the evidence that short-context ablations mislead.
 
 ## Key terms
 
@@ -360,3 +400,8 @@ Liu et al. (2023, TACL) put the answer document at different positions in a mult
 - **Needle-in-a-haystack (NIAH)** — test that hides a fact at a chosen depth in filler text and asks for it.
 - **RULER** — synthetic long-context benchmark (13 tasks) that measures effective context length.
 - **Effective context length** — the longest length at which a model still meets a quality threshold, as opposed to the configured maximum.
+- **p-RoPE** — RoPE with the lowest frequencies removed, keeping a fraction $p$ of the pairs (Gemma 4 global layers).
+- **LeRoPE** — RoPE whose frequencies $\theta_i$ are learned during training.
+- **SSMax (Scalable-Softmax)** — multiplies attention logits by a learned per-head scale times $\ln n$ ($n$ = number of keys) so attention does not flatten as context grows.
+- **Agentic penalty** — quality loss on long-context agentic tasks caused by an attention or position layout that looked free on perplexity and short benchmarks.
+- **MRCR** — multi-round coreference: a long-context test that asks for the $k$-th of many similar requests hidden in a long conversation.

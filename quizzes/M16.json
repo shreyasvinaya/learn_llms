@@ -95,31 +95,31 @@
       "id": "M16-q04",
       "type": "mcq",
       "difficulty": 1,
-      "ref": "The four models",
-      "prompt": "In RLHF with PPO, which model predicts the expected future reward at each token and is used as the baseline for advantages?",
+      "ref": "Preference learning inside RL: generative reward models (2025-2026)",
+      "prompt": "Kimi K3 (2026) scores general tasks in RL with a pairwise generative reward model, and adds a hard rule: a candidate longer than $\\sigma \\cdot \\ell_0$ ($\\ell_0$ = typical length of the cold-start model, $\\sigma$ a multiplier) automatically loses the comparison. What is this rule for?",
       "options": [
         {
-          "text": "The reward model.",
-          "correct": false,
-          "why": "The reward model scores a finished response once. The per-token expectation of future reward is the value model's job, though the value model is often initialized from the RM."
-        },
-        {
-          "text": "The reference model.",
-          "correct": false,
-          "why": "The reference model is the frozen SFT copy; it only gives log-probs for the KL penalty."
-        },
-        {
-          "text": "The value model (critic).",
+          "text": "It stops the policy from winning comparisons just by writing more, a classic reward hack, because judges and raters tend to prefer longer answers.",
           "correct": true,
-          "why": "Correct. $V_\\psi(s_t)$ estimates expected future reward; GAE uses it to compute $\\delta_t = r_t + \\gamma V(s_{t+1}) - V(s_t)$."
+          "why": "Correct. Length is the oldest preference hack (Singhal et al. 2023). A hard length cap inside the judge removes the incentive directly, like length normalization does in SimPO."
         },
         {
-          "text": "The policy model's own LM head.",
+          "text": "It replaces the KL penalty, so the policy no longer needs a reference model.",
           "correct": false,
-          "why": "The LM head outputs a distribution over next tokens, not a value estimate. A separate scalar head (critic) is needed."
+          "why": "The rule constrains one feature (length), not the whole distribution. The KL anchor to a reference policy is a separate mechanism and still matters."
+        },
+        {
+          "text": "Bradley-Terry cannot compare two responses of different lengths, so long ones must be removed.",
+          "correct": false,
+          "why": "Bradley-Terry compares any two scores, whatever their lengths. The rule exists because the judge is biased toward length, not because the math fails."
+        },
+        {
+          "text": "It is only a serving-cost measure: shorter answers are cheaper, and quality is unaffected.",
+          "correct": false,
+          "why": "Cost is a side benefit. The reason it sits inside the reward is that without it, RL against the judge drives verbosity up while true quality stays flat."
         }
       ],
-      "explanation": "PPO for LLMs runs four models: policy (trained), reference (frozen, for KL), reward model (frozen, scores the response) and value model (trained, per-token baseline). The value model is the reason PPO needs two trained networks."
+      "explanation": "When preferences move inside RL, the judge becomes the target of over-optimization. Length is the first feature a policy exploits, because longer answers win comparisons. Fixes: length-normalized losses (SimPO, Tülu 3's DPO), length penalties, length-controlled evals, and in 2026 hard rules in the GRM such as Kimi K3's \"longer than $\\sigma \\cdot \\ell_0$ loses\"."
     },
     {
       "id": "M16-q05",
@@ -329,7 +329,7 @@
           "why": "Output filters are a deployment safeguard, not a training method. CAI changes the model's behavior through training."
         }
       ],
-      "explanation": "Constitutional AI uses written principles to drive (1) self-critique and revision for SFT and (2) AI preference labels for RL (RLAIF). Humans still write the principles. Kimi K2's rubric-based self-critique reward is a 2025 descendant of this idea."
+      "explanation": "Constitutional AI uses written principles to drive (1) self-critique and revision for SFT and (2) AI preference labels for RL (RLAIF). Humans still write the principles. Kimi K2's rubric-based self-critique reward and the rubric GRMs of 2026 are descendants of this idea; Anthropic's published 2026 constitution orders priorities as broadly safe, broadly ethical, guideline-compliant, then genuinely helpful."
     },
     {
       "id": "M16-q12",
@@ -496,7 +496,7 @@
         "Gives concrete defenses against reward hacking (held-out judge, length control, sample reading, early stopping)",
         "Mentions multiple rounds or how this stage connects to later RL"
       ],
-      "explanation": "Practice in 2024-2026 (Llama 3, Tülu 3, OLMo 3) converged on on-policy or contrastive pairs, DPO-family losses with careful monitoring, and early stopping on held-out evaluations, with verifiable domains moved to RL."
+      "explanation": "Practice in 2024-2025 (Llama 3, Tülu 3, OLMo 3) converged on on-policy or contrastive pairs, DPO-family losses with careful monitoring, and early stopping on held-out evaluations, with verifiable domains moved to RL. In 2026 the largest labs (DeepSeek-V4, Kimi K3, GLM-5) move preference signals into online RL with generative reward models; for a moderate budget, iterative DPO remains the right first step."
     }
   ]
 }

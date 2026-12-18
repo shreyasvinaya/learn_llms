@@ -10,6 +10,7 @@
 - You can state the Gopher quality and repetition rules, the C4 rules and the FineWeb custom filters with their thresholds, and say which work at line level and which at document level.
 - You can normalize Unicode and whitespace safely (NFC vs NFKC, invisible characters, mojibake) and remove boilerplate lines.
 - You can design a small-model ablation that measures whether a filter helps, and estimate its compute cost.
+- You can explain the 2025-2026 additions: PDF routing to text extraction or VLM OCR, filters for templated and AI-generated pages, and LLM-based curation.
 
 ## Watch first
 
@@ -20,7 +21,7 @@
 
 ## The cleaning funnel
 
-Intuition: Common Crawl is a raw scrape of billions of pages per crawl. Most of it is not useful prose: navigation menus, product grids, cookie banners, SEO keyword lists, machine-generated pages and text in languages you do not want. Cleaning is a funnel. Each stage removes a fraction of what is left, and the stages are ordered from cheapest per document to most expensive, so the expensive stages see fewer documents.
+Intuition: Common Crawl is a raw scrape of billions of pages per crawl, and most of it is not useful prose: menus, product grids, cookie banners, keyword lists, machine-generated pages, unwanted languages. Cleaning is a funnel. Each stage removes part of what is left, and stages run from cheapest per document to most expensive, so the expensive stages see fewer documents.
 
 ```mermaid
 flowchart LR
@@ -42,15 +43,17 @@ Typical order and why:
 4. **Heuristic rules** (Gopher, C4, FineWeb): a few string statistics per document, microseconds each.
 5. **Deduplication** (D04) and **model-based classifiers** (D05) last, because they are the most expensive or need global state.
 
+Independent per-document filters commute (the same documents survive in any order), so the order only changes cost. OLMo 3, for example, runs LID after its rules because LID was its slowest step.
+
 How much survives? Measured funnels from three open pipelines:
 
 | Pipeline | Start | After extraction, URL, language and heuristic rules |
 |---|---|---|
 | RefinedWeb (2023) | all of Common Crawl | about 23% of documents (about 50% of documents are not English) |
 | DCLM (2024) | DCLM-Pool, 240T tokens | the English filter alone removes 50.8% of the original documents |
-| OLMo 3 (2025) | 104 dumps, 252.6B documents | 38.8B documents (84.6% removed) |
+| OLMo 3 (2025) | 104 dumps, 252.6B documents | about 38.7B documents (about 85% removed) |
 
-Then deduplication removes a large part of what is left (D04). Keep this picture in mind: heuristic cleaning does not make the data good. It removes the obviously bad bulk, so that the classifiers in D05 can make finer choices.
+Deduplication then removes a large part of what is left (D04). Heuristic cleaning does not make the data good; it removes the obviously bad bulk so that the classifiers in D05 can make finer choices.
 
 ## HTML-to-text extraction
 
@@ -72,7 +75,7 @@ The measured effect is large. FineWeb (Penedo et al., 2024) trained 1.71B-parame
 | trafilatura | 24.5 | 12.5 |
 | Common Crawl WET | 20.7 | 12.2 |
 
-Both main-content extractors beat WET by at least 2.5 CORE points. DCLM chose resiliparse because it is about 8× faster than trafilatura with similar quality. OLMo 3 reused DCLM's resiliparse extraction.
+Both main-content extractors beat WET, by 3.4 and 3.8 CORE points. (DCLM processed all three with the same RefinedWeb heuristic filters, so only the extractor differs.) DCLM chose resiliparse because it is about 8× faster than trafilatura with similar quality. OLMo 3 reused DCLM's resiliparse extraction.
 
 ### How main-content extractors work
 
@@ -109,12 +112,7 @@ The first two calls return only the heading and the two paragraphs. The third re
 
 ### Precision vs recall in extraction
 
-Extraction has the same trade-off as any classifier:
-
-- **High precision** (remove all boilerplate) also removes some real content: comments, captions, short paragraphs, tables, code blocks.
-- **High recall** (keep all content) also keeps boilerplate.
-
-There is no single best setting. Nemotron-CC (Su et al., 2024) compared jusText and trafilatura on 13 Common Crawl snapshots and counted the "high-quality" tokens (FineWeb-Edu classifier score 3 or more) after extraction and dedup:
+Extraction has the classifier trade-off: high precision (remove all boilerplate) also removes real content such as captions, short paragraphs, tables and code; high recall keeps boilerplate too. Nemotron-CC (Su et al., 2024) compared jusText and trafilatura on 13 Common Crawl snapshots and counted the "high-quality" tokens (FineWeb-Edu classifier score 3 or more) after extraction and dedup:
 
 | Extraction | Tokens | High-quality tokens |
 |---|---|---|
@@ -134,6 +132,21 @@ Generic extractors were built for news articles. They can damage content that ma
 
 Practical rule: keep newlines, keep indentation inside code blocks, keep list bullets, and keep `alt` text. Specialized math and code extraction is covered in D06.
 
+### PDFs: route to text extraction or VLM OCR
+
+Common Crawl also holds PDFs: papers, reports, manuals. Since 2025 they are a standard pretraining source. HTML extractors do not work on them, and a PDF is one of two kinds:
+
+- **Born-digital** (exported from Word or LaTeX): the text is stored in the file. A parser such as Docling reads it cheaply on CPUs. Weak points: tables, formulas, reading order in multi-column layouts.
+- **Scanned** (or text inside images): there is no stored text, so you need OCR. In 2025-2026 that means a small vision-language model (VLM, a model that reads page images and writes text) of about 1-7B parameters on GPUs, far more expensive per page.
+
+So the 2025 design is a **router**. FinePDFs (Hugging Face, 2025) labelled 1,350 PDFs by hand, trained an XGBoost classifier on document and page features, and sent born-digital PDFs to Docling and scanned (or truncated) ones to the RolmOCR VLM. Result: about 3T tokens, 475M documents, 1,733 language-script pairs. Two findings to reuse. First, it applied none of the heuristic rules in this lesson; it removed repeated page headers and footers, dropped near-empty pages where the OCR model hallucinated text, and ran one model-based spam filter. Rules tuned on HTML should not be assumed to transfer. Second, PDF-only data trained models nearly as good as SmolLM3's web mix and mixing the two helped clearly, but the authors advise keeping PDFs below 25% of the mix. PDF documents are about twice as long as web pages on average, a long-context source (D09).
+
+Other labs: Qwen3 (May 2025) fine-tuned Qwen2.5-VL to read "PDF-like documents". OLMo 3 (Nov 2025) put 805B tokens of science PDFs, converted with its olmOCR, into its 5.9T-token mix (13.6%). [olmOCR 2](https://arxiv.org/abs/2510.19817) (Oct 2025) trains its 7B OCR model with RL whose rewards are binary unit tests on synthetic pages with known content (for example "this table cell holds 3.2"); the largest gains were on formulas, tables and multi-column layouts.
+
+### LLMs as extractors (2026)
+
+Generative Curation (GC-LLM; Ryan et al., Dec 2026) gives an LLM the raw HTML and a written specification of good training data; the LLM writes the training text or discards the page. On a fixed Common Crawl pool it kept 13.5× the tokens of DCLM and 1.3× those of Nemotron-CC, with up to 12.9% lower bits per byte at 157M-2.9B parameters. To make it affordable they distilled it into a cascade (fastText, a 26M transformer, a 68M BERT) that agrees with the LLM on 94.6% of decisions. The cascade extracts text with a fork of resiliparse instead of letting a model rewrite the page, because LLM rewriting can hallucinate. It is one recent result; rule-based extractors remain the default.
+
 ## URL filtering and blocklists
 
 ### Domain blocklists and URL scores
@@ -149,17 +162,17 @@ Both have false positives. RefinedWeb reported that common blocklists include po
 
 URL rules are also how you control overlap with your other sources:
 
-- **Remove sources you ingest separately.** RefinedWeb removed Wikipedia, arXiv and other curated domains from the web data, because those sources enter the mixture through their own pipelines (D02). Without this, Wikipedia is seen twice: once clean and once as noisy web copies.
+- **Remove sources you ingest separately.** RefinedWeb removed Wikipedia, arXiv and other curated domains, which enter the mixture through their own pipelines (D02); otherwise Wikipedia is seen twice.
 - **Remove benchmark hosts.** Pages that host test sets are a contamination risk (D13).
 - **Upweight or route domains.** URL patterns also send pages to specialized pipelines (math, code, forum, D06).
 
-Mental model: URL filtering is a coarse, fast prior. It never replaces content-based filters, but it removes the worst parts of the web before you spend CPU on extraction.
+URL filtering is a coarse, fast prior: it never replaces content filters, but it removes the worst parts of the web before you spend CPU on extraction.
 
 ## Language identification
 
 ### How fastText LID works
 
-Language identification (LID) answers "which language is this document in, and how sure are you?". The standard tool is fastText `lid.176` (Joulin et al., 2016): a linear classifier over bag-of-character-n-gram embeddings with a softmax over 176 language labels. It was trained on Wikipedia, Tatoeba and SETimes. `lid.176.bin` is 126 MB; the compressed `lid.176.ftz` is 917 kB. It runs at thousands of documents per second per CPU core.
+Language identification (LID) answers "which language is this document in, and how sure are you?". The standard tool is fastText `lid.176` (Joulin et al., 2016): a linear classifier over bag-of-character-n-gram embeddings with a softmax over 176 language labels. It was trained on Wikipedia, Tatoeba and SETimes. `lid.176.bin` is 126 MB; the compressed `lid.176.ftz` is 917 kB.
 
 The model computes, for document $x$ with character n-grams $g \in G(x)$,
 
@@ -200,13 +213,13 @@ Thresholds used in practice:
 | Nemotron-CC (2024) | pycld2 and fastText lid.176 | English score ≥ 0.3 |
 | FineWeb2 (2025) | GlotLID | per-language threshold, see below |
 
-A higher threshold gives purer but fewer documents, and it removes mixed-language pages, short pages and pages with code or tables. C4's 0.99 threshold is very strict; the T5 authors noted that langdetect sometimes gives a low probability to non-natural English text. Nemotron-CC's 0.3 fits its "keep more tokens" goal: it lets the later quality classifiers decide.
+A higher threshold gives purer but fewer documents, and it removes mixed-language pages, short pages and pages with code or tables. C4's 0.99 is very strict; Nemotron-CC's 0.3 fits its "keep more tokens" goal and lets later quality classifiers decide.
 
-Language ID is applied per document, but documents can be mixed. A Hindi news page with an English navigation bar, or an English tutorial with Chinese comments, gets one label. Good extraction (which removes the navigation bar) makes LID more accurate. CCNet observed the reverse effect too: paragraph-level dedup before LID removed English boilerplate from non-English pages and made LID more robust.
+LID gives one label per document, but documents can be mixed: a Hindi news page with an English navigation bar gets one label. Good extraction (which removes the navigation bar) makes LID more accurate; CCNet likewise found that paragraph dedup before LID removed English boilerplate from non-English pages.
 
 ### GlotLID and the long tail of languages
 
-lid.176 covers 176 languages, but there are thousands of written languages on the web. GlotLID (Kargaran et al., 2023) is a fastText model trained on curated data for 1,665 languages in its first paper, labelled by ISO 639-3 code plus script; the released versions have more than 2,000 labels. FineWeb2 (Penedo et al., 2025) used GlotLID for a corpus of more than 1,000 languages.
+lid.176 covers 176 languages, but there are thousands of written languages on the web. GlotLID (Kargaran et al., 2023) is a fastText model trained on curated data for 1,665 languages in its first paper, labelled by ISO 639-3 code plus script (`arb_Arab` and `arb_Latn` are separate labels); FineWeb2 used a later version with 1,880 languages. GlotLID also has labels for unsupported scripts and common "noise" formats, so junk is less often forced into a real language. FineWeb2 (Penedo et al., 2025) compared the two tools by training models: GlotLID was better on higher-resource canary languages and slightly behind lid.176 on lower-resource ones, and they chose it for its coverage of more than 1,000 languages.
 
 FineWeb2 trained small models per language at different thresholds and found that the best threshold differs: Arabic and Russian preferred high thresholds (above 0.8), Swahili about 0.3. They set the threshold for language $L$ from the distribution $X_L$ of GlotLID confidence scores of documents labelled $L$:
 
@@ -223,7 +236,7 @@ Two kinds of rule:
 - **Line-level** rules edit a document: they delete lines that look like boilerplate and keep the rest. C4's "keep only lines ending in terminal punctuation" is line-level. RefinedWeb's line-wise corrections remove lines such as social-media counters ("3 likes") and navigation buttons.
 - **Document-level** rules compute statistics over the whole document and keep or drop it. All Gopher rules and the FineWeb custom filters are document-level.
 
-Line-level rules keep more tokens but can leave a document with holes: a recipe with its ingredient list removed, a sentence that refers to a deleted table. A useful safeguard from RefinedWeb: if line corrections remove more than 5% of a document, drop the whole document. Document-level rules are cleaner to reason about and to ablate, because each rule is a binary decision with a threshold.
+Line-level rules keep more tokens but can leave holes (a recipe without its ingredient list). RefinedWeb's safeguard: if line corrections remove more than 5% of a document, drop the whole document. Document-level rules are easier to ablate: each is one binary decision with a threshold.
 
 ### Gopher quality rules
 
@@ -239,14 +252,7 @@ The Gopher paper (Rae et al., 2021) defined MassiveWeb's quality rules. They are
 | Alphabetic words | fewer than 80% of words contain an alphabetic character |
 | Stop words | fewer than 2 of: the, be, to, of, and, that, have, with |
 
-What each rule catches:
-
-- Word count: empty pages, single-line titles, and giant concatenated dumps.
-- Mean word length: very short means tokens like `a b c 1 2`; very long means URLs, base64 or hashes.
-- Hash ratio: hashtag spam; ellipsis ratio and ellipsis lines: truncated previews ("Read more...") from listing pages.
-- Bullet lines: pure lists of links or keywords.
-- Alphabetic words: tables of numbers, code-like strings.
-- Stop words: text that passes LID as English but has no English grammar, such as keyword lists. This is the rule that breaks first in other languages; FineWeb2 replaced the fixed stop-word list with per-language lists chosen from word frequencies.
+What they catch: empty pages and giant dumps (word count); URLs, base64 and `a b c 1 2` token soup (word length); hashtag spam and "Read more..." listing pages (symbols, ellipsis lines); link and keyword lists (bullets); number tables (alphabetic words); and keyword lists that pass LID as English but have no grammar (stop words). The stop-word rule breaks first in other languages; FineWeb2 replaced the fixed list with per-language lists chosen from word frequencies.
 
 ### C4 rules
 
@@ -307,7 +313,7 @@ def doc_stats(text: str) -> dict[str, float]:
     }
 ```
 
-A shop page (9 lines: `Home`, `Shop`, `Cart (0)`, `Cheap watches cheap watches best price`, `Buy now`, the same watch line again, `Free shipping on all orders`, `Home`, `Login`) gives 25 words, 0 stop words, 0.0 of lines ending with punctuation, 0.778 short lines and 0.311 of characters in duplicated lines. It fails Gopher word count (25 < 50), Gopher stop words (0 < 2), FineWeb punctuation (0.0 ≤ 0.12), FineWeb short lines (0.778 ≥ 0.67) and FineWeb duplicated lines (0.311 ≥ 0.1). A 4-line technical paragraph about suffix arrays gives 66 words, 4 stop words, 1.0 of lines ending with punctuation, no short lines and no duplicated lines: it passes all of them.
+A shop page (9 lines: `Home`, `Shop`, `Cart (0)`, `Cheap watches cheap watches best price`, `Buy now`, the same watch line again, `Free shipping on all orders`, `Home`, `Login`) gives 25 words, 0 stop words, 0.0 of lines ending with punctuation, 0.778 short lines and 0.311 of characters in duplicated lines. It fails Gopher word count (25 < 50), Gopher stop words (0 < 2), FineWeb punctuation (0.0 ≤ 0.12), FineWeb short lines (0.778 ≥ 0.67) and FineWeb duplicated lines (0.311 ≥ 0.1). A normal 4-line technical paragraph (more than 50 words, several stop words, every line a sentence ending in a period, no repeated lines) passes all of them.
 
 Real pages are less clear-cut. That is why each threshold should come from an ablation, not from intuition.
 
@@ -344,6 +350,16 @@ Some boilerplate passes every in-document rule: a 40-word copyright notice with 
 - **Substring dedup** with suffix arrays.
 
 These are deduplication methods; the math and costs are in D04.
+
+### Templated and AI-generated pages (2025-2026)
+
+A newer kind of junk passes every rule above. Programs fill one template with different slot values ("Best hotels in {city}") millions of times, and a growing share of new web text is LLM output. Such pages are fluent, end lines with periods and contain stop words, so Gopher, C4 and FineWeb rules keep them. Training on them over-weights a few templates and, for model output, risks model collapse: models trained on model output lose the rare, long-tail parts of the real distribution.
+
+- **[DeepSeek-R1](https://arxiv.org/abs/2501.12948)** (arXiv v2, Jan 2026): DeepSeek-V3-Base saw only web pages and e-books, but "some web pages contain a significant number of OpenAI-model-generated answers".
+- **DeepSeek-V4** (Apr 2026): "filtering strategies to remove batched auto-generated and templated content, thereby mitigating the risk of model collapse." Method not disclosed.
+- **GLM-5** (Feb 2026): math and science pipelines "strictly avoid the use of synthetic, AI-generated, or template-based data."
+
+The labs do not publish their filters. A starting point to ablate: find many pages of one site that share a skeleton and differ only in a few words (near-duplicate detection with the varying words masked, D04), and add a classifier for model-written text (D05). This does not contradict D08: labs add synthetic data on purpose and under control, and remove uncontrolled model output.
 
 ### Unicode and whitespace normalization
 
@@ -392,7 +408,7 @@ Lab L13 uses NFKC on the training text for simplicity; in your own pipeline deci
 
 ### Why you cannot judge a filter by reading samples
 
-Looking at what a filter removes is necessary (it catches bugs) but not sufficient. Human judgments of "quality" do not predict model gains well: C4's terminal-punctuation rule looks harsh but gives the biggest HellaSwag gain; FineWeb's globally deduplicated data looked fine but trained worse models. The only reliable test is to train models on the filtered and unfiltered data and compare downstream scores. This is a data ablation.
+Looking at what a filter removes catches bugs, but human judgments of "quality" do not predict model gains well: C4's terminal-punctuation rule looks harsh yet gave the biggest single HellaSwag gain. The reliable test is a data ablation: train models on the filtered and unfiltered data and compare downstream scores.
 
 ### The ablation recipe
 
@@ -402,7 +418,7 @@ FineWeb's recipe, typical of 2024-2026 practice:
 - **Fixed token budget.** About 28B tokens per filter ablation, roughly Chinchilla-optimal for 1.71B parameters; 350B tokens for a few dedup ablations and final confirmations.
 - **Same number of tokens, randomly sampled** from each data version. A filter that removes 30% of data is compared at equal training tokens, not equal raw data.
 - **Two seeds per variant**, each with a different random data subset and initialization, then averaged.
-- **Benchmarks chosen for signal at small scale**: low variance between seeds, near-monotonic improvement during training, and scores above random. FineWeb used CommonSense QA, HellaSwag, OpenBook QA, PIQA, SIQA, WinoGrande, ARC and MMLU, truncating large sets to 1,000 samples.
+- **Benchmarks chosen for signal at small scale**: low seed variance, near-monotonic improvement, scores above random (FineWeb: HellaSwag, ARC, PIQA, MMLU and four more).
 
 DCLM fixes everything except the data at five scales (400M-1x to 7B-2x) and reports CORE, the average over 22 tasks with each task rescaled so 0 is random and 1 is perfect. DataDecide (Magnusson et al., 2025) trained models up to 1B on 25 corpora with 3 seeds and found that ranking datasets with a single small model (about 150M parameters) predicts the better dataset at 1B in about 80% of pairwise comparisons.
 
@@ -433,18 +449,27 @@ You want about 20T tokens for a 32B dense model (well past Chinchilla's 20 token
 | + MinHash dedup per snapshot (D04) | about 20T |
 | + C4 rules (no terminal punct) + 3 custom rules → FineWeb | about 15T |
 
-So English heuristic-cleaned web is about 15T tokens. Model-based filters (D05) then keep much less: DCLM keeps the top 10% by classifier score, and FineWeb-Edu is 1.3T tokens. Your 20T budget cannot be "top 10% of English web" without heavy repetition. This is why 2025-2026 recipes combine: higher-recall extraction and looser rules on top-quality buckets (Nemotron-CC), multilingual data (FineWeb2), code and math (D06), synthetic rephrasing (D08), and controlled repetition of the best data (D07). The heuristic stage should not throw away good tokens it cannot see the value of.
+So English heuristic-cleaned web is about 15T tokens. Model-based filters (D05) then keep much less: DCLM keeps the top 10% by classifier score, and FineWeb-Edu is 1.3T tokens. A 20T budget cannot be "top 10% of English web" without heavy repetition. So 2025-2026 recipes combine higher-recall extraction and looser rules on top buckets (Nemotron-CC), multilingual data (FineWeb2), PDFs, code and math (D06), synthetic rephrasing (D08), and controlled repetition of the best data (D07). The heuristic stage should not throw away good tokens it cannot judge.
 
 ## How frontier labs do it
 
-- **FineWeb (Hugging Face, 2024).** Trafilatura on WARC; UT1 URL blocklist; fastText English ≥ 0.65; Gopher quality and repetition rules; C4 rules except terminal punctuation; three custom rules (punctuation lines ≤ 0.12, duplicated-line characters ≥ 0.1, short lines ≥ 0.67); per-snapshot MinHash; email and public IP anonymization. About 15T tokens from 96 snapshots. All built with the open `datatrove` library.
-- **DCLM (2024).** Resiliparse on all Common Crawl before 2023 (DCLM-Pool, 240T tokens); RefinedWeb heuristics re-implemented; Bloom-filter dedup; then a fastText quality classifier keeping the top 10% (D05). Extraction comparison: resiliparse 24.1, trafilatura 24.5, WET 20.7 CORE at 1B-1x.
-- **RefinedWeb (Falcon, 2023).** Aggregated 4.6M-domain blocklist plus URL word scores; trafilatura; fastText ≥ 0.65; Gopher-style rules; line-wise corrections with a 5% cap; showed web-only data can match curated corpora.
-- **Llama 3 (Meta, 2024).** Custom HTML parser tuned for boilerplate precision and content recall, keeping math `alt` text, removing Markdown; Gopher n-gram repetition rules; "dirty word" counts for adult sites missed by blocklists; a token-distribution KL-divergence filter for documents with many outlier tokens; line-level dedup; fastText LID over 176 languages for multilingual data.
-- **Nemotron-CC (NVIDIA, 2024).** jusText instead of trafilatura (+57.4% high-quality tokens); pycld2 and lid.176 with threshold 0.3; heuristic filters applied only to the low-quality classifier buckets, not to the high-quality ones, because they removed 18.1% of high-quality tokens.
-- **FineWeb2 (2025).** Same extraction as FineWeb; GlotLID; per-language LID thresholds from $\operatorname{Med} - \sigma$ clipped to [0.3, 0.9]; per-language stop words and filter thresholds tuned on nine "canary" languages with small-model ablations.
-- **OLMo 3 (Ai2, 2025).** 104 Common Crawl dumps to the end of 2024; resiliparse (reusing DCLM-Pool where possible); DCLM-like rules: URL blocklist, length, symbol and alphabetic ratios, internal repetition, spam phrases; lid.176 English; Madlad-400 sentence-level heuristics. 252.6B documents became 38.8B (84.6% removed) before dedup.
-- **Closed models.** Qwen3, DeepSeek-V3 and Kimi K2 reports describe multi-stage filtering in general terms but give few rule-level details; treat any specific thresholds you read for them as unverified.
+The 2023-2024 open recipes, still the baseline:
+
+- **FineWeb (Hugging Face, 2024).** Trafilatura on WARC; UT1 blocklist; lid.176 English ≥ 0.65; Gopher rules; C4 rules except terminal punctuation; the three custom rules; per-snapshot MinHash; e-mail and IP anonymization. About 15T tokens from 96 snapshots, built with the open `datatrove` library.
+- **DCLM (2024).** Resiliparse on all pre-2023 Common Crawl (240T tokens); RefinedWeb heuristics; Bloom-filter dedup; then a fastText quality classifier keeping the top 10% (D05).
+- **Llama 3 (Meta, 2024).** Custom HTML parser that keeps math `alt` text and removes Markdown; Gopher n-gram repetition rules; "dirty word" counts for adult sites missed by blocklists; a token-distribution KL-divergence filter for documents with many outlier tokens; line-level dedup.
+- **Nemotron-CC (NVIDIA, 2024).** jusText for recall; LID threshold 0.3; heuristic filters only on the low-quality classifier buckets, because on the high-quality ones they removed 18.1% of good tokens.
+
+2025-2026 changes:
+
+- **FineWeb2 (2025).** GlotLID with per-language thresholds; per-language stop words and filter thresholds tuned on nine canary languages. Supersedes "one English-tuned rule set for all languages".
+- **OLMo 3 (Ai2, Nov 2025).** 104 dumps; resiliparse (reusing DCLM-Pool); DCLM's heuristics plus two MADLAD-400 sentence rules (chosen by ablation from a larger set); lid.176 English ≥ 0.65. 252.6B documents became about 38.7B before dedup.
+- **[FinePDFs](https://huggingface.co/datasets/HuggingFaceFW/finepdfs) (2025).** PDF routing (Docling vs RolmOCR), no heuristic rules, keep PDFs below 25% of the mix.
+- **[Qwen3](https://arxiv.org/abs/2505.09388) (Alibaba, May 2025).** 36T tokens in 119 languages; Qwen2.5-VL fine-tuned to read PDF-like documents; more than 30T tokens labelled for educational value, field, domain and safety, then mixed per document. Rule-level details are not published.
+- **[DeepSeek-V4](https://arxiv.org/abs/2606.19348) (preview report, Apr 2026).** On top of DeepSeek-V3's data: a filter for "batched auto-generated and templated content", more multilingual data, emphasis on long documents; 32-33T tokens. Methods and thresholds are not disclosed.
+- **[GLM-5](https://arxiv.org/abs/2602.15763) (Zhipu, Feb 2026).** Excludes synthetic, AI-generated and template-based data from its math and science corpora.
+- **[Generative Curation](https://arxiv.org/abs/2612.02061) (Stanford, Dec 2026).** LLM extraction and filtering under a written spec, distilled to a cheap cascade; 17.1T-token Atlantic-CC. Not yet used in a published frontier model.
+- **Closed labs.** Model cards (Gemini 3, GPT-5, Claude) name only generic steps (deduplication, quality and safety filtering, personal-data reduction), with no rules or thresholds.
 
 ## Common mistakes and misconceptions
 
@@ -455,6 +480,7 @@ So English heuristic-cleaned web is about 15T tokens. Model-based filters (D05) 
 - "NFKC everything" → NFKC turns `mc²` into `mc2` and `x₁` into `x1`. Use NFC for training text and NFKC only for matching keys.
 - "Heuristic rules are language-neutral" → Stop words, mean word length and punctuation rules are English-tuned. Chinese has no spaces between words; Thai has no sentence-ending period. Retune per language.
 - "If the samples look clean, the filter works" → Visual inspection finds bugs, not gains. Only small-model ablations with seeds and a noise floor tell you whether a filter helps.
+- "Fluent text that passes the rules is human text" → Templated pages and LLM output pass Gopher, C4 and FineWeb rules. DeepSeek-V4 and GLM-5 (2026) add explicit filters for templated and AI-generated content.
 - "Clean first, decide the token budget later" → For a 15-36T token target, aggressive early filtering can leave too few unique tokens. Plan the budget (D01, D07) before choosing how hard to filter.
 
 ## Lab
@@ -475,12 +501,12 @@ Stretch: add the three FineWeb custom filters and print the fraction of document
 - [The RefinedWeb Dataset for Falcon LLM (Penedo et al., 2023)](https://arxiv.org/abs/2306.01116) — URL filtering, line-wise corrections and the "web only" argument.
 - [Scaling Language Models: Gopher (Rae et al., 2021)](https://arxiv.org/abs/2112.11446) — Appendix A.1.1 defines the quality and repetition rules used everywhere since.
 - [Exploring the Limits of Transfer Learning: T5 and C4 (Raffel et al., 2020)](https://arxiv.org/abs/1910.10683) — Section 2.2 lists the original C4 rules.
-- [CCNet (Wenzek et al., 2019)](https://arxiv.org/abs/1911.00359) — paragraph normalization and hashing, fastText LID at 0.5, and pipeline ordering.
+- [FinePDFs dataset card (Hugging Face, 2025)](https://huggingface.co/datasets/HuggingFaceFW/finepdfs) — the PDF pipeline: XGBoost routing, Docling vs RolmOCR, dedup, and the <25% mixing advice.
 - [GlotLID (Kargaran et al., 2023)](https://arxiv.org/abs/2310.16248) — language ID for 1,665 languages and the problems of the long tail.
 - [FineWeb2 (Penedo et al., 2025)](https://arxiv.org/abs/2506.20920) — adapting every stage to more than 1,000 languages with per-language thresholds.
 - [Nemotron-CC (Su et al., 2024)](https://arxiv.org/abs/2412.02595) — why extractor recall and selective heuristic filtering matter for long token horizons.
-- [Trafilatura (Barbaresi, 2021)](https://aclanthology.org/2021.acl-demo.15/) — the extractor's design and evaluation.
 - [Resiliparse HTML2Text documentation](https://resiliparse.chatnoir.eu/en/stable/man/extract/html2text.html) — the fast extractor used by DCLM and OLMo 3, with its `main_content` options.
+- [Generative Curation Yields Bigger and Better Data (Ryan et al., 2026)](https://arxiv.org/abs/2612.02061) — LLM-based extraction and filtering, and how it was distilled into a cheap cascade.
 - [DataDecide (Magnusson et al., 2025)](https://arxiv.org/abs/2504.11393) — how well small-model ablations predict which dataset wins at larger scale.
 
 ## Key terms
@@ -488,13 +514,9 @@ Stretch: add the three FineWeb custom filters and print the fraction of document
 - **WARC** — Web ARChive file: raw HTTP responses including HTML, the input for custom extraction.
 - **WET** — Common Crawl's plain-text extraction of WARC pages; keeps all visible text including boilerplate.
 - **Main-content extraction** — selecting the article-like part of an HTML page and dropping navigation, footers and ads.
-- **Boilerplate** — text repeated across pages of a site or the web (menus, cookie notices, copyright lines) that carries little information.
-- **Link density** — fraction of a block's characters that are inside links; high values suggest navigation.
 - **URL blocklist** — list of domains or URLs removed before any processing, usually for adult content, malware or spam.
 - **Language identification (LID)** — predicting a document's language and a confidence score, e.g. with fastText lid.176 or GlotLID.
-- **Confidence threshold** — minimum top-label probability for keeping a document in a language.
 - **Gopher rules** — MassiveWeb's document-level quality and repetition heuristics (Rae et al., 2021).
-- **C4 rules** — line-level and page-level heuristics used to build the Colossal Clean Crawled Corpus.
 - **Line-level filter** — a rule that deletes individual lines and keeps the rest of the document.
 - **Document-level filter** — a rule that keeps or drops a whole document based on document statistics.
 - **Duplicated n-gram character fraction** — share of a document's word characters covered by word n-grams that occur more than once in it.
@@ -502,3 +524,7 @@ Stretch: add the three FineWeb custom filters and print the fraction of document
 - **Mojibake** — garbled text from decoding bytes with the wrong encoding, e.g. `cafÃ©`.
 - **Data ablation** — training identical small models on data variants to measure the effect of one processing choice.
 - **Token yield** — number of tokens left after a filter; must be reported with the quality gain.
+- **Born-digital vs scanned PDF** — a PDF with stored text (parse it on CPU) vs one that is only page images (needs OCR).
+- **VLM OCR** — reading page images with a small vision-language model to produce text; used for scanned PDFs.
+- **Templated content** — pages generated by filling one template with different slot values; fluent but repetitive across a site.
+- **Model collapse** — loss of rare, long-tail content when models are trained on uncontrolled model-generated text.

@@ -10,7 +10,7 @@
 - You can build a causal mask, explain why it makes parallel training match left-to-right generation, and extend it to packed documents.
 - You can implement multi-head attention and track every tensor shape from `(B, T, d_model)` to the output projection and back.
 - You can compute the time, memory and parameter cost of attention for a real 32B model at 4k and 32k context.
-- You can explain what induction heads and attention sinks are and why they matter in practice.
+- You can explain what induction heads and attention sinks are, why they matter in practice, and how 2025-2026 models replace sinks with a learned sink logit or an output gate.
 
 ## Watch first
 
@@ -109,7 +109,7 @@ print("scaled   max weight", (K @ q / d**0.5).softmax(-1).max().item())
 
 It prints standard deviations of about 4.0, 11.3 and 32.0 before scaling and 1.0 after; with 8 random keys, the largest attention weight is about 0.83 unscaled and about 0.30 scaled.
 
-Two caveats. The scale only fixes the variance *at initialization*: during training, $W_Q$ and $W_K$ can grow and push logits up again, which is one cause of loss spikes at scale. That is why OLMo 2, Qwen3 and Gemma 3 add **QK-norm** (RMSNorm on queries and keys before the dot product; see M10 and M12). And the factor is a convention: muP-style parameterizations use $1/d_k$ instead, and the scale can be folded into $W_Q$.
+Two caveats. The scale only fixes the variance *at initialization*: during training, $W_Q$ and $W_K$ can grow and push logits up again, which is one cause of loss spikes at scale. That is why OLMo 2, Qwen3, Gemma 3 and DeepSeek-V4 (April 2026) add **QK-norm** (RMSNorm on each head's queries and keys before the dot product; see M10 and M12). DeepSeek-V4 reports that this alone kept its logits bounded, so it did not need the QK-Clip fix that Kimi K2 used with the Muon optimizer. And the factor is a convention: muP-style parameterizations use $1/d_k$ instead, and the scale can be folded into $W_Q$.
 
 ### A from-scratch implementation
 
@@ -173,7 +173,7 @@ You can test causality directly: change the last token of an input and check tha
 
 ### Document masking in packed sequences
 
-Pretraining packs several documents into one fixed-length sequence (e.g. 8,192 tokens) separated by end-of-text tokens. With a plain causal mask, the second document can attend to the end of the first, unrelated one. A **document mask** (block-diagonal causal mask) only allows attention within the same document. Llama 3 used such a mask and reported limited impact in standard pre-training but importance in continued pre-training on very long sequences. Packing and its masks are covered in D09 and M15.
+Pretraining packs several documents into one fixed-length sequence (e.g. 8,192 tokens) separated by end-of-text tokens. With a plain causal mask, the second document can attend to the end of the first, unrelated one. A **document mask** (block-diagonal causal mask) only allows attention within the same document. Llama 3 used such a mask and reported limited impact in standard pre-training but importance in continued pre-training on very long sequences. DeepSeek-V4 (2026) switched to it ("sample-level attention masking") after DeepSeek-V3 had trained without it; with 1M-token sequences, unrelated documents in one row are the norm. Packing and its masks are covered in D09 and M15.
 
 ## Multi-head attention
 
@@ -239,7 +239,7 @@ Shape trace for a Llama 3 8B-sized layer ($d_{\text{model}} = 4{,}096$, $h = 32$
 
 Two details trip people up. The `transpose` puts heads next to batch so the matmul treats `(B, h)` as batch dimensions. And after transposing back, the tensor is not contiguous in memory, so `view` needs `.contiguous()` first (or use `reshape`).
 
-The head dimension need not equal $d_{\text{model}}/h$. Qwen3-32B has $d_{\text{model}} = 5{,}120$ but 64 query heads of 128, so its query width is $64 \times 128 = 8{,}192$; $W_O$ maps 8,192 back to 5,120. Heads of 128 dims are the common choice because they suit tensor-core matmul tiles and FlashAttention kernels.
+The head dimension need not equal $d_{\text{model}}/h$. Qwen3-32B has $d_{\text{model}} = 5{,}120$ but 64 query heads of 128, so its query width is $64 \times 128 = 8{,}192$; $W_O$ maps 8,192 back to 5,120. Heads of 128 dims are the common choice for dense models because they suit tensor-core matmul tiles and FlashAttention kernels. Models that keep only a few full-attention layers make them wider instead: the Qwen3.5/3.6 and Qwen4 attention layers use heads of 256 with only 2 key/value heads, and DeepSeek-V4 uses 512-dim heads.
 
 ### Parameter count
 
@@ -320,20 +320,39 @@ Why you should care:
 
 - **Streaming and sliding windows.** Xiao et al. (2023) found that window attention, which keeps only the most recent keys and values, collapses once the first tokens fall out of the window. Keeping the KV of just the first few tokens (they used 4) restores performance; their StreamingLLM ran Llama-2, MPT, Falcon and Pythia stably over up to 4 million tokens. They also showed that a dedicated learnable sink token in pretraining helps.
 - **Quantization and outliers.** Sinks go together with **massive activations**: a few hidden-state values up to about 100,000x larger than others, nearly input-independent, acting as bias terms (Sun et al., 2024). They make activation quantization harder (M18).
-- **Architecture changes.** Sinks are now built into models on purpose or engineered away. gpt-oss (2025) gives each head a learned bias in the softmax denominator, so a head can put weight on "nothing" without a sink token. The Qwen team's gated attention (a head-specific sigmoid gate after attention) reduced the average attention on the first token from 46.7% to 4.8% in their experiments, and Qwen3-Next uses this output gate.
 
-Barbero et al. (2025) argue sinks are useful, not a bug: they let deep models avoid over-mixing token representations. The engineering takeaway: do not evict early tokens in long-context inference, and expect outlier activations around them. Attention sinks in long-context practice continue in M08.
+Barbero et al. (2025) argue sinks are useful, not a bug: they let deep models avoid over-mixing token representations. So 2025-2026 models do not forbid "attend to nothing"; they give heads a cleaner way to do it than hijacking the first token.
+
+**Learned sink logit.** Give head $h$ one extra learned scalar $z'_h$ that acts like the score of an invisible key with a zero value:
+
+$$
+\alpha_{ij} = \frac{\exp(s_{ij})}{\sum_{k} \exp(s_{ik}) + \exp(z'_h)}.
+$$
+
+The weights over real keys now sum to *less* than 1, and can be near 0 when the head has nothing to read. gpt-oss (August 2025) uses this, and DeepSeek-V4 (April 2026) uses it in all its compressed-attention layers. In code it is one extra column that you drop after the softmax:
+
+```python
+import torch
+scores = torch.tensor([[2.0, 1.0, 0.0]])            # one query, three real keys
+sink = torch.tensor([2.0])                          # learned z'_h for this head
+w = torch.cat([scores, sink.expand(1, 1)], dim=-1).softmax(-1)[:, :-1]
+print(w, w.sum().item())                            # weights sum to 0.60, not 1
+```
+
+**Output gate.** Gated attention (Qiu et al., Qwen team, 2025; a NeurIPS 2025 best paper) multiplies each head's output by a sigmoid gate computed from the layer input, $o'_i = o_i \odot \sigma(x_i W_g)$, where $\odot$ is elementwise product. A head can now switch its output off directly, so it no longer needs a sink. In their 15B-total-parameter MoE trained on 400B tokens, the average attention on the first token fell from 46.7% to 4.8%, the largest hidden activation from about 1,053 to 94, and perplexity improved from 6.03 to 5.76. Qwen3-Next (September 2025), Qwen3.5/3.6 (2026) and Qwen4 (December 2026) all ship this gate.
+
+The engineering takeaway: in a model without these mechanisms, do not evict early tokens in long-context inference, and expect outlier activations around them. For a new 30-40B design, a learned sink logit or an output gate costs almost nothing. Attention sinks in long-context practice continue in M08.
 
 ## How frontier labs do it
 
-The core operation in every 2024-2026 frontier model is still the scaled dot-product, causally masked, multi-head softmax attention of this lesson. What changed is around it:
+The core operation in every 2024-2026 frontier model is still the scaled dot-product, causally masked, multi-head softmax attention of this lesson. What changed is around it, and since late 2025 also *how many tokens and layers* get it:
 
-- **Fewer K/V heads.** Llama 3 (8B, 70B, 405B) and Qwen3-32B use grouped-query attention with 8 KV heads; gpt-oss-120b uses 64 query heads and 8 KV heads of dimension 64; DeepSeek-V3 and Kimi K2 use multi-head latent attention (MLA), which compresses keys and values into a small latent. All reduce the KV cache (M09, M18).
-- **Head dimension decoupled from width.** Qwen3-32B: $d_{\text{model}} = 5{,}120$ but $64 \times 128 = 8{,}192$ query width. 128 is the standard head size in most 2024-2026 dense models; gpt-oss uses 64.
-- **QK-norm** for logit stability: OLMo 2 normalizes queries and keys with RMSNorm; Qwen3 drops Qwen2's QKV bias and adds QK-norm; Gemma 3 replaced Gemma 2's attention-logit soft-capping with QK-norm (M10, M12).
-- **Local plus global attention.** gpt-oss alternates banded-window attention (128-token bandwidth) with dense layers; Gemma 3 interleaves local and global layers (M09).
-- **Sinks and gates.** gpt-oss: learned per-head bias in the softmax denominator. Qwen3-Next: output-gated attention reported to remove attention sinks and massive activations, with 3 of every 4 layers replaced by Gated DeltaNet linear attention (M09).
-- **Document masking** in packed sequences: Llama 3 (2024), with the main benefit in long-sequence continued pretraining.
+- **Fewer K/V heads.** Llama 3 (8B, 70B, 405B) and Qwen3-32B use grouped-query attention with 8 KV heads; gpt-oss-120b uses 64 query heads and 8 KV heads of dimension 64; Qwen3.5/3.6 and Qwen4 attention layers use only 2 KV heads; DeepSeek-V3 and Kimi K2 use multi-head latent attention (MLA), which compresses keys and values into a small latent. All reduce the KV cache (M09, M18).
+- **Head dimension decoupled from width.** Qwen3-32B: $d_{\text{model}} = 5{,}120$ but $64 \times 128 = 8{,}192$ query width. 128 is the standard head size in dense models; gpt-oss uses 64; the 2026 hybrids use 256 (Qwen3.5, Qwen4) or 512 (DeepSeek-V4) in their few attention layers.
+- **QK-norm** for logit stability: OLMo 2 normalizes queries and keys with RMSNorm; Qwen3 drops Qwen2's QKV bias and adds QK-norm; Gemma 3 replaced Gemma 2's attention-logit soft-capping with QK-norm; DeepSeek-V4 RMS-normalizes queries and KV entries and needs no QK-Clip (M10, M12).
+- **Sinks by design.** gpt-oss (2025) and DeepSeek-V4 (April 2026): a learned per-head sink logit in the softmax denominator. Qwen3-Next, Qwen3.5/3.6 and Qwen4: a sigmoid output gate after attention (NeurIPS 2025 best paper), which removes the first-token sink and the massive activations.
+- **Full attention in fewer places (superseded: full attention in every layer, for long-context flagships).** Local/global mixes: gpt-oss alternates 128-token banded-window layers with dense layers; Gemma 3/4 interleave local and global layers. Linear-attention hybrids: Qwen3-Next and its successors keep softmax attention in 1 of every 4 layers and use Gated DeltaNet in the rest. Sparse selection: DeepSeek-V3.2 (December 2025) adds a small "lightning indexer" that picks the top 2,048 keys for each query, so the softmax runs over 2,048 keys instead of all $T$. Compression: DeepSeek-V4 attends over keys and values compressed 4x (then sparsely selected) or 128x, plus a 128-token sliding window. Each is still `softmax(QK^T/sqrt(d) + M) V` over a smaller or cheaper set of keys (M09). A dense GQA baseline remains the right first design for a 30-40B model at 32k-128k context.
+- **Document masking** in packed sequences: Llama 3 (2024), with the main benefit in long-sequence continued pretraining; DeepSeek-V4 adopted it in 2026 after V3 trained without it.
 - **No materialized $T \times T$ matrix.** Everyone trains with FlashAttention-family kernels or `F.scaled_dot_product_attention` (M09). Your own from-scratch attention is for understanding and testing, not for the 32B run.
 - **No biases, no dropout** in attention projections for most modern LLMs (M04, M10).
 
@@ -366,7 +385,8 @@ LAB_TARGET=exercise uv run pytest tests/labs/test_l03_attention.py      # your a
 - [Efficient Streaming Language Models with Attention Sinks (Xiao et al., 2023)](https://arxiv.org/abs/2309.17453) — the attention-sink phenomenon and StreamingLLM.
 - [Massive Activations in Large Language Models (Sun et al., 2024)](https://arxiv.org/abs/2402.17762) — huge, constant activations that create sinks.
 - [Why do LLMs attend to the first token? (Barbero et al., 2025)](https://arxiv.org/abs/2504.02732) — sinks as a mechanism against over-mixing.
-- [Gated Attention for Large Language Models (Qiu et al., 2025)](https://arxiv.org/abs/2505.06708) — a sigmoid output gate that removes sinks; used in Qwen3-Next.
+- [Gated Attention for Large Language Models (Qiu et al., 2025)](https://arxiv.org/abs/2505.06708) — a sigmoid output gate that removes sinks; NeurIPS 2025 best paper; used in Qwen3-Next, Qwen3.5 and Qwen4.
+- [DeepSeek-V4 (DeepSeek-AI, 2026)](https://arxiv.org/abs/2606.19348) — Section 2.3: learned sink logits, query/KV RMSNorm and compressed attention; Section 4.1: sample-level (document) masking.
 - [FlashAttention (Dao et al., 2022)](https://arxiv.org/abs/2205.14135) — exact attention without the $T \times T$ matrix; preview for M09.
 - [gpt-oss-120b & gpt-oss-20b Model Card (OpenAI, 2025)](https://arxiv.org/abs/2508.10925) — Section 2: GQA, banded attention and learned sink bias in a 2025 model.
 
@@ -389,3 +409,5 @@ LAB_TARGET=exercise uv run pytest tests/labs/test_l03_attention.py      # your a
 - **Attention sink** — a position (usually the first token) that absorbs a large share of attention regardless of content.
 - **Massive activation** — a rare hidden-state value orders of magnitude larger than others, tied to attention sinks.
 - **QK-norm** — normalizing queries and keys before the dot product to keep attention logits bounded.
+- **Sink logit** — a learned per-head scalar added to the softmax denominator so a head's weights on real keys can sum to less than 1.
+- **Gated attention** — a sigmoid gate, computed from the layer input, that scales each head's output elementwise and removes the need for a sink.

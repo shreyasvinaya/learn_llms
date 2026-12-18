@@ -36,20 +36,20 @@
       "type": "numeric",
       "difficulty": 2,
       "prompt": "Qwen3-30B-A3B has about 30.5B total and 3.3B active parameters and was pretrained on about 36T tokens. Estimate its pretraining compute with the standard $C \\approx 6ND$ rule. Give the answer in FLOPs.",
-      "answer": 7.128e23,
+      "answer": 7.128e+23,
       "tolerance": 0.05,
       "unit": "FLOPs",
       "common_errors": [
         {
-          "value": 6.588e24,
+          "value": 6.588e+24,
           "why": "You used the 30.5B total parameters. Each token only passes through its 8 routed experts, so FLOPs per token follow active parameters: $N = 3.3$B."
         },
         {
-          "value": 2.376e23,
+          "value": 2.376e+23,
           "why": "You used $2ND$, which is the forward pass only. Training adds a backward pass that costs about twice the forward, so the rule is $6ND$."
         },
         {
-          "value": 7.128e20,
+          "value": 7.128e+20,
           "why": "You used 36B tokens instead of 36T tokens (a factor of 1000). 36T is $3.6 \\times 10^{13}$."
         }
       ],
@@ -350,7 +350,7 @@
         "All-to-all dispatch sends each token to the GPUs holding its experts",
         "Each GPU runs its local experts on the received tokens (grouped GEMM)",
         "All-to-all combine sends expert outputs back to each token's home GPU",
-        "Outputs are weighted by the gates, summed with the shared expert, and added to the residual stream"
+        "On each token's home GPU, the gate-weighted expert outputs are summed with the shared expert and added to the residual stream"
       ],
       "explanation": "Routing happens first on the token's home GPU (scores, then selection and gates). Then tokens travel (dispatch), experts compute, results travel back (combine), and the home GPU forms $y = \\text{shared}(x) + \\sum g_i\\,\\mathrm{FFN}_i(x)$ and adds it to the residual stream. The backward pass runs both all-to-alls again in reverse.",
       "ref": "Dispatch and combine"
@@ -446,6 +446,36 @@
       ],
       "explanation": "A good answer separates what is fixed (compute, data, serving memory, team) and shows that at this budget and data size the dense 32B uses everything well, while a compute-matched MoE would be a much larger, harder model.",
       "ref": "How to decide for your 30-40B model"
+    },
+    {
+      "id": "M11-q18",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "Your fine-grained MoE trains with expert parallelism across nodes, and profiling shows the all-to-all dispatch and combine dominate step time. Which 2026 technique directly targets this cost?",
+      "options": [
+        {
+          "text": "Sqrt-softplus router scores, as in DeepSeek-V4",
+          "correct": false,
+          "why": "Sqrt-softplus changes how experts are scored (positive, per-expert, non-saturating). It does not change how many bytes each routed token sends. The misconception is that any router change reduces communication."
+        },
+        {
+          "text": "LatentMoE: project tokens to a smaller latent width before dispatch and run the routed experts in that space, as in Nemotron 3 Super",
+          "correct": true,
+          "why": "Right. Dispatch bytes scale with $k \\cdot d$. Running routed experts at width $\\ell < d$ cuts every routed copy's payload and the expert weight reads by $d/\\ell$ (4x in Nemotron 3 Super: 4096 to 1024)."
+        },
+        {
+          "text": "Adding Engram-style N-gram embedding tables",
+          "correct": false,
+          "why": "Conditional memory adds lookup parameters that live in host memory and cost no FLOPs, but it leaves the MoE layers' all-to-all untouched. It answers 'how to add capacity cheaply', not 'how to communicate less'."
+        },
+        {
+          "text": "Anticipatory routing, as in DeepSeek-V4",
+          "correct": false,
+          "why": "Anticipatory routing computes routing indices with older parameters to recover from loss spikes, and it costs about 20% extra wall-clock time. It is a stability tool, not a communication saving."
+        }
+      ],
+      "explanation": "Each 2026 MoE knob solves a different problem: sqrt-softplus changes the score function, hash routing handles hard-to-learn early layers, anticipatory routing damps spikes, conditional memory adds cheap capacity, and LatentMoE shrinks the per-token payload of the all-to-all from $d$ to $\\ell$ values (and the savings are reinvested in more experts and a larger $k$). Node-limited routing and FP8 dispatch are the older tools for the same bottleneck.",
+      "ref": "Latent MoE: shrink what you send"
     }
   ]
 }

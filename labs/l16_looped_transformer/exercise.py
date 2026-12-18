@@ -290,7 +290,7 @@ def param_report(model: LoopedLM, num_loops: int) -> dict[str, int]:
 
 
 def sample_num_loops(mean_loops: float, generator: torch.Generator, sigma: float = 0.5) -> int:
-    r"""Sample a training loop count from a log-normal Poisson (Geiping et al. 2025, Eq. 2).
+    r"""Sample a training loop count from a log-normal Poisson (Geiping et al. 2025).
 
     :math:`\tau \sim \mathcal{N}(\log \bar r - \sigma^2/2,\ \sigma)`,
     :math:`r \sim \mathrm{Poisson}(e^\tau) + 1`. Then :math:`E[e^\tau] = \bar r`, so

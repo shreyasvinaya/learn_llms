@@ -76,7 +76,7 @@
           "why": "Billions of examples would be trillions of tokens, back at pretraining scale. Nobody can write or verify that many high-quality demonstrations."
         }
       ],
-      "explanation": "Scale per stage: pretraining $10^{13}$ tokens, mid-training $10^{11}$, SFT $10^5$-$10^6$ examples ($10^9$-$10^{10}$ tokens), preference $10^5$-$10^6$ pairs, RL $10^4$-$10^5$ prompts, eval $10^1$-$10^4$ items per benchmark.",
+      "explanation": "Scale per stage: pretraining $10^{13}$ tokens, mid-training $10^{11}$, SFT typically $10^5$-$10^6$ examples ($10^9$-$10^{10}$ tokens; the 2025 high end is Nemotron 3 Nano's 18M samples), preference $10^5$-$10^6$ pairs, RL $10^3$-$10^5$ prompts (plus environments), eval $10^1$-$10^4$ items per benchmark.",
       "ref": "Scale at a glance"
     },
     {
@@ -130,7 +130,7 @@
           "why": "You divided by 20 (the Chinchilla ratio) somewhere. The question asks for D / N itself; 500 is 25 times Chinchilla-optimal."
         }
       ],
-      "explanation": "$D/N = 17 \\times 10^{12} / 34 \\times 10^{9} = 500$. That is 25x the Chinchilla ratio of 20, comparable to OLMo 2 32B (~190) and well below Llama 3 8B (~1,900). Over-training trades extra training compute for a smaller, cheaper-to-serve model.",
+      "explanation": "$D/N = 17 \\times 10^{12} / 34 \\times 10^{9} = 500$. That is 25x the Chinchilla ratio of 20, between OLMo 3 32B (~170) and Qwen3-32B (~1,100). Over-training trades extra training compute for a smaller, cheaper-to-serve model.",
       "ref": "Chinchilla-optimal vs over-trained"
     },
     {
@@ -437,6 +437,66 @@
       ],
       "explanation": "A good answer treats the threshold as an experiment with a budget, and then corrects the small-scale winner for the long horizon: the best quality filter at 28B tokens is not automatically the best for a 15T-token run.",
       "ref": "Ablations with small-model proxies"
+    },
+    {
+      "id": "D01-q17",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "DeepSeek-V4 (2026) trains a separate expert per domain (math, code, agents, instruction following) with SFT and then GRPO, and then trains one unified model by on-policy distillation from more than ten teachers. What does this change for the post-training data team compared with one mixed SFT + RL run?",
+      "options": [
+        {
+          "text": "They build SFT data, RL prompts and reward signals per domain, plus a prompt pool on which the student samples its own answers for distillation",
+          "correct": true,
+          "why": "Right. Each expert needs its own domain data and reward, and on-policy distillation needs prompts where the student generates and the teachers score its tokens."
+        },
+        {
+          "text": "They no longer need any prompts, because distillation copies the teachers' weights into the student",
+          "correct": false,
+          "why": "Distillation here is not weight copying or merging. The student generates answers to prompts and is trained to match the teachers' token distributions on those answers, so a prompt pool is still required."
+        },
+        {
+          "text": "They must collect a fixed set of teacher-written answers once, and the student is trained on them with SFT",
+          "correct": false,
+          "why": "That is off-policy distillation (plain SFT on teacher outputs). On-policy means the student's own samples are scored by the teachers, so the data is regenerated as the student changes."
+        },
+        {
+          "text": "They must collect new human preference pairs for every teacher, because on-policy distillation is a form of DPO",
+          "correct": false,
+          "why": "On-policy distillation uses a KL loss to the teachers' distributions, not preference pairs. V4 reports few human labels; its general reward model was trained with 'a minimal set of diverse human annotations'."
+        }
+      ],
+      "explanation": "The 2026 post-training flow is: specialists (SFT then RL per domain), then on-policy distillation into one student (reverse KL to the teachers on the student's own samples). V4 used it to replace V3.2's single mixed-RL stage; Nemotron 3 Ultra uses multi-teacher on-policy distillation too. The data unit becomes 'domain prompt + domain reward' for experts and 'prompt only' for the distillation stage.",
+      "ref": "The post-training data flywheel"
+    },
+    {
+      "id": "D01-q18",
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "DeepSeek-V4's data section says it added filters that remove \"batched auto-generated and templated content\" from web data. What is the main reason?",
+      "options": [
+        {
+          "text": "The web now contains a lot of machine-generated and templated text, and training on it reduces diversity and risks model collapse",
+          "correct": true,
+          "why": "Right. DeepSeek-R1's authors already found many OpenAI-model answers in crawled pages; V4 filters this kind of content explicitly to keep the corpus diverse and human-like."
+        },
+        {
+          "text": "Templated pages are illegal to train on under the EU AI Act",
+          "correct": false,
+          "why": "The AI Act does not ban templated or machine-generated text. The concern is data quality and model collapse, not legality."
+        },
+        {
+          "text": "Auto-generated pages are always duplicates, so this is the same as deduplication",
+          "correct": false,
+          "why": "Templated pages are often not exact or near duplicates: the template is the same but the filled-in values differ, so MinHash dedup misses many of them. A separate filter is needed."
+        },
+        {
+          "text": "It is a way to cut the corpus to Chinchilla-optimal size",
+          "correct": false,
+          "why": "V4 still trained on 32-33T tokens, far past Chinchilla-optimal. The filter targets a kind of low-value text, not total size."
+        }
+      ],
+      "explanation": "Two trends meet in 2025-2026: labs add trillions of synthetic tokens on purpose (rephrasing, D08), and uncontrolled model-generated text leaks into the crawl. The answer is to control what is synthetic: filter templated and auto-generated pages from web data, and keep track of the synthetic data you add yourself.",
+      "ref": "Pretraining data"
     }
   ]
 }

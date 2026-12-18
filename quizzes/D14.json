@@ -1,0 +1,483 @@
+{
+ "lesson": "D14",
+ "questions": [
+  {
+   "id": "D14-q01",
+   "type": "mcq",
+   "difficulty": 1,
+   "ref": "Map stages and global stages",
+   "prompt": "Which of these pipeline steps is a **global** stage rather than a map stage?",
+   "options": [
+    {
+     "text": "Grouping MinHash signatures into buckets and finding duplicate clusters across the whole corpus",
+     "correct": true,
+     "why": "Right. Duplicates can sit in any two shards, so this step must bring documents from different workers together (a shuffle or shared index)."
+    },
+    {
+     "text": "Running a fastText language-ID model on each document",
+     "correct": false,
+     "why": "Language ID looks at one document at a time, so it is a map stage: split by shard and run in parallel."
+    },
+    {
+     "text": "Extracting text from HTML with Trafilatura",
+     "correct": false,
+     "why": "Extraction is per document, the classic map stage. It is the most expensive stage, but cost does not make a stage global."
+    },
+    {
+     "text": "Tokenizing each text shard into a flat token array",
+     "correct": false,
+     "why": "Tokenization is per document and per shard. Only the later global shuffle of the token data is a global stage."
+    }
+   ],
+   "explanation": "Map stages see one document at a time and scale linearly. Global stages (dedup clustering, global shuffle, corpus statistics, a shared decontamination index) need data from many workers at once; keep them few and simple."
+  },
+  {
+   "id": "D14-q02",
+   "type": "mcq",
+   "difficulty": 1,
+   "ref": "Design rules: idempotent tasks, shards, manifests",
+   "prompt": "Why does making every task **idempotent** (same output when rerun) let you run the pipeline on cheap spot or preemptible machines?",
+   "options": [
+    {
+     "text": "A task killed by preemption can simply be rerun from its input, with no risk of duplicated or inconsistent output",
+     "correct": true,
+     "why": "Right. With idempotent tasks and completion markers, preemption costs only the lost minutes of one task."
+    },
+    {
+     "text": "Idempotent tasks use less memory, so they fit on smaller spot machines",
+     "correct": false,
+     "why": "Idempotence is about repeatability, not memory. A task can be idempotent and memory-hungry."
+    },
+    {
+     "text": "Spot machines are only available for jobs that declare idempotence",
+     "correct": false,
+     "why": "Clouds do not ask. The benefit is on your side: safe retries after a machine disappears."
+    },
+    {
+     "text": "Idempotent tasks never fail, so preemption does not matter",
+     "correct": false,
+     "why": "Tasks still fail and get preempted. Idempotence makes the failure cheap to recover from, not impossible."
+    }
+   ],
+   "explanation": "Idempotent tasks plus write-to-temp-then-rename plus completion markers make retries safe. That is what lets you use machines that can disappear at any time, which is often 2-3x cheaper."
+  },
+  {
+   "id": "D14-q03",
+   "type": "mcq",
+   "difficulty": 2,
+   "ref": "Parquet",
+   "prompt": "You have 50 TB of curated web text with a `quality` score per document, and you often need the score histogram per domain. Which storage format makes this query cheapest, and why?",
+   "options": [
+    {
+     "text": "Parquet: the query reads only the `url` and `quality` columns, and row-group statistics let it skip data",
+     "correct": true,
+     "why": "Right. Column projection means the huge `text` column is never read, so the query touches a small fraction of the 50 TB."
+    },
+    {
+     "text": "jsonl.zst: zstd decompression is so fast that reading everything is fine",
+     "correct": false,
+     "why": "Fast decompression does not change the bytes read: in a row format, every record's full text must be read and parsed to get one field."
+    },
+    {
+     "text": "WebDataset tar shards: sequential reads are fastest on object storage",
+     "correct": false,
+     "why": "WebDataset is built to stream whole samples to a training loader. It has no column projection; you would still read all the text."
+    },
+    {
+     "text": "Flat uint32 token arrays: they are the smallest",
+     "correct": false,
+     "why": "Token arrays drop metadata such as URL and quality score, so the query is impossible there. They are a training format."
+    }
+   ],
+   "explanation": "Use row formats (jsonl.zst) for data in flight between stages, Parquet for curated data you query by metadata, and flat token arrays or MDS for training."
+  },
+  {
+   "id": "D14-q04",
+   "type": "numeric",
+   "difficulty": 1,
+   "ref": "Token formats: flat arrays and indexes",
+   "prompt": "Your final corpus is 20T tokens with a tokenizer of about 151,000 entries. How many terabytes (decimal, 1 TB = $10^{12}$ bytes) do the flat token arrays take?",
+   "answer": 80.0,
+   "tolerance": 0.02,
+   "unit": "TB",
+   "common_errors": [
+    {
+     "value": 40,
+     "why": "You used 2 bytes per token (`uint16`). With about 151K entries, ids above 65,535 do not fit in 16 bits; you need `uint32`, 4 bytes per token."
+    },
+    {
+     "value": 640,
+     "why": "You counted bits (32 per token), not bytes. Divide by 8: 4 bytes per token."
+    },
+    {
+     "value": 20,
+     "why": "You used 1 byte per token. Token ids need 4 bytes with this vocabulary."
+    }
+   ],
+   "explanation": "151K entries need more than 16 bits, so store ids as `uint32`: $20 \\times 10^{12} \\times 4$ bytes $= 80$ TB."
+  },
+  {
+   "id": "D14-q05",
+   "type": "mcq",
+   "difficulty": 1,
+   "ref": "Token formats: flat arrays and indexes",
+   "prompt": "A teammate stores token ids for a 150K-entry tokenizer as `uint16` to halve storage. What happens?",
+   "options": [
+    {
+     "text": "Ids above 65,535 wrap around silently, so the model trains on wrong tokens without any error",
+     "correct": true,
+     "why": "Right. NumPy casting to uint16 keeps only the low 16 bits. No exception, just corrupted data."
+    },
+    {
+     "text": "NumPy raises an overflow error, so the bug is caught at once",
+     "correct": false,
+     "why": "Casting an int array with `astype(np.uint16)` does not raise; it wraps. That is what makes this bug dangerous."
+    },
+    {
+     "text": "Nothing: the ids are re-expanded to 32 bits at load time",
+     "correct": false,
+     "why": "Loading cannot recover the lost high bits. Once written as 16 bits, the information is gone."
+    },
+    {
+     "text": "Only the special tokens are affected, which is harmless",
+     "correct": false,
+     "why": "Every id above 65,535 is affected; with a 150K vocabulary that is more than half of the vocabulary."
+    }
+   ],
+   "explanation": "`uint16` holds ids up to 65,535 and is only valid for vocabularies of at most 65,536 entries (for example GPT-2's 50,257). Modern 128K-262K vocabularies need `uint32`. Add an assertion `max(ids) < 2**16` if you ever use `uint16`."
+  },
+  {
+   "id": "D14-q06",
+   "type": "numeric",
+   "difficulty": 2,
+   "ref": "Object storage: shard size, requests, egress",
+   "prompt": "You write 500 million documents to S3 as one object each. At \\$0.005 per 1,000 PUT requests, what do the writes cost in US dollars?",
+   "answer": 2500.0,
+   "tolerance": 0.02,
+   "unit": "USD",
+   "common_errors": [
+    {
+     "value": 200,
+     "why": "You used the GET price (\\$0.0004 per 1,000). Writing an object is a PUT, \\$0.005 per 1,000."
+    },
+    {
+     "value": 2500000,
+     "why": "You charged \\$0.005 per request instead of per 1,000 requests."
+    },
+    {
+     "value": 2.5,
+     "why": "You divided by 1,000 twice. 500M requests are 500,000 thousands, times \\$0.005."
+    }
+   ],
+   "explanation": "$5 \\times 10^8 / 1{,}000 \\times \\$0.005 = \\$2{,}500$ just to write, plus \\$200 in GETs for every full read. The same data in 5,000 shards of about 100 MB costs a few cents in requests. Target 100 MB-1 GB shards."
+  },
+  {
+   "id": "D14-q07",
+   "type": "numeric",
+   "difficulty": 2,
+   "ref": "Epochs per source",
+   "prompt": "A pretraining stage runs for 12T tokens. A math source has 200B unique tokens and mixture weight 0.05. How many epochs over the math source does the stage make?",
+   "answer": 3.0,
+   "tolerance": 0.02,
+   "unit": "epochs",
+   "common_errors": [
+    {
+     "value": 60,
+     "why": "You computed $T/S$ and forgot the weight: only 5% of the 12T tokens come from this source."
+    },
+    {
+     "value": 0.333,
+     "why": "You inverted the ratio ($S / (wT)$). Epochs are tokens drawn from the source divided by the source's unique tokens."
+    },
+    {
+     "value": 0.3,
+     "why": "You likely used 1.2T instead of 12T for the stage length. $0.05 \\times 12 \\times 10^{12} = 6 \\times 10^{11}$ tokens drawn."
+    }
+   ],
+   "explanation": "$e = wT/S = 0.05 \\times 12 \\times 10^{12} / (2 \\times 10^{11}) = 3$ epochs. Around 4 epochs is close to the useful limit for repeated data (D07), so 3 is acceptable; compute this for every source before each stage."
+  },
+  {
+   "id": "D14-q08",
+   "type": "mcq",
+   "difficulty": 2,
+   "ref": "Global shuffle with a two-pass bucket scatter",
+   "prompt": "Which property makes the two-pass bucket shuffle (scatter to $B$ buckets, then shuffle each bucket in memory) produce a uniform random global order?",
+   "options": [
+    {
+     "text": "Each document gets an independent, uniformly random bucket, and each bucket is shuffled uniformly",
+     "correct": true,
+     "why": "Right. That is equivalent to sorting by an independent uniform random key (bucket, then position), which gives every ordering the same probability."
+    },
+    {
+     "text": "Buckets are assigned by source or domain, so each bucket is homogeneous",
+     "correct": false,
+     "why": "That is the opposite of what you want: bucket by domain and the model sees one domain at a time. Bucket ids must be independent of content."
+    },
+    {
+     "text": "The number of buckets equals the number of training GPUs",
+     "correct": false,
+     "why": "$B$ is chosen so one bucket fits in memory; it has nothing to do with GPU count, and uniformity does not depend on $B$."
+    },
+    {
+     "text": "Each bucket is sorted by document length before writing",
+     "correct": false,
+     "why": "Sorting adds structure (all short documents together). Inside a bucket you need a random permutation."
+    }
+   ],
+   "explanation": "Assign buckets with a seeded hash of the document id (reproducible but independent of content), and shuffle each bucket with a seeded permutation. Choose $B$ so a bucket fits in memory with headroom."
+  },
+  {
+   "id": "D14-q09",
+   "type": "numeric",
+   "difficulty": 2,
+   "ref": "Worked example: shuffled shards for 180B tokens",
+   "prompt": "You shuffle 2T tokens stored as `uint32`. Each worker can hold a 4 GB bucket in memory (decimal GB). What is the minimum number of buckets $B$?",
+   "answer": 2000.0,
+   "tolerance": 0.02,
+   "unit": "buckets",
+   "common_errors": [
+    {
+     "value": 500,
+     "why": "You forgot that each token is 4 bytes. 2T tokens are 8 TB, not 2 TB."
+    },
+    {
+     "value": 1000,
+     "why": "You used 2 bytes per token (`uint16`). With a modern vocabulary, tokens are `uint32`, 4 bytes."
+    },
+    {
+     "value": 16000,
+     "why": "You counted bits (32 per token) instead of bytes."
+    }
+   ],
+   "explanation": "Data size $= 2 \\times 10^{12} \\times 4 = 8 \\times 10^{12}$ bytes. $B = 8 \\times 10^{12} / 4 \\times 10^{9} = 2{,}000$. In practice pick a larger round number (for example 2,048 or 4,096) for headroom, since bucket sizes vary slightly."
+  },
+  {
+   "id": "D14-q10",
+   "type": "mcq",
+   "difficulty": 3,
+   "ref": "Changing the number of GPUs mid-run",
+   "prompt": "Your 32B run restarts from a checkpoint on 384 GPUs instead of 512, with the same global batch size. What must the data checkpoint contain for training to continue with exactly the same global batches?",
+   "options": [
+    {
+     "text": "The seed, the dataset manifest hash and the number of samples consumed; the loader recomputes sample positions from these",
+     "correct": true,
+     "why": "Right. If the global order is a pure function of (seed, dataset version, sample index), a new rank count changes only which rank reads which sample, not the global batches."
+    },
+    {
+     "text": "Each of the 512 ranks' file offsets and shuffle-buffer contents",
+     "correct": false,
+     "why": "Per-rank state is tied to 512 ranks and cannot be split onto 384. This is why streaming loaders with buffers struggle with elastic restarts."
+    },
+    {
+     "text": "Only the step number; samples per step stay the same",
+     "correct": false,
+     "why": "This works only while the global batch size never changes. Counting samples is robust to batch-size warmup and changes; you also need the seed and dataset version."
+    },
+    {
+     "text": "Nothing: reshuffle with a new seed, since data order does not matter after the first epoch",
+     "correct": false,
+     "why": "A new shuffle mid-epoch repeats some samples and skips others, and you lose the ability to replay the batch behind a loss spike."
+    }
+   ],
+   "explanation": "Design for elastic determinism: index-based sampling, deterministic blending and seeded shuffles make the data at global sample $i$ independent of worker count. Then the checkpoint is three small values."
+  },
+  {
+   "id": "D14-q11",
+   "type": "order",
+   "difficulty": 1,
+   "ref": "Map stages and global stages",
+   "prompt": "Put these stages of a web-data pipeline in a sensible order.",
+   "items": [
+    "Read WARC shards from object storage",
+    "Extract text from HTML and run language ID",
+    "Apply heuristic and model-based quality filters",
+    "Compute MinHash signatures and remove near-duplicates",
+    "Decontaminate against benchmark n-grams",
+    "Tokenize and run the two-pass bucket shuffle",
+    "Write token shards with a manifest"
+   ],
+   "explanation": "Cheap per-document filters come early so expensive and global stages see less data. Dedup is global and runs on the filtered set. Decontamination runs on the final text so nothing added later can reintroduce leaks. Tokenizing and shuffling come last, and the manifest defines the dataset version."
+  },
+  {
+   "id": "D14-q12",
+   "type": "multi",
+   "difficulty": 2,
+   "ref": "Versioned manifests and lineage",
+   "prompt": "Which items belong in a dataset version's manifest? Select all that apply.",
+   "options": [
+    {
+     "text": "Every file path with its checksum, size and document/token counts",
+     "correct": true,
+     "why": "Yes. Checksums make the version verifiable, and counts give exact per-source token numbers for mixing."
+    },
+    {
+     "text": "The parent manifest ids, the code commit and the full config",
+     "correct": true,
+     "why": "Yes. These make up the lineage: you can say exactly how the data was produced and rebuild it."
+    },
+    {
+     "text": "The directory path only, since the files in it define the dataset",
+     "correct": false,
+     "why": "No. A directory can change after the fact; a list of files with checksums cannot. Training configs should reference the manifest hash."
+    },
+    {
+     "text": "The tokenizer hash for token shards",
+     "correct": true,
+     "why": "Yes. A tokenizer change silently invalidates every token shard; recording its hash catches the mismatch."
+    },
+    {
+     "text": "The training run's loss curve",
+     "correct": false,
+     "why": "No. The loss belongs to the training run's records, which reference the manifest, not the other way round."
+    }
+   ],
+   "explanation": "A manifest pins a dataset version: files plus checksums and counts, parents, code and config (and the tokenizer for token data). Its hash is the version id that training configs reference."
+  },
+  {
+   "id": "D14-q13",
+   "type": "mcq",
+   "difficulty": 2,
+   "ref": "Choosing a framework",
+   "prompt": "Your stage reads extracted text from Parquet (CPU), scores each document with a 100M-parameter GPU classifier, filters by score and writes Parquet (CPU). Which framework fits this best?",
+   "options": [
+    {
+     "text": "Ray Data: streaming stages that each request CPUs or GPUs, in Python",
+     "correct": true,
+     "why": "Right. `map_batches` with GPU actors between CPU read and write stages is exactly its design; NeMo Curator also runs on Ray for this reason."
+    },
+    {
+     "text": "Spark, because it is the most mature engine",
+     "correct": false,
+     "why": "Spark is strongest at joins and shuffles. Calling a PyTorch GPU model from Python UDFs is awkward and pays JVM-Python serialization costs."
+    },
+    {
+     "text": "DuckDB, because Parquet is involved",
+     "correct": false,
+     "why": "DuckDB is a single-machine query engine; it is great for statistics, not for running a GPU model over hundreds of millions of documents."
+    },
+    {
+     "text": "A Slurm array of datatrove CPU tasks, because datatrove built FineWeb",
+     "correct": false,
+     "why": "datatrove is excellent for CPU map stages, but GPU model stages are not its focus. The heterogeneous CPU-GPU-CPU flow is Ray Data's strength."
+    }
+   ],
+   "explanation": "Match the tool to the stage: datatrove for CPU text map stages, Ray Data or NeMo Curator for mixed CPU/GPU stages, Spark for large joins, DuckDB for statistics."
+  },
+  {
+   "id": "D14-q14",
+   "type": "mcq",
+   "difficulty": 3,
+   "ref": "What dominates",
+   "prompt": "Your GPUs are in another cloud. You plan to download 100 TB of Common Crawl WARC from AWS us-east-1 and process it next to the GPUs. Per this lesson's estimate, what is the problem?",
+   "options": [
+    {
+     "text": "Egress for 100 TB (about \\$5,000-9,000 at list prices) costs more than the whole CPU processing pass; process in us-east-1 and move only the ~1% that survives",
+     "correct": true,
+     "why": "Right. One pass is about 90,000 vCPU-hours, \\$2,000-4,000. Moving the raw input costs more than processing it."
+    },
+    {
+     "text": "No problem: data transfer is free between clouds",
+     "correct": false,
+     "why": "Transfer out of a cloud region to the internet is billed per GB (about \\$0.05-0.09/GB at list prices). Only transfer within a region is free."
+    },
+    {
+     "text": "The GPU quality classifier will dominate the cost, so location does not matter",
+     "correct": false,
+     "why": "At this scale the classifier is about 46 H100-hours, around \\$100. Egress and CPU extraction are far larger."
+    },
+    {
+     "text": "Tokenization will take weeks unless it runs next to the GPUs",
+     "correct": false,
+     "why": "Tokenizing 180B tokens is about 50 vCPU-hours. It is one of the cheapest stages."
+    }
+   ],
+   "explanation": "Process where the data lives: extraction, filtering and dedup in the data's region, then copy only the filtered text or token shards (hundreds of GB, not 100 TB)."
+  },
+  {
+   "id": "D14-q15",
+   "type": "numeric",
+   "difficulty": 3,
+   "ref": "Stage by stage",
+   "prompt": "You must extract text from 1.0 billion WARC pages. Extraction takes 80 ms per page per vCPU, and you have 1,000 vCPUs. Ignoring other stages and overheads, how many hours of wall-clock time does extraction take?",
+   "answer": 22.22,
+   "tolerance": 0.02,
+   "unit": "hours",
+   "common_errors": [
+    {
+     "value": 22222,
+     "why": "That is total vCPU-hours. Divide by the 1,000 vCPUs working in parallel to get wall-clock hours."
+    },
+    {
+     "value": 222.2,
+     "why": "You used 0.8 s per page instead of 0.08 s (80 ms)."
+    },
+    {
+     "value": 80000,
+     "why": "You forgot to convert seconds to hours (divide by 3,600)."
+    }
+   ],
+   "explanation": "$10^9 \\times 0.080$ s $= 8 \\times 10^7$ vCPU-seconds $= 22{,}222$ vCPU-hours. On 1,000 vCPUs: about 22.2 hours. At \\$0.02 per vCPU-hour that is about \\$444."
+  },
+  {
+   "id": "D14-q16",
+   "type": "mcq",
+   "difficulty": 2,
+   "ref": "Takedown requests",
+   "prompt": "A website asks you to remove all its pages from your training data. What makes this possible to do correctly?",
+   "options": [
+    {
+     "text": "Per-document source metadata (URL, crawl id) carried through every stage, an index from domain to document ids, and lineage to find affected dataset versions",
+     "correct": true,
+     "why": "Right. Then you can find every document from the domain, produce a new versioned dataset without them, and know which models used the old versions."
+    },
+    {
+     "text": "Deleting the domain's WARC files from your bucket",
+     "correct": false,
+     "why": "Raw WARC files mix many domains, and the domain's text already lives in extracted, deduplicated and tokenized versions downstream."
+    },
+    {
+     "text": "Grepping the token shards for the domain name",
+     "correct": false,
+     "why": "Token shards hold token ids without URLs, and most pages do not contain their own domain in the text. You need the document ids from metadata."
+    },
+    {
+     "text": "Retraining the tokenizer without the domain",
+     "correct": false,
+     "why": "The tokenizer does not store documents. Removal is about the training data versions."
+    }
+   ],
+   "explanation": "Provenance must be recorded during processing; it cannot be reconstructed later. Record removals as a versioned filter so the takedown is reproducible."
+  },
+  {
+   "id": "D14-q17",
+   "type": "free",
+   "difficulty": 3,
+   "ref": "Mixing by weights at load time",
+   "prompt": "Design the data loader for a 32B pretraining run with six sources (web, code, math, multilingual, synthetic, long documents) whose weights change in three stages. It must resume exactly after failures and survive restarts on a different number of GPUs. Explain the main design choices.",
+   "reference_answer": "Tokenize each source separately into flat uint32 token arrays with document-boundary indexes, each with a manifest (files, checksums, token counts, tokenizer hash). For each source, build an index-based sampler: cut the logical token stream into sequences of length L+1, store (document, offset) per sequence, and shuffle the sequence index with a seeded permutation per epoch. Mix at load time with a deterministic blend: for global sample i pick the source with the largest w_k(i+1) - c_k(i), as in Megatron's blended dataset, then take that source's next sample from its own sampler. Stage changes are new weight vectors applied from a given sample count, with the blend recomputed for that stage. Before each stage compute epochs per source, e_k = w_k T / S_k, and keep them at or below about 4. Global sample i is then a pure function of (seed, manifest hashes, weights per stage, i). The checkpoint stores the seed, manifest hashes and number of samples consumed (not steps, so batch-size changes are safe). Each data-parallel rank reads its slice of each global batch, so changing the GPU count only changes which rank reads which sample (elastic determinism). Avoid unsaved shuffle buffers and unseeded RNGs; cache the index arrays to disk.",
+   "rubric": [
+    "Keeps sources tokenized separately and mixes at load time instead of pre-mixing",
+    "Uses a deterministic blend (exact proportions, pure function of the sample index) rather than random per-sample choice",
+    "Uses index-based sampling with seeded shuffles so state is small (seed, dataset versions, samples consumed)",
+    "Explains how a different GPU count is handled (global order independent of rank count; ranks slice the global batch)",
+    "Checks epochs per source for each stage's weights"
+   ],
+   "explanation": "Deterministic, index-based loaders with load-time blending are the 2025-2026 standard (Megatron blended datasets, OLMo-core mixes, MosaicML streams): exact weights, tiny checkpoints, elastic restarts and new mixtures without rewriting data."
+  },
+  {
+   "id": "D14-q18",
+   "type": "free",
+   "difficulty": 2,
+   "ref": "What dominates",
+   "prompt": "Explain which costs dominate when you process about 100 TB of raw Common Crawl WARC into filtered, tokenized training data, and give three concrete ways to reduce total cost or time.",
+   "reference_answer": "100 TB of WARC is about 1.15 crawls, about 2.5 billion pages. HTML extraction dominates compute: at about 100 ms per page per vCPU it is about 69,000 vCPU-hours, most of the roughly 90,000 vCPU-hour pass (about $2,000-4,000 and two days on 2,000 vCPUs). Filters, MinHash, tokenization and a GPU quality classifier are much smaller. Beyond compute, three things dominate the real budget: egress if you move raw data out of AWS us-east-1 (100 TB at $0.05-0.09/GB is $5,000-9,000, more than compute), reruns while tuning filters, and engineering time on global stages and failed tasks. Ways to reduce: (1) process in the data's region and move only the filtered output; (2) put cheap URL and language pre-filters before extraction, or use a faster extractor, to cut the dominant stage; (3) keep every stage's output so changing a late filter does not rerun extraction; (4) use idempotent tasks with completion markers on spot instances to cut the vCPU price by 2x or more.",
+   "rubric": [
+    "Identifies HTML extraction as the dominant compute stage with a rough number (tens of thousands of vCPU-hours)",
+    "Notes egress as a cost that can exceed compute, and proposes processing in-region",
+    "Mentions reruns and/or engineering time as major real costs",
+    "Gives at least three concrete reductions (pre-filters before extraction, keeping stage outputs, spot instances with idempotent tasks, faster extractor)"
+   ],
+   "explanation": "Compute for one pass is modest; the expensive mistakes are moving raw data across clouds, rerunning extraction, and fragile global stages. Design for in-region processing, reusable stage outputs and safe retries."
+  }
+ ]
+}

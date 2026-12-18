@@ -265,8 +265,8 @@
           "why": "That is GiB (2^30 bytes); the question asks for GB (10^9 bytes)."
         },
         {
-          "value": 171.8,
-          "why": "You multiplied by 16 bytes or similar. Only the layer input (h elements per token) at 2 bytes is saved; the other activations are recomputed."
+          "value": 485.3,
+          "why": "That is the memory *without* recomputation (the full ≈ 231 KB per token per layer from the Qwen3-32B count). With full recomputation only each layer's input, h elements per token at 2 bytes, is kept."
         }
       ],
       "explanation": "$2\\ \\text{bytes} \\times s \\times h \\times L = 2 \\times 32768 \\times 5120 \\times 64 = 2.147 \\times 10^{10}$ bytes ≈ 21.5 GB. Even with full recomputation, 32k-token sequences need sequence/context parallelism to split this across GPUs (M13). Without recomputation the lesson's count (≈ 14.8 MB per token) would give about 485 GB.",
@@ -446,22 +446,27 @@
           "text": "Frontier labs avoid activation recomputation because 33% extra compute is never worth it.",
           "correct": false,
           "why": "Recomputation (often selective, costing a few percent) is standard practice in Megatron-LM, TorchTitan and DeepSeek-V3. Memory, not compute, is usually the binding limit for long sequences."
+        },
+        {
+          "text": "Because mHC widens the residual stream to 4 streams, DeepSeek-V4 stores all four streams at every layer for the backward pass instead of recomputing them.",
+          "correct": false,
+          "why": "It does the opposite. Storing 4 streams per layer would make residual activations 4× larger, so V4 recomputes most hidden states between layers and all normalized layer inputs during backward. A wider residual raises activation memory, which is exactly when recomputation pays off."
         }
       ],
-      "explanation": "Init scales differ a lot between labs (0.006 vs 0.02, scaled vs unscaled), which is why you validate the combination of init, norm placement and LR at small scale. Recomputation is universal; the open question is only which ops to recompute.",
+      "explanation": "Init scales differ a lot between labs (0.006 vs 0.02, scaled vs unscaled), which is why you validate the combination of init, norm placement and LR at small scale. Recomputation is universal; the open question is only which ops to recompute. The 2026 pattern is the same: DeepSeek-V4 recomputes its 4× wider mHC residual state rather than storing it, using a tensor-level checkpointing framework.",
       "ref": "How frontier labs do it"
     },
     {
       "id": "M03-q16",
       "type": "order",
       "difficulty": 2,
-      "prompt": "Put the events of one PyTorch training step in the correct order.",
+      "prompt": "A training loop clears gradients at the start of each step. Put the events of one step in the correct order.",
       "items": [
         "optimizer.zero_grad() clears the .grad of every parameter",
         "The forward pass runs; each op creates a grad_fn node and saves the tensors its VJP needs",
         "loss.backward() seeds the loss adjoint with 1",
         "The engine visits grad_fn nodes in reverse topological order, calling each VJP and summing adjoints at fan-in",
-        "Leaf parameters receive their gradients in .grad and saved tensors are freed",
+        "Backward finishes: every leaf parameter's .grad holds its gradient and the saved tensors have been freed",
         "optimizer.step() updates the parameters from .grad"
       ],
       "explanation": "Zeroing first avoids accumulating stale gradients. The forward builds the graph dynamically and stores saved tensors. backward() starts from dL/dL = 1, walks the graph in reverse topological order, accumulates into leaf .grad, and frees saved tensors (unless retain_graph=True). Only then does the optimizer read .grad.",

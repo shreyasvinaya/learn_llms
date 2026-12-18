@@ -159,8 +159,8 @@
           "why": "That is tokens per target call. The drafter runs $\\gamma = 3$ times per round, adding $3 \\times 0.1 = 0.3$ target-passes of cost."
         },
         {
-          "value": 2.655,
-          "why": "You added $c$ once instead of $\\gamma c$. The drafter is autoregressive: one pass per drafted token."
+          "value": 2.486,
+          "why": "You added $c$ once ($2.734 / 1.1$) instead of $\\gamma c$. The drafter is autoregressive: one pass per drafted token, so the cost is $1 + 3 \\times 0.1 = 1.3$."
         },
         {
           "value": 1.334,
@@ -400,33 +400,36 @@
     },
     {
       "id": "M19-q15",
-      "type": "mcq",
-      "difficulty": 3,
-      "ref": "When speculation does not help",
-      "prompt": "Your Qwen3-32B server handles 256 concurrent short-context chats per 2-GPU replica. Enabling EAGLE-3 with 4 drafted tokens makes total throughput **worse**. Most likely reason?",
-      "options": [
+      "type": "numeric",
+      "difficulty": 2,
+      "ref": "2026: parallel drafters and adaptive verification",
+      "prompt": "A parallel (block) drafter proposes $\\gamma = 4$ tokens in **one** forward pass that costs $0.1$ of a target pass. Because later drafts do not see the earlier ones, the conditional acceptance probabilities decay along the block: $\\alpha_1..\\alpha_4 = 0.9, 0.8, 0.7, 0.6$ ($\\alpha_i$ is the chance draft $i$ is accepted given drafts $1..i-1$ were). What is the expected wall-clock speedup over plain decoding (ignore the extra cost of verifying 5 tokens instead of 1)?",
+      "answer": 3.115,
+      "tolerance": 0.02,
+      "unit": "x",
+      "common_errors": [
         {
-          "text": "EAGLE-3 is lossy, so the server must regenerate every answer that contained rejected tokens.",
-          "correct": false,
-          "why": "EAGLE-3 uses the lossless verification rule; nothing is regenerated. The issue is compute, not correctness."
+          "value": 2.774,
+          "why": "You averaged the acceptances to 0.75 and used the constant-$\\alpha$ formula. Survival is a product of the per-position values, $0.9 \\cdot 0.8 \\cdots$, which is not the same as $0.75^i$."
         },
         {
-          "text": "The KV caches of 256 sequences make each step memory-bound, which speculation cannot help with.",
-          "correct": false,
-          "why": "This reverses the logic: memory-bound steps are exactly where speculation helps. Here contexts are short, so the step is dominated by compute, not KV reads."
+          "value": 3.636,
+          "why": "You added the $\\alpha_i$ directly. Draft $i$ counts only if drafts $1..i$ are all accepted, so add the survival products $\\prod_{j \\le i} \\alpha_j$."
         },
         {
-          "text": "The drafter's acceptance rate drops at large batch sizes because users interfere.",
-          "correct": false,
-          "why": "Acceptance depends on the text and temperature, not on how many other users share the GPU. Batch size changes the cost of verification, not alpha."
+          "value": 2.447,
+          "why": "You charged the draft cost per token ($\\gamma c = 0.4$). A parallel drafter makes the whole block in one pass, so the round costs $1 + 0.1$."
         },
         {
-          "text": "Each step is already compute-bound; 5 tokens per sequence costs ~5x, and rejects waste it.",
-          "correct": true,
-          "why": "Correct. 256 x 5 = 1,280 tokens per step is far past the ridge point (about 295 tokens per step on H100s), so the 'free compute' that speculation relies on no longer exists."
+          "value": 2.206,
+          "why": "You forgot the +1 token the target always emits per round (the correction or bonus token)."
+        },
+        {
+          "value": 3.426,
+          "why": "That is the expected tokens per round. Divide by the round's cost, $1 + 0.1$, to get the speedup."
         }
       ],
-      "explanation": "Speculation trades spare compute for fewer sequential steps. With $B\\cdot(\\gamma+1)$ tokens per step far above the ridge, step time scales with $\\gamma + 1$ while expected tokens per step only reach ~3.4 at $\\alpha = 0.8$. Engines reduce or disable speculation under high load. At long context the KV reads keep the step memory-bound longer (MagicDec), so the cut-off batch is higher there."
+      "explanation": "Survival probabilities: $0.9$, $0.9 \\cdot 0.8 = 0.72$, $0.72 \\cdot 0.7 = 0.504$, $0.504 \\cdot 0.6 = 0.3024$. Expected tokens per round $= 1 + 0.9 + 0.72 + 0.504 + 0.3024 = 3.426$. One round costs one target pass plus one drafter pass: $1.1$. $S = 3.426 / 1.1 = 3.11\\times$. The decay along the block is the 'suffix decay' that DSpark's sequential module attacks, and the small survival of the last drafts is why load-aware engines stop verifying them when compute is scarce."
     },
     {
       "id": "M19-q16",
@@ -475,12 +478,12 @@
       "difficulty": 3,
       "ref": "Speculation in production",
       "prompt": "You are designing your own 32B dense reasoning model and its serving stack. Load varies from a few users at night to hundreds per replica at peak. Describe how you would provide a drafter (both at training time and at serving time), how you would choose the speculation settings, and how you would handle peak load.",
-      "reference_answer": "At pretraining, add one or two DeepSeek-V3-style MTP modules (shared embedding and output head, one transformer block and projection each, loss weight around 0.1-0.3); they improve the training signal and give a well-matched drafter for free, as Qwen3-Next and GLM-4.5 do. Keep them through SFT and RL so they track the final model's distribution and chat/reasoning style; alternatively train an EAGLE-3 drafter on the final model's own outputs, re-training it after each post-training update. At serving time enable speculation in vLLM or SGLang (MTP method or EAGLE-3 with a draft tree); add n-gram or suffix drafting for agentic/code workloads with heavy copying. Choose gamma (or tree depth, top-k and number of verified tokens) by measuring mean acceptance length and end-to-end tokens/s on real traffic at the real temperature, using S = (1 - alpha^(gamma+1)) / ((1 - alpha)(gamma c + 1)) as a guide; expect the optimum to be small (1-4). At peak, the verification step becomes compute-bound when batch x (gamma + 1) exceeds the ridge point, so reduce gamma or disable speculation dynamically based on batch size, while keeping it for long-context requests where KV reads keep steps memory-bound. Monitor acceptance per task and budget the drafter's memory and extra KV slots against batch capacity.",
+      "reference_answer": "At pretraining, add one or two DeepSeek-V3-style MTP modules (shared embedding and output head, one transformer block and projection each, loss weight around 0.1-0.3); they improve the training signal and give a well-matched drafter for free, as Qwen3-Next, GLM-5 and Nemotron 3 do; an MTP layer can later be fine-tuned into an EAGLE-3-style drafter (Kimi K3). Keep them through SFT and RL so they track the final model's distribution and chat/reasoning style; alternatively train an EAGLE-3 drafter on the final model's own outputs, re-training it after each post-training update. At serving time enable speculation in vLLM or SGLang (MTP method or EAGLE-3 with a draft tree); add n-gram or suffix drafting for agentic/code workloads with heavy copying. Choose gamma (or tree depth, top-k and number of verified tokens) by measuring mean acceptance length and end-to-end tokens/s on real traffic at the real temperature, using S = (1 - alpha^(gamma+1)) / ((1 - alpha)(gamma c + 1)) as a guide; expect the optimum to be small (1-4). At peak, the verification step becomes compute-bound when batch x (gamma + 1) exceeds the ridge point, so size verification by load: verify per request only the drafts whose estimated survival probability pays for a verification slot at the current batch size (DSpark, vLLM adaptive verification), or reduce gamma or disable speculation, while keeping it for long-context requests where KV reads keep steps memory-bound. Monitor acceptance per task and budget the drafter's memory and extra KV slots against batch capacity.",
       "rubric": [
         "Proposes a drafter built into the model (MTP modules at pretraining) or a trained EAGLE-style drafter, and keeps it matched to the final post-trained model.",
         "Mentions model-free n-gram/suffix drafting for repetitive (agentic/code) workloads or explains when it fits.",
         "Chooses gamma/tree settings by measuring acceptance length and throughput on real traffic and real sampling settings, using the speedup formula as a guide.",
-        "Explains that at peak load the verification step becomes compute-bound and speculation must be reduced or disabled dynamically.",
+        "Explains that at peak load the verification step becomes compute-bound, so speculation must be reduced, disabled, or sized per request by load (adaptive verification, as in DSpark or vLLM).",
         "Notes a nuance: long contexts keep steps memory-bound, or drafter/extra KV memory reduces batch capacity."
       ],
       "explanation": "A good answer joins the three levers of the lesson: a cheap, well-matched drafter (MTP or EAGLE-3), tuning by measured acceptance with the speedup formula, and load-aware speculation because large batches remove the spare compute that speculation needs."
