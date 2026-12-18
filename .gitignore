@@ -4,3 +4,20 @@ __pycache__/
 .ruff_cache/
 *.pyc
 .DS_Store
+
+# Secrets: never commit
+.env
+.env.*
+*.pem
+*.key
+*.p12
+secrets/
+credentials*.json
+.claude/settings.local.json
+
+# Local study data and tool output
+progress*.json
+*.log
+.mypy_cache/
+.ty_cache/
+node_modules/

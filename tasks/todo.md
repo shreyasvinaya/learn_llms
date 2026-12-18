@@ -24,5 +24,11 @@ Claude Code CLI (no API key); reader knows Python + ML; small runnable labs.
 - [ ] README.md
 - [ ] commit
 
+## Publish (user asked 2026-12-18)
+- [x] .gitignore covers .env, keys, credentials, local progress
+- [x] LICENSE (MIT)
+- [ ] secret scan of every tracked file and of git history
+- [ ] gh repo create shreyasvinaya/learn_llms --public, push main
+
 ## Review
 (fill in at end)
