@@ -39,9 +39,9 @@
       "prompt": "Ternary Bonsai 2 27B shipped the same ternary weights in two packings: PTQ1_0 (dense trits, 1.76 bits per weight, 5.93 GB) and PQ2_0 (each trit in a 2-bit slot, 2.16 bits per weight, 7.25 GB). On release day, single-user decode on an H200 (4.8 TB/s) ran at 89 tokens/s with PTQ1_0 and 118 tokens/s with PQ2_0. Decode is bandwidth-bound, so why was the larger file faster?",
       "options": [
         {
-          "text": "Reading the bytes was not the slowest part. Unpacking dense trits costs extra arithmetic per weight, and with the first kernels that work set the step time; 2-bit slots are cheaper to unpack.",
+          "text": "Unpacking dense trits costs extra arithmetic per weight, and the first kernels did not hide it.",
           "correct": true,
-          "why": "Correct. $t \\ge \\text{bytes} / W$ is only a lower bound: $5.93 \\text{ GB} / 4.8 \\text{ TB/s} \\approx 1.2$ ms, a ceiling near 800 tokens/s. At 89 tokens/s (11 ms per token) the kernel was far from that roof, so the cost of turning packed codes into numbers decided the speed."
+          "why": "Correct. Reading the bytes was not the slowest part, and 2-bit slots are cheaper to unpack than dense trits. $t \\ge \\text{bytes} / W$ is only a lower bound: $5.93 \\text{ GB} / 4.8 \\text{ TB/s} \\approx 1.2$ ms, a ceiling near 800 tokens/s. At 89 tokens/s (11 ms per token) the kernel was far from that roof, so the cost of turning packed codes into numbers decided the speed."
         },
         {
           "text": "PQ2_0 is more accurate, so the model needs fewer tokens to finish each answer.",

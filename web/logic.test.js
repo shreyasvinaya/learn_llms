@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import * as L from "./logic.js";
 
 const DAY = L.DAY_MS;
@@ -168,26 +169,109 @@ describe("progress and Leitner deck", () => {
     L.recordAnswer(p, "M06-q01", true, t0 + 1000);
     expect(p.deck["M06-q01"].box).toBe(1);
   });
-  test("correct answer never seen before does not enter the deck", () => {
-    const p = L.recordAnswer(L.emptyProgress(), "M06-q02", true, t0);
-    expect(p.deck).toEqual({});
+  test("first right answer makes a card; harder questions come back sooner", () => {
+    const p = L.emptyProgress();
+    L.recordAnswer(p, "M06-q01", true, t0, 3);
+    L.recordAnswer(p, "M06-q02", true, t0, 2);
+    L.recordAnswer(p, "M06-q03", true, t0, 1);
+    expect(p.deck["M06-q01"]).toEqual({ box: 2, due: t0 + 2 * DAY });
+    expect(p.deck["M06-q02"]).toEqual({ box: 3, due: t0 + 4 * DAY });
+    expect(p.deck["M06-q03"]).toEqual({ box: 4, due: t0 + 8 * DAY });
     expect(p.questions["M06-q02"]).toMatchObject({ attempts: 1, correct: 1, everCorrect: true });
   });
-  test("mastery", () => {
+  test("first right answer without a difficulty counts as hard", () => {
+    const p = L.recordAnswer(L.emptyProgress(), "M06-q01", true, t0);
+    expect(p.deck["M06-q01"]).toEqual({ box: 2, due: t0 + 2 * DAY });
+    L.recordAnswer(p, "M06-q02", true, t0, 7);
+    expect(p.deck["M06-q02"].box).toBe(2);
+  });
+  test("a miss goes to box 1 whatever the difficulty", () => {
+    const p = L.recordAnswer(L.emptyProgress(), "M06-q01", false, t0, 1);
+    expect(p.deck["M06-q01"]).toEqual({ box: 1, due: t0 + DAY });
+    L.recordAnswer(p, "M06-q02", true, t0, 1);
+    L.recordAnswer(p, "M06-q02", false, t0 + DAY, 1);
+    expect(p.deck["M06-q02"].box).toBe(1);
+  });
+  test("right answers to a card that is not due change nothing; due ones move up", () => {
+    const p = L.recordAnswer(L.emptyProgress(), "M06-q01", true, t0, 2); // box 3, due t0 + 4 days
+    const before = { ...p.deck["M06-q01"] };
+    L.recordAnswer(p, "M06-q01", true, t0 + DAY, 2);
+    expect(p.deck["M06-q01"]).toEqual(before);
+    L.recordAnswer(p, "M06-q01", true, before.due, 2);
+    expect(p.deck["M06-q01"]).toEqual({ box: 4, due: before.due + 8 * DAY });
+  });
+  test("mastery needs a right answer, a card above box 1 and a review that is not long overdue", () => {
     const p = L.emptyProgress();
     const ids = ["M06-q01", "M06-q02", "M06-q03", "M06-q04"];
-    L.recordAnswer(p, ids[0], true, t0);
+    L.recordAnswer(p, ids[0], true, t0, 2); // box 3, due t0 + 4 days
     L.recordAnswer(p, ids[1], false, t0);
-    L.recordAnswer(p, ids[1], true, t0 + 1); // correct but still in box 1
+    L.recordAnswer(p, ids[1], true, t0 + 1, 2); // right but still in box 1
     L.recordAnswer(p, ids[2], false, t0);
-    L.recordAnswer(p, ids[2], true, t0 + DAY); // promoted to box 2
-    expect(L.lessonMastery(p, ids)).toBe(0.5);
-    expect(L.lessonMastery(p, [])).toBe(0);
-    expect(L.boxCounts(p)).toEqual([1, 1, 0, 0, 0]);
+    L.recordAnswer(p, ids[2], true, t0 + DAY, 2); // promoted to box 2, due t0 + 3 days
+    expect(L.lessonMastery(p, ids, t0 + DAY)).toBe(0.5);
+    expect(L.lessonMastery(p, [], t0)).toBe(0);
+    expect(L.boxCounts(p)).toEqual([1, 1, 1, 0, 0]);
     expect(L.nextDue(p)).toBe(t0 + DAY);
+    // ids[2]: box 2 (2-day interval), due t0 + 3 days: still counts up to t0 + 5 days.
+    expect(L.lessonMastery(p, ids, t0 + 5 * DAY)).toBe(0.5);
+    expect(L.lessonMastery(p, ids, t0 + 5 * DAY + 1)).toBe(0.25);
+    // ids[0]: box 3 (4-day interval), due t0 + 4 days: fades after t0 + 8 days.
+    expect(L.lessonMastery(p, ids, t0 + 8 * DAY + 1)).toBe(0);
+    expect(L.isFaded(p.deck[ids[0]], t0 + 8 * DAY)).toBe(false);
+    // A right answer in review brings it back.
+    L.recordAnswer(p, ids[0], true, t0 + 9 * DAY, 2);
+    expect(L.lessonMastery(p, ids, t0 + 9 * DAY)).toBe(0.25);
+  });
+  test("old saved progress still loads and works", () => {
+    // Saved by the earlier app: a right first answer made no card, cards have no difficulty.
+    const old = {
+      version: 1,
+      lessons: { M06: { read: true, best: 80 } },
+      questions: {
+        "M06-q01": { attempts: 1, correct: 1, everCorrect: true, last: t0, lastCorrect: true },
+        "M06-q02": { attempts: 2, correct: 1, everCorrect: true, last: t0, lastCorrect: true },
+        "M06-q03": { attempts: 1, correct: 0, everCorrect: false, last: t0, lastCorrect: false },
+        "M06-q04": { attempts: 1, correct: 1, everCorrect: true },
+      },
+      deck: { "M06-q02": { box: 2, due: t0 + 2 * DAY }, "M06-q03": { box: 1, due: t0 + DAY } },
+    };
+    const p = L.normalizeProgress(JSON.parse(JSON.stringify(old)), t0 + DAY);
+    expect(p.deck["M06-q01"]).toEqual({ box: 2, due: t0 + 2 * DAY }); // dated from its last answer
+    expect(p.deck["M06-q02"]).toEqual({ box: 2, due: t0 + 2 * DAY }); // kept as it was
+    expect(p.deck["M06-q03"]).toEqual({ box: 1, due: t0 + DAY });
+    expect(p.deck["M06-q04"]).toEqual({ box: 2, due: t0 + 3 * DAY }); // no date: from load time
+    expect(p.lessons).toEqual(old.lessons);
+    const ids = ["M06-q01", "M06-q02", "M06-q03", "M06-q04"];
+    expect(L.lessonMastery(p, ids, t0 + DAY)).toBe(0.75);
+    expect(L.dueCards(p, t0 + 2 * DAY).map((c) => c.qid)).toEqual(["M06-q03", "M06-q02", "M06-q01"]);
+    L.recordAnswer(p, "M06-q01", true, t0 + 2 * DAY, 1);
+    expect(p.deck["M06-q01"]).toEqual({ box: 3, due: t0 + 6 * DAY });
+    // Loading again changes nothing.
+    expect(L.normalizeProgress(JSON.parse(JSON.stringify(p)), t0 + 9 * DAY)).toEqual(p);
+  });
+  test("edge cases: empty deck, bad cards, question with no card", () => {
+    const p = L.emptyProgress();
+    expect(L.lessonMastery(p, ["M06-q01"], t0)).toBe(0);
+    expect(L.dueCards(p, t0)).toEqual([]);
+    expect(L.nextDue(p)).toBeNull();
+    // A right answer whose card was lost (bad box) gets a fresh card on load.
+    const raw = {
+      version: 1,
+      lessons: {},
+      questions: { "M06-q01": { attempts: 1, correct: 1, everCorrect: true, last: t0 } },
+      deck: { "M06-q01": { box: 9, due: t0 } },
+    };
+    expect(L.normalizeProgress(raw, t0).deck["M06-q01"]).toEqual({ box: 2, due: t0 + 2 * DAY });
+    // everCorrect without a card does not count toward mastery.
+    const q = { ...L.emptyProgress(), questions: { "M06-q01": { everCorrect: true } } };
+    expect(L.lessonMastery(q, ["M06-q01"], t0)).toBe(0);
   });
   test("quiz results and next lesson", () => {
-    const lessons = [{ id: "O01" }, { id: "M01" }, { id: "D01" }];
+    const lessons = [
+      { id: "D01", stream: "data", order: 1, phase: 1, prereqs: ["O01"] },
+      { id: "M01", stream: "modeling", order: 1, phase: 1, prereqs: ["O01"] },
+      { id: "O01", stream: "core", order: 1, phase: 1, prereqs: [] },
+    ];
     const p = L.emptyProgress();
     expect(L.nextLessonId(lessons, p)).toBe("O01");
     L.setRead(p, "O01", true, t0);
@@ -215,5 +299,66 @@ describe("progress and Leitner deck", () => {
         { lesson: "D01", correct: true },
       ]),
     ).toEqual({ M06: { correct: 1, total: 2 }, D01: { correct: 1, total: 1 } });
+  });
+});
+
+describe("study order", () => {
+  const lesson = (id, stream, order, phase, prereqs = []) => ({ id, stream, order, phase, prereqs });
+  const ids = (ls) => ls.map((l) => l.id);
+  const curriculum = JSON.parse(readFileSync(new URL("../curriculum.json", import.meta.url), "utf8"));
+
+  test("phase first, then depth inside the phase, then modeling before data", () => {
+    const ls = [
+      lesson("D02", "data", 2, 2, ["D01"]),
+      lesson("M02", "modeling", 2, 1, ["M01"]),
+      lesson("O01", "core", 1, 1),
+      lesson("D01", "data", 1, 1, ["O01"]),
+      lesson("M03", "modeling", 3, 2, ["M02"]),
+      lesson("M01", "modeling", 1, 1, ["O01"]),
+      lesson("M04", "modeling", 4, 2, ["M03"]),
+      lesson("D03", "data", 3, 2, ["D02"]),
+    ];
+    expect(ids(L.studyOrder(ls))).toEqual(["O01", "M01", "D01", "M02", "M03", "D02", "M04", "D03"]);
+  });
+  test("a prereq from a later phase still comes first", () => {
+    const ls = [lesson("A", "modeling", 1, 1, ["B"]), lesson("B", "data", 1, 2)];
+    expect(ids(L.studyOrder(ls))).toEqual(["B", "A"]);
+  });
+  test("missing fields, unknown prereqs and cycles do not break it", () => {
+    expect(ids(L.studyOrder([{ id: "X" }, { id: "Y", prereqs: ["Z"] }]))).toEqual(["X", "Y"]);
+    const cyc = [lesson("A", "modeling", 1, 1, ["B"]), lesson("B", "modeling", 2, 1, ["A"])];
+    expect(ids(L.studyOrder(cyc)).sort()).toEqual(["A", "B"]);
+  });
+  test("real curriculum: every lesson after its prereqs, phases ascending", () => {
+    const order = L.studyOrder(curriculum.lessons);
+    expect(order.length).toBe(curriculum.lessons.length);
+    const at = new Map(order.map((l, i) => [l.id, i]));
+    for (const l of order) for (const pre of l.prereqs) expect(at.get(pre)).toBeLessThan(at.get(l.id));
+    const phases = order.map((l) => l.phase);
+    expect(phases).toEqual([...phases].sort((a, b) => a - b));
+    expect(order[0].id).toBe("O01");
+    expect(order.at(-1).id).toBe("O02");
+  });
+  test("real curriculum: deterministic and independent of input order", () => {
+    const first = ids(L.studyOrder(curriculum.lessons));
+    expect(ids(L.studyOrder(curriculum.lessons))).toEqual(first);
+    for (let seed = 1; seed < 6; seed++) {
+      expect(ids(L.studyOrder(L.shuffle(curriculum.lessons, seeded(seed))))).toEqual(first);
+    }
+    expect(ids(curriculum.lessons)).not.toEqual([]); // input is not changed
+  });
+  test("nextLessonId and neighbours follow the study order", () => {
+    const order = ids(L.studyOrder(curriculum.lessons));
+    const p = L.emptyProgress();
+    expect(L.nextLessonId(curriculum.lessons, p)).toBe(order[0]);
+    for (const id of order.slice(0, 3)) {
+      L.setRead(p, id, true, 0);
+      L.recordQuizResult(p, id, 9, 10, [], 0);
+    }
+    expect(L.nextLessonId(curriculum.lessons, p)).toBe(order[3]);
+    expect(L.neighbours(curriculum.lessons, order[1])).toMatchObject({ prev: { id: order[0] }, next: { id: order[2] } });
+    expect(L.neighbours(curriculum.lessons, order[0]).prev).toBeNull();
+    expect(L.neighbours(curriculum.lessons, order.at(-1)).next).toBeNull();
+    expect(L.neighbours(curriculum.lessons, "nope")).toEqual({ prev: null, next: null });
   });
 });

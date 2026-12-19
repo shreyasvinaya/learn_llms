@@ -39,22 +39,22 @@
    "prompt": "GPT-3's filter ignored any 13-gram that matched more than 10 training documents. Why?",
    "options": [
     {
-     "text": "Such 13-grams were mostly common phrases and boilerplate, not leaks of specific test items",
+     "text": "They were mostly common phrases and legal boilerplate, not test-item leaks",
      "correct": true,
-     "why": "Right. Inspection showed 'common cultural phrases, legal boilerplate, or similar content'. Removing every document that contains them would delete useful text and say nothing about contamination."
+     "why": "Right. Inspection showed 'common cultural phrases, legal boilerplate, or similar content', not leaks of specific test items. Removing every document that contains them would delete useful text and say nothing about contamination."
     },
     {
-     "text": "To save memory in the n-gram index",
+     "text": "To keep the n-gram index small enough to fit in each worker's memory",
      "correct": false,
      "why": "Memory is not the issue: the index is built from benchmark text, which is small. The pruning is about false positives, not index size."
     },
     {
-     "text": "Because a test item seen more than 10 times cannot be memorized",
+     "text": "Because an item seen more than 10 times is already memorized, so removing it no longer helps",
      "correct": false,
-     "why": "The opposite is true: repeated text is memorized more, not less (D04). The rule exists because frequent 13-grams are generic phrases, not specific test items."
+     "why": "The opposite is true: repeated text is memorized more, not less (D04), so removing it still matters. The rule exists because frequent 13-grams are generic phrases, not specific test items."
     },
     {
-     "text": "Because 13-grams that frequent are hash collisions",
+     "text": "Because 13-grams that frequent are almost always hash collisions in the index",
      "correct": false,
      "why": "With exact matching on normalized words there are no hash collisions to worry about at this scale. The frequent matches were real text, just generic text."
     }
@@ -69,17 +69,17 @@
    "prompt": "A 300-page public-domain book in your corpus contains one sentence that is also quoted in a reading-comprehension test item. What did GPT-3 learn to do in this case, and why?",
    "options": [
     {
-     "text": "Cut out the matching 13-gram plus a 200-character window around it and keep the rest of the book, dropping it only if it splits into more than 10 pieces",
+     "text": "Cut the matching 13-gram plus a 200-character window, and keep the rest of the book",
      "correct": true,
-     "why": "Right. Dropping whole documents on one hit 'overly penalized long documents such as books'. Span removal removes the leak and keeps the useful text."
+     "why": "Right. Dropping whole documents on one hit 'overly penalized long documents such as books'. Span removal removes the leak and keeps the useful text; GPT-3 dropped the document only if it split into more than 10 pieces."
     },
     {
-     "text": "Drop the whole book, because any hit means the document is contaminated",
+     "text": "Drop the whole book, because any n-gram hit means the whole document is contaminated",
      "correct": false,
      "why": "This was GPT-3's first approach, and they abandoned it: a single quoted line costs a whole book of good tokens. Span removal is the better default for long documents."
     },
     {
-     "text": "Keep the book unchanged, because one sentence cannot affect the score",
+     "text": "Keep the book unchanged, because one quoted sentence in 300 pages cannot affect the score",
      "correct": false,
      "why": "If the sentence includes the item's question or answer, the model can memorize exactly that. Remove the span; it costs almost nothing."
     },
@@ -127,12 +127,12 @@
    "prompt": "You prompt your base model with the BIG-bench canary prefix and it does **not** complete the GUID. What can you conclude?",
    "options": [
     {
-     "text": "Little: copies without the canary (quotes, paraphrases, translations) can still be in training; canary completion is a positive-only test",
+     "text": "Little: copies without the canary, such as quotes or paraphrases, may still be in training",
      "correct": true,
-     "why": "Right. If the model completes the GUID, that is strong evidence it saw canary-marked files. Failure to complete it does not show the benchmark content is absent."
+     "why": "Right. Canary completion is a positive-only test. If the model completes the GUID, that is strong evidence it saw canary-marked files. Failure to complete it does not show the benchmark content is absent."
     },
     {
-     "text": "The model never saw BIG-bench, so its BIG-bench score is clean",
+     "text": "The model never saw the BIG-bench files, so its BIG-bench score is clean and can be reported",
      "correct": false,
      "why": "This treats a positive-only test as two-sided. Blog posts and mirrors often strip the canary, and memorizing a random GUID needs repeats; the questions can leak without it."
     },
@@ -142,7 +142,7 @@
      "why": "The canary filter only removes files that still carry the marker. Still run n-gram (and, for post-training data, embedding) checks against the benchmark items."
     },
     {
-     "text": "The model was RLHF-trained to hide the canary, so it is contaminated",
+     "text": "Post-training taught the model to hide the canary, so it must be contaminated",
      "correct": false,
      "why": "You cannot infer contamination from a refusal or a non-completion either. Post-training can suppress the string, but that is a reason the test is weak, not evidence of a leak."
     }
@@ -162,9 +162,9 @@
      "why": "Yes. Retrieval finds candidates by meaning; the LLM step separates 'same item reworded' from 'same topic'."
     },
     {
-     "text": "A 13-gram overlap scan",
+     "text": "A 13-gram overlap scan of the training data against all benchmark splits",
      "correct": false,
-     "why": "No. A reworded or translated item shares no long word sequence with the original, so n-grams are blind to it."
+     "why": "No. Indexing all splits is good practice, but a reworded or translated item shares no long word sequence with the original, so n-grams are blind to it."
     },
     {
      "text": "Comparing the score on the public benchmark with a freshly written replica set (GSM1k style)",
@@ -172,7 +172,7 @@
      "why": "Yes. It measures the effect of any memorization, verbatim or paraphrased: a large drop on the fresh set means the public score was inflated."
     },
     {
-     "text": "Grepping training data for the benchmark's canary GUID",
+     "text": "Grepping the training data for the benchmark's canary GUID and dropping every file that carries it",
      "correct": false,
      "why": "No. A paraphrase does not carry the canary; only verbatim copies of the marked files do."
     },
@@ -182,9 +182,9 @@
      "why": "Yes. Items that did not exist at training time cannot have leaked in any form, so a drop from pre- to post-cutoff items reveals contamination."
     },
     {
-     "text": "Auditing the model's generated solutions against the reference solutions for recall (for example, an LLM auditor that scores each coding patch against the gold patch)",
+     "text": "Auditing generated solutions for recall of the reference solutions (for example, coding patches)",
      "correct": true,
-     "why": "Yes. It checks the model's outputs, not the training data, so it catches memorized reference solutions whatever form the leak took. Anthropic used this on SWE-bench despite corpus-level decontamination."
+     "why": "Yes. It checks the model's outputs, not the training data, so it catches memorized reference solutions whatever form the leak took. Anthropic used a Claude-based auditor that scores each coding patch against the gold patch on SWE-bench, despite corpus-level decontamination."
     }
    ],
    "explanation": "String methods (n-grams, canaries) see only verbatim copies. Semantic matching (embedding + LLM) finds paraphrases in the data; fresh replicas, time splits and output memorization audits measure their effect on the model without needing the data."
@@ -197,14 +197,14 @@
    "prompt": "A colleague runs Min-K% Prob on one AIME problem, gets a high score, and says: \"This problem was in our training set.\" What is the best response?",
    "options": [
     {
-     "text": "Per-item membership inference on LLMs is close to chance; use it only as an averaged signal over many items, and check the data directly",
+     "text": "Treat it as weak evidence: per-item MIA on LLMs is near chance; average over many items",
      "correct": true,
-     "why": "Right. Duan et al. (2024) found MIAs 'barely outperform random guessing' on Pile-trained models; one item's score proves nothing."
+     "why": "Right. Duan et al. (2024) found MIAs 'barely outperform random guessing' on Pile-trained models; one item's score proves nothing. Use it only as an averaged signal, and check the training data directly."
     },
     {
-     "text": "Agree: Min-K% Prob has provable guarantees",
+     "text": "Agree: a high Min-K% score is direct evidence that this exact text was in training",
      "correct": false,
-     "why": "That confuses Min-K% with the exchangeability test of Oren et al., which gives a p-value for whole-file order memorization. Min-K% is a heuristic score."
+     "why": "That treats Min-K% as proof. It is a heuristic score with no guarantee, and per item it is near chance on LLMs. (The exchangeability test of Oren et al. does give a p-value, but only for whole-file order memorization.)"
     },
     {
      "text": "Disagree: a high Min-K% score means the problem is easy, never that it was seen",
@@ -212,7 +212,7 @@
      "why": "Too strong. Low-surprise tokens can come from memorization or from easy, formulaic text; the score mixes both. It is weak evidence, not no evidence."
     },
     {
-     "text": "Agree, if the threshold was tuned on WikiMIA",
+     "text": "Agree, as long as the threshold was first tuned on a known member/non-member set such as WikiMIA",
      "correct": false,
      "why": "Tuning on WikiMIA does not fix the core problem: WikiMIA-style members and non-members differ in date, so attacks can learn time shift instead of membership."
     }
@@ -334,9 +334,9 @@
    "prompt": "You compare checkpoints X and Y with the same LLM judge. On a gold set built from X's outputs the judge has TNR 0.95. Later you check a gold set from Y's outputs: TNR 0.75 (Y writes confident wrong answers that the judge accepts). Raw judge pass rates are X 70%, Y 74%. What is the right conclusion?",
    "options": [
     {
-     "text": "The raw pass rates are not comparable; correct each with its own TPR/TNR (or fix the judge) before deciding",
+     "text": "No winner yet: correct each pass rate with that model's own TPR/TNR first",
      "correct": true,
-     "why": "Right. A judge's error profile can depend on the model being judged. With TNR 0.75 for Y, a large part of Y's 74% can be false passes."
+     "why": "Right. A judge's error profile can depend on the model being judged. With TNR 0.75 for Y, a large part of Y's 74% can be false passes. Correct each rate with its own TPR/TNR (or fix the judge) before deciding."
     },
     {
      "text": "Y is better by 4 points; the judge is the same model, so its biases cancel",
@@ -344,12 +344,12 @@
      "why": "Biases cancel only if the judge errs the same way on both models. Here its TNR differs by 20 points across sources, so they do not cancel."
     },
     {
-     "text": "X is better, because its gold-set TNR is higher",
+     "text": "X is better, because the judge's TNR on X's outputs is 20 points higher",
      "correct": false,
      "why": "TNR describes the judge on X's outputs, not X's quality. You still need the corrected pass rates to compare models."
     },
     {
-     "text": "Run more samples per prompt to remove the difference",
+     "text": "Sample more answers per prompt; the 4-point gap is sampling noise and will shrink",
      "correct": false,
      "why": "More samples reduce random noise, not a systematic judge bias. The bias stays the same with any number of samples."
     }
@@ -380,17 +380,17 @@
    "prompt": "In a late pretraining phase you add new multiple-choice questions, generated from the **train** splits of public science benchmarks to copy their structure, difficulty and answer format. No test item is used, and n-gram decontamination finds no overlap. GPQA rises by about 11 points (as in a 2026 Nemotron ablation). How should you treat this score?",
    "options": [
     {
-     "text": "As benchmark-format leakage: state that you trained on benchmark-seeded data, and compare the score only with models trained the same way",
+     "text": "As benchmark-format leakage: disclose it, and compare only with models trained the same way",
      "correct": true,
      "why": "Right. The model learned the benchmark's format and answer distribution, not only the skill. The gain can be real data value, but the score overstates the skill on the same task in another format, so it must be disclosed and not compared with bases trained without such data."
     },
     {
-     "text": "As a clean score, because no test item leaked and the n-gram scan passed",
+     "text": "As a clean score, because no test item leaked and the n-gram scan found no overlap at all",
      "correct": false,
      "why": "This treats contamination as 'a test string appears in training'. Format leakage needs no test item: training on a benchmark's train split or templates still inflates its test score relative to models that did not."
     },
     {
-     "text": "As verbatim contamination: remove the data and retrain",
+     "text": "As verbatim contamination: remove the generated questions from the mix and retrain the model",
      "correct": false,
      "why": "Verbatim means the test item itself appears word for word, which n-grams would catch. Here only train-split seeds were used; the right response is disclosure and fair comparison, not necessarily removal."
     },
@@ -410,17 +410,17 @@
    "prompt": "A reading-comprehension benchmark is 94% \"dirty\" by n-gram overlap, and the clean 6% scores *lower* than the full set. Inspection shows that matched training documents contain the source passages but none of the questions or answers. What is the best reading?",
    "options": [
     {
-     "text": "The passage leak gives no unfair advantage; the clean subset differs in distribution, so its lower score is not evidence of contamination",
+     "text": "No unfair advantage: only passages matched, and the clean 6% is simply a different sample",
      "correct": true,
-     "why": "Right. This is GPT-3's DROP case: the passages come from Wikipedia, and the answer needs the passage given in the prompt anyway. The 6% left are just different items."
+     "why": "Right. This is GPT-3's DROP case: the passages come from Wikipedia, and the answer needs the passage given in the prompt anyway. The clean subset differs in distribution, so its lower score is not evidence of contamination."
     },
     {
-     "text": "The benchmark is badly contaminated and must be dropped",
+     "text": "The benchmark is badly contaminated: 94% of items are dirty, so it must be dropped from reports",
      "correct": false,
      "why": "Overlap on background passages is not the same as leaking questions and answers. Always check what matched before acting."
     },
     {
-     "text": "The clean subset scores lower, so contamination raised the score by the gap",
+     "text": "Contamination raised the score: the gap between the clean subset and the full set measures the leak",
      "correct": false,
      "why": "This reads a clean/dirty gap as causal. Clean and dirty subsets are not random samples; a gap can come from difficulty or distribution, which is why Llama 2 demanded all four subset tests."
     },

@@ -9,9 +9,9 @@
    "prompt": "Which of these pipeline steps is a **global** stage rather than a map stage?",
    "options": [
     {
-     "text": "Grouping MinHash signatures into buckets and finding duplicate clusters across the whole corpus",
+     "text": "Clustering MinHash signatures into near-duplicate groups across all shards",
      "correct": true,
-     "why": "Right. Duplicates can sit in any two shards, so this step must bring documents from different workers together (a shuffle or shared index)."
+     "why": "Right. Duplicates can sit in any two shards, so this step must bring signatures from different workers together (a shuffle or a shared index)."
     },
     {
      "text": "Running a fastText language-ID model on each document",
@@ -19,14 +19,14 @@
      "why": "Language ID looks at one document at a time, so it is a map stage: split by shard and run in parallel."
     },
     {
-     "text": "Extracting text from HTML with Trafilatura",
+     "text": "Extracting text from HTML with Trafilatura, the most expensive stage in the pipeline",
      "correct": false,
-     "why": "Extraction is per document, the classic map stage. It is the most expensive stage, but cost does not make a stage global."
+     "why": "Extraction is per document, the classic map stage. It is the most expensive stage, but cost does not make a stage global: what matters is whether one document is enough."
     },
     {
-     "text": "Tokenizing each text shard into a flat token array",
+     "text": "Tokenizing each text shard into a flat token array plus a document-length index",
      "correct": false,
-     "why": "Tokenization is per document and per shard. Only the later global shuffle of the token data is a global stage."
+     "why": "Tokenization is per document and per shard, and the index only covers that shard. Only the later global shuffle of the token data is a global stage."
     }
    ],
    "explanation": "Map stages see one document at a time and scale linearly. Global stages (dedup clustering, global shuffle, corpus statistics, a shared decontamination index) need data from many workers at once; keep them few and simple."
@@ -39,19 +39,19 @@
    "prompt": "Why does making every task **idempotent** (same output when rerun) let you run the pipeline on cheap spot or preemptible machines?",
    "options": [
     {
-     "text": "A task killed by preemption can simply be rerun from its input, with no risk of duplicated or inconsistent output",
+     "text": "A preempted task can just be rerun from its input and gives the same result",
      "correct": true,
-     "why": "Right. With idempotent tasks and completion markers, preemption costs only the lost minutes of one task."
+     "why": "Right. With idempotent tasks, write-to-temp-then-rename and completion markers, a rerun cannot duplicate or corrupt output, so preemption costs only the lost minutes of one task."
     },
     {
-     "text": "Idempotent tasks use less memory, so they fit on smaller spot machines",
+     "text": "Idempotent tasks use less memory, so they fit on the smaller, cheaper spot machine types",
      "correct": false,
      "why": "Idempotence is about repeatability, not memory. A task can be idempotent and memory-hungry."
     },
     {
-     "text": "Spot machines are only available for jobs that declare idempotence",
+     "text": "Spot capacity is only offered to batch jobs that declare themselves idempotent",
      "correct": false,
-     "why": "Clouds do not ask. The benefit is on your side: safe retries after a machine disappears."
+     "why": "Clouds do not ask about idempotence. The benefit is on your side: safe retries after a machine disappears."
     },
     {
      "text": "Idempotent tasks never fail, so preemption does not matter",
@@ -69,17 +69,17 @@
    "prompt": "You have 50 TB of curated web text with a `quality` score per document, and you often need the score histogram per domain. Which storage format makes this query cheapest, and why?",
    "options": [
     {
-     "text": "Parquet: the query reads only the `url` and `quality` columns, and row-group statistics let it skip data",
+     "text": "Parquet: the query reads only the `url` and `quality` columns",
      "correct": true,
-     "why": "Right. Column projection means the huge `text` column is never read, so the query touches a small fraction of the 50 TB."
+     "why": "Right. Column projection means the huge `text` column is never read, and row-group statistics let the engine skip more, so the query touches a small fraction of the 50 TB."
     },
     {
-     "text": "jsonl.zst: zstd decompression is so fast that reading everything is fine",
+     "text": "jsonl.zst: zstd decompresses so fast that reading every full record is cheap enough",
      "correct": false,
      "why": "Fast decompression does not change the bytes read: in a row format, every record's full text must be read and parsed to get one field."
     },
     {
-     "text": "WebDataset tar shards: sequential reads are fastest on object storage",
+     "text": "WebDataset tar shards: sequential reads are the fastest access on object storage",
      "correct": false,
      "why": "WebDataset is built to stream whole samples to a training loader. It has no column projection; you would still read all the text."
     },
@@ -124,12 +124,12 @@
    "prompt": "A site's robots.txt does not block your crawler, but the site states an IETF AIPREF preference of `train-ai=n`. You crawled it in March. In December a lawyer asks whether that page was opted out of training when you fetched it. What should the pipeline have done so you can answer?",
    "options": [
     {
-     "text": "Stored, per document, the robots.txt rules, the AI-use preference and any RSL licence seen at crawl time, with the snapshot date",
+     "text": "Logged each document's crawl-time robots.txt, AI-use preference and RSL licence, with the date",
      "correct": true,
-     "why": "Right. Signals change over time, so only a per-document record made at fetch time answers what the site said in March, and the same record drives filters and takedowns."
+     "why": "Right. Signals change over time, so only a per-document record made at fetch time, with its snapshot date, answers what the site said in March. The same record drives filters and takedowns."
     },
     {
-     "text": "Nothing special: fetch the site's robots.txt and preferences again today and check",
+     "text": "Nothing special: re-fetch the site's robots.txt and AIPREF preferences today and check them",
      "correct": false,
      "why": "Today's file says nothing about March. Sites add, change and remove preferences, so a later fetch cannot prove what applied when you crawled."
     },
@@ -139,7 +139,7 @@
      "why": "`Disallow` names crawlers (user agents), not uses. A site can allow crawling, for example for search, and still refuse training; that is exactly what a per-use `train-ai=n` preference says."
     },
     {
-     "text": "Summarize the opt-outs in the data card when the model is released",
+     "text": "Write a summary of all opt-outs into the data card when the model is released",
      "correct": false,
      "why": "A data card is written from the provenance you kept; it cannot answer a per-page question if the signal was never recorded during the crawl."
     }
@@ -204,12 +204,12 @@
    "prompt": "Which property makes the two-pass bucket shuffle (scatter to $B$ buckets, then shuffle each bucket in memory) produce a uniform random global order?",
    "options": [
     {
-     "text": "Each document gets an independent, uniformly random bucket, and each bucket is shuffled uniformly",
+     "text": "Independent uniform bucket ids, then a uniform shuffle inside each bucket",
      "correct": true,
-     "why": "Right. That is equivalent to sorting by an independent uniform random key (bucket, then position), which gives every ordering the same probability."
+     "why": "Right. Each document gets an independent, uniformly random bucket, and each bucket gets a uniform permutation. That is equivalent to sorting by an independent uniform random key (bucket, then position), which gives every ordering the same probability."
     },
     {
-     "text": "Buckets are assigned by source or domain, so each bucket is homogeneous",
+     "text": "Buckets are assigned by source or domain, so each bucket holds one consistent kind of text",
      "correct": false,
      "why": "That is the opposite of what you want: bucket by domain and the model sees one domain at a time. Bucket ids must be independent of content."
     },
@@ -219,9 +219,9 @@
      "why": "$B$ is chosen so one bucket fits in memory; it has nothing to do with GPU count, and uniformity does not depend on $B$."
     },
     {
-     "text": "Each bucket is sorted by document length before writing",
+     "text": "Each bucket is sorted by document length before writing, so the buckets pack evenly",
      "correct": false,
-     "why": "Sorting adds structure (all short documents together). Inside a bucket you need a random permutation."
+     "why": "Sorting adds structure (all short documents together), and even packing is the loader's job. Inside a bucket you need a random permutation."
     }
    ],
    "explanation": "Assign buckets with a seeded hash of the document id (reproducible but independent of content), and shuffle each bucket with a seeded permutation. Choose $B$ so a bucket fits in memory with headroom."
@@ -259,12 +259,12 @@
    "prompt": "Your 32B run restarts from a checkpoint on 384 GPUs instead of 512, with the same global batch size. What must the data checkpoint contain for training to continue with exactly the same global batches?",
    "options": [
     {
-     "text": "The seed, the dataset manifest hash and the number of samples consumed; the loader recomputes sample positions from these",
+     "text": "The seed, the dataset manifest hash and the number of samples consumed",
      "correct": true,
-     "why": "Right. If the global order is a pure function of (seed, dataset version, sample index), a new rank count changes only which rank reads which sample, not the global batches."
+     "why": "Right. The loader recomputes every sample position from these. If the global order is a pure function of (seed, dataset version, sample index), a new rank count changes only which rank reads which sample, not the global batches."
     },
     {
-     "text": "Each of the 512 ranks' file offsets and shuffle-buffer contents",
+     "text": "Each of the 512 ranks' file offsets and shuffle-buffer contents, to restore on 384 ranks",
      "correct": false,
      "why": "Per-rank state is tied to 512 ranks and cannot be split onto 384. This is why streaming loaders with buffers struggle with elastic restarts."
     },
@@ -346,7 +346,7 @@
      "why": "Right. `map_batches` with GPU actors between CPU read and write stages is exactly its design; NeMo Curator also runs on Ray for this reason."
     },
     {
-     "text": "Spark, because it is the most mature engine",
+     "text": "Spark, because it is the most mature engine for large distributed jobs",
      "correct": false,
      "why": "Spark is strongest at joins and shuffles. Calling a PyTorch GPU model from Python UDFs is awkward and pays JVM-Python serialization costs."
     },
@@ -371,14 +371,14 @@
    "prompt": "Your GPUs are in another cloud. You plan to download 100 TB of Common Crawl WARC from AWS us-east-1 and process it next to the GPUs. Per this lesson's estimate, what is the problem?",
    "options": [
     {
-     "text": "Egress for 100 TB (about \\$5,000-9,000 at list prices) costs more than the whole CPU processing pass; process in us-east-1 and move only the ~1% that survives",
+     "text": "Egress for 100 TB (about \\$5,000-9,000) costs more than the whole CPU pass",
      "correct": true,
-     "why": "Right. One pass is about 90,000 vCPU-hours, \\$2,000-4,000. Moving the raw input costs more than processing it."
+     "why": "Right. One CPU pass is about 90,000 vCPU-hours, \\$2,000-4,000, while moving the raw input out costs \\$5,000-9,000 at list prices. Process in us-east-1 and move only the ~1% that survives."
     },
     {
-     "text": "No problem: data transfer is free between clouds",
+     "text": "No problem: transfer between two big clouds is free, and only internet egress is billed",
      "correct": false,
-     "why": "Transfer out of a cloud region to the internet is billed per GB (about \\$0.05-0.09/GB at list prices). Only transfer within a region is free."
+     "why": "Transfer out of a cloud region, to the internet or to another cloud, is billed per GB (about \\$0.05-0.09/GB at list prices). Only transfer within a region is free."
     },
     {
      "text": "The GPU quality classifier will dominate the cost, so location does not matter",
@@ -386,7 +386,7 @@
      "why": "At this scale the classifier is about 46 H100-hours, around \\$100. Egress and CPU extraction are far larger."
     },
     {
-     "text": "Tokenization will take weeks unless it runs next to the GPUs",
+     "text": "Tokenization will take weeks unless it runs on machines next to the GPUs",
      "correct": false,
      "why": "Tokenizing 180B tokens is about 50 vCPU-hours. It is one of the cheapest stages."
     }
@@ -426,17 +426,17 @@
    "prompt": "A website asks you to remove all its pages from your training data. What makes this possible to do correctly?",
    "options": [
     {
-     "text": "Per-document source metadata (URL, crawl id) carried through every stage, an index from domain to document ids, and lineage to find affected dataset versions",
+     "text": "Per-document source metadata kept through every stage, plus lineage of dataset versions",
      "correct": true,
-     "why": "Right. Then you can find every document from the domain, produce a new versioned dataset without them, and know which models used the old versions."
+     "why": "Right. With source URL and crawl id per document, an index from domain to document ids, and lineage, you can find every document from the domain, produce a new versioned dataset without them, and know which models used the old versions."
     },
     {
-     "text": "Deleting the domain's WARC files from your bucket",
+     "text": "Deleting the WARC files that hold the domain's pages from your raw-data bucket",
      "correct": false,
-     "why": "Raw WARC files mix many domains, and the domain's text already lives in extracted, deduplicated and tokenized versions downstream."
+     "why": "Raw WARC files mix many domains, and the domain's text already lives in extracted, deduplicated and tokenized versions downstream. Deleting raw input does not touch those."
     },
     {
-     "text": "Grepping the token shards for the domain name",
+     "text": "Grepping the final token shards for the domain name and dropping each matching document",
      "correct": false,
      "why": "Token shards hold token ids without URLs, and most pages do not contain their own domain in the text. You need the document ids from metadata."
     },

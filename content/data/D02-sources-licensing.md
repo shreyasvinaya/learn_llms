@@ -13,7 +13,7 @@
 
 ## Watch first
 
-- [Stanford CS336 Language Modeling from Scratch, Spring 2026, Lecture 13: Data (Sources, Datasets)](https://www.youtube.com/watch?v=-qm0ln33G24) — Stanford Online, ~82 min. The best single tour of pretraining data sources, with the legal questions. (Embedding is off; open it on YouTube.)
+- **Core:** [Stanford CS336 Language Modeling from Scratch, Spring 2026, Lecture 13: Data (Sources, Datasets)](https://www.youtube.com/watch?v=-qm0ln33G24) — Stanford Online, ~82 min. The best single tour of pretraining data sources, with the legal questions. (Embedding is off; open it on YouTube.)
 - [Exploring Common Crawl: The Web's Open Archive | Extract Data Live](https://www.youtube.com/watch?v=f2df6Gxd-Rs) — Extract Summit, ~35 min. Watch for the crawl layout, the index, and fetching only the records you need.
 - [Consent in Crisis: The Rapid Decline of the AI Data Commons](https://www.youtube.com/watch?v=F0iGBl-zoAs) — Shayne Longpre, Plamadiso (Platforms, Markets & Digital Society) channel, ~37 min. Watch for the robots.txt and ToS audit, and why a corpus usable in 2023 may not be in 2026.
 - [FineWeb2: One Pipeline to Scale Them All — Adapting Pre-Training Data Processing to Every Language](https://www.youtube.com/watch?v=eboy9NyLed8) — Conference on Language Modeling (COLM 2025), ~14 min. Watch for how one pipeline is adapted to 1,000+ languages.

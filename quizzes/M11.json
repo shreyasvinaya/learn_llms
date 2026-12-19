@@ -8,22 +8,22 @@
       "prompt": "Mixtral 8x7B has 8 experts per layer, and Mistral 7B has about 7B parameters. Why does Mixtral have about 46.7B total parameters and not 56B?",
       "options": [
         {
-          "text": "Only the MLP blocks are replicated 8 times; attention, norms and embeddings exist once and are shared by all experts",
+          "text": "Only the MLPs are copied 8 times; attention, norms and embeddings exist once",
           "correct": true,
-          "why": "Right. An MoE replaces only the MLP with experts. Mixtral's experts add up to about 45.1B, and the shared attention (1.34B) and embeddings (0.26B) bring the total to about 46.7B."
+          "why": "Right. An MoE replaces only the MLP with experts; attention, norms and embeddings are stored once and shared by all experts. Mixtral's experts add up to about 45.1B, and the shared attention (1.34B) and embeddings (0.26B) bring the total to about 46.7B."
         },
         {
-          "text": "Mixtral quantizes its experts, so they take fewer parameters",
+          "text": "Mixtral quantizes its experts to fewer bits, so the 8 experts hold fewer parameters",
           "correct": false,
           "why": "Quantization changes bytes per parameter, not the number of parameters. This mixes up parameter count with memory size."
         },
         {
-          "text": "The router prunes about 9B parameters during training",
+          "text": "The router prunes about 9B parameters of rarely used experts during training",
           "correct": false,
           "why": "The router chooses which experts a token uses; it never removes weights. All 8 experts stay in the model, which is why total parameters stay high."
         },
         {
-          "text": "Each expert is a 7B model, but two of them share weights",
+          "text": "Each expert is a full 7B model, but pairs of experts share some of their weights",
           "correct": false,
           "why": "Experts in Mixtral do not share weights, and an expert is not a whole 7B model. The misconception is reading '8x7B' as '8 full models'; only the MLP part is copied."
         }
@@ -93,22 +93,22 @@
       "prompt": "DeepSeek-V3 (256 routed experts) computes router scores with a sigmoid instead of a softmax over all experts. What is the main effect of this choice?",
       "options": [
         {
-          "text": "It makes the router differentiable through the top-k selection",
+          "text": "It makes the router differentiable through the top-k selection, so selection gets a gradient",
           "correct": false,
           "why": "Neither sigmoid nor softmax makes top-k selection differentiable. In both cases gradients reach the router through the gate values of the selected experts. The misconception is that the score function fixes the non-differentiable top-k."
         },
         {
-          "text": "Each expert's score is judged on its own in (0, 1), so experts do not compete for a fixed probability mass that becomes tiny when there are hundreds of experts",
+          "text": "Each expert gets its own score in (0, 1), so experts do not compete for a probability mass that shrinks as $E$ grows",
           "correct": true,
           "why": "Right. With softmax over 256 experts, a uniform score is about 0.004 and raising one expert lowers all others. Sigmoid scores are independent; DeepSeek-V3 then normalizes only the selected scores to form the gates."
         },
         {
-          "text": "It removes the need for any load balancing",
+          "text": "It removes the need for load balancing, because independent scores cannot collapse onto a few experts",
           "correct": false,
           "why": "The score function does not stop the rich-get-richer feedback that causes routing collapse. DeepSeek-V3 still uses bias-based balancing and a small sequence-wise loss."
         },
         {
-          "text": "It lets each token use a variable number of experts, from 0 to 256",
+          "text": "It lets each token use a variable number of experts, from 0 to 256, chosen by a score threshold",
           "correct": false,
           "why": "DeepSeek-V3 still selects exactly the top 8 routed experts per token. A sigmoid could in principle support threshold routing, but that is not what the model does."
         }
@@ -123,22 +123,22 @@
       "prompt": "Top-k selection is not differentiable. How does the router's weight matrix $W_r$ still learn which experts are good for which tokens?",
       "options": [
         {
-          "text": "Through the gate values $g_i$ of the selected experts: they multiply the expert outputs, so $\\partial \\mathcal{L}/\\partial g_i$ flows back into the router logits",
+          "text": "Through the gate values $g_i$: they multiply the expert outputs, so the loss gradient reaches the router logits",
           "correct": true,
           "why": "Right. If an expert's output helps reduce the loss, its gate gets a gradient that raises its score, so it is more likely to be selected for similar tokens."
         },
         {
-          "text": "The router is trained with reinforcement learning using the LM loss as reward",
+          "text": "The router is trained with reinforcement learning, using the LM loss of each routing choice as the reward",
           "correct": false,
           "why": "Some early work explored RL-style routing, but standard MoE LLMs train the router with ordinary backprop through the gates. The misconception is that non-differentiable selection forces RL."
         },
         {
-          "text": "Only through the load-balancing loss; the LM loss does not reach the router",
+          "text": "Only through the load-balancing loss; the LM loss never reaches the router, because the top-k step blocks its gradient",
           "correct": false,
           "why": "The balance loss only pushes toward even load. Without the LM-loss gradient through the gates, the router would learn balance but not which expert suits which token."
         },
         {
-          "text": "The router is frozen at initialization and experts adapt to its random assignments",
+          "text": "The router stays frozen at its random initialization, and the experts adapt to the assignments it makes",
           "correct": false,
           "why": "Routers are trained. A frozen random router is a known baseline (hash routing is a related idea), but it is not how Mixtral, Qwen3 or DeepSeek-V3 work."
         }
@@ -153,22 +153,22 @@
       "prompt": "DeepSeekMoE splits each of 16 experts into 4 narrower experts (64 total) and routes each token to 8 instead of 2. Compared with the original, what stays the same and what changes?",
       "options": [
         {
-          "text": "Total parameters and FLOPs per token stay about the same; the number of possible expert combinations grows from 120 to about 4.4 billion",
+          "text": "Parameters and FLOPs per token stay the same; expert combinations grow from 120 to about 4.4 billion",
           "correct": true,
           "why": "Right. Each small expert has 1/4 of the width, and 4 times as many are active, so compute is unchanged. $\\binom{16}{2} = 120$ vs $\\binom{64}{8} \\approx 4.4\\times10^9$."
         },
         {
-          "text": "FLOPs per token go up 4 times because 4 times as many experts are active",
+          "text": "FLOPs per token go up 4 times, because each token now uses 8 experts instead of 2, so 4 times as many are active",
           "correct": false,
           "why": "This forgets that each expert is 4 times narrower. FLOPs scale with active parameters, and active parameters are unchanged."
         },
         {
-          "text": "Total parameters go up 4 times because there are 4 times as many experts",
+          "text": "Total parameters go up 4 times, because there are 64 experts instead of 16, while FLOPs per token stay the same",
           "correct": false,
           "why": "Count parameters, not experts: 64 experts of width $d_e/4$ have the same parameters as 16 of width $d_e$."
         },
         {
-          "text": "Nothing changes except the kernel speed, because the math is identical",
+          "text": "Nothing changes in what the model can compute; the math is identical, and only the kernel speed is different",
           "correct": false,
           "why": "The function class changes: a token can mix many narrow specialists, which DeepSeekMoE shows improves quality at equal cost. Kernel efficiency actually gets slightly worse with smaller matrices."
         }
@@ -262,22 +262,22 @@
       "prompt": "A team computes the load-balancing loss separately on each GPU's micro-batch (2 sequences) and averages it across GPUs. Qwen's 'Demons in the detail' paper argues this is harmful. What is the mechanism?",
       "options": [
         {
-          "text": "The averaging across GPUs double-counts tokens, so the loss is too large by a factor equal to the number of GPUs",
+          "text": "Averaging the per-GPU losses double-counts tokens, so the loss is too large by a factor equal to the number of GPUs",
           "correct": false,
           "why": "Averaging does not double-count; the scale is fine. The problem is what the loss asks for, not its magnitude."
         },
         {
-          "text": "With only a couple of sequences per micro-batch, the loss forces each sequence to use all experts evenly, so a code document is pushed onto non-code experts and domain specialization is suppressed",
+          "text": "With two sequences per micro-batch, each sequence must use all experts evenly, which suppresses domain specialization",
           "correct": true,
-          "why": "Right. Balance is wanted at the corpus level, not inside every sequence. Synchronizing $f_i$ over the global batch lets a code sequence use code experts while overall load stays even."
+          "why": "Right. Balance is wanted at the corpus level, not inside every sequence: a micro-batch loss pushes a code document onto non-code experts. Synchronizing $f_i$ over the global batch lets a code sequence use code experts while overall load stays even."
         },
         {
-          "text": "Micro-batch losses have no gradient because $f_i$ is computed from a top-k",
+          "text": "Micro-batch losses get no gradient, because $f_i$ comes from a hard top-k and is computed locally on each GPU",
           "correct": false,
           "why": "$f_i$ has no gradient in either version; the gradient flows through $P_i$ in both. This is not the difference between micro-batch and global-batch losses."
         },
         {
-          "text": "It makes the load imbalanced across GPUs because each GPU sees different data",
+          "text": "Each GPU sees different data, so balancing every micro-batch separately leaves the token load across GPUs more uneven",
           "correct": false,
           "why": "Micro-batch balancing is, if anything, stricter about balance. The cost is quality (less specialization), not worse systems balance."
         }
@@ -297,7 +297,7 @@
           "why": "Correct. Tokens must travel to the GPUs holding their experts and the results must come back, and the backward pass reverses both."
         },
         {
-          "text": "All-to-all traffic per layer is fixed by the model shape and does not depend on routing",
+          "text": "All-to-all traffic per layer is fixed by the model shape and the token count, not by where the router sends tokens",
           "correct": false,
           "why": "The traffic pattern depends on which experts each token picks. Imbalanced routing creates network hot spots and stragglers. All-reduce has fixed volume; all-to-all under MoE routing does not."
         },
@@ -312,9 +312,9 @@
           "why": "Correct. 1 byte instead of 2 per value. DeepSeek-V3 dispatches in FP8 but keeps the combine in BF16 for precision."
         },
         {
-          "text": "With EP you no longer need data parallelism for attention",
+          "text": "With EP, attention no longer needs data parallelism, because each GPU only processes the tokens routed to its experts",
           "correct": false,
-          "why": "Attention layers are still dense and are typically run data-parallel (often with pipeline parallelism too). EP only distributes the experts."
+          "why": "Attention layers are still dense: each GPU runs attention on its own tokens, data-parallel (often with pipeline parallelism too). EP only distributes the experts."
         }
       ],
       "explanation": "EP gives each GPU a subset of experts and moves tokens to them with two all-to-alls per layer per pass. Volume depends on $k$, $d$, tokens per GPU and the routing pattern. DeepSeek-V3 reports a computation-to-communication ratio near 1:1 even after node-limited routing and FP8 dispatch, so it overlaps communication with computation (DualPipe).",
@@ -367,24 +367,24 @@
       "prompt": "A serving engineer sees that Qwen3-30B-A3B needs 3.2 GB of KV cache for a 32k-token sequence while Qwen3-32B needs 8.6 GB, and concludes: 'the MoE design cuts KV cache by 2.7x'. What is wrong?",
       "options": [
         {
-          "text": "Nothing; sparse experts store fewer keys and values",
+          "text": "Nothing is wrong; sparse experts store fewer keys and values, because each token visits only $k$ of the $E$ experts",
           "correct": false,
           "why": "Experts are MLPs and store no keys or values. The KV cache belongs to attention layers. This is the misconception the question targets."
         },
         {
-          "text": "The KV cache is set by attention: layers × KV heads × head size. Qwen3-30B-A3B has 48 layers with 4 KV heads; Qwen3-32B has 64 layers with 8 KV heads. A dense model with the same attention would have the same cache",
+          "text": "The cache is set by attention: Qwen3-30B-A3B has fewer layers (48 vs 64) and fewer KV heads (4 vs 8)",
           "correct": true,
-          "why": "Right. $2 \\times 48 \\times 4 \\times 128 \\times 2$ B = 96 KiB/token vs $2 \\times 64 \\times 8 \\times 128 \\times 2$ B = 256 KiB/token. The ratio comes from attention shape, not sparsity."
+          "why": "Right. $2 \\times 48 \\times 4 \\times 128 \\times 2$ B = 96 KiB/token vs $2 \\times 64 \\times 8 \\times 128 \\times 2$ B = 256 KiB/token. The ratio comes from attention shape, not sparsity: a dense model with the same attention would have the same cache."
         },
         {
-          "text": "The numbers are wrong; MoE models need a KV cache for every expert, so their cache is larger",
+          "text": "The numbers are wrong; an MoE needs a KV cache for every expert, so its cache should be larger, not smaller",
           "correct": false,
           "why": "There is one attention block per layer regardless of experts, so there is one KV cache per layer. Experts do not multiply it."
         },
         {
-          "text": "The difference comes from MoE models using fewer tokens of context",
+          "text": "The gap comes from MoE models attending over fewer tokens of context",
           "correct": false,
-          "why": "Both numbers are for the same 32k-token sequence. Context length is held fixed in the comparison."
+          "why": "Both numbers are for the same 32k-token sequence, and routing does not shorten the context a token attends over. Context length is held fixed in the comparison."
         }
       ],
       "explanation": "KV bytes per token $= 2 \\times L \\times n_{kv} \\times d_h \\times$ bytes. Sparsity changes MLP cost and weight reads, not the cache. When you compare a dense and an MoE design, separate what comes from attention (M09, M18) from what comes from experts.",
@@ -397,22 +397,22 @@
       "prompt": "During MoE pretraining your dashboard shows every expert receiving about the same number of tokens in every layer. Can you conclude that all experts are healthy?",
       "options": [
         {
-          "text": "Yes, because routing collapse is the only way experts fail",
+          "text": "Yes, because routing collapse is the only way experts fail, and even token counts rule it out in every layer",
           "correct": false,
           "why": "Routing collapse is one failure, not the only one. Step 3.5 Flash found expert-side failures that token counts did not show. The misconception is that token counts measure expert health."
         },
         {
-          "text": "No. Experts can fail while dispatch looks stable: some go dead and one or two can blow up; also watch per-expert activation norms, such as the max-to-median ratio in each layer",
+          "text": "No. Experts can go dead or blow up under stable dispatch; also track per-expert activation norms",
           "correct": true,
-          "why": "Right. StepFun saw dead experts (near-zero activations) \"even when router dispatch remains stable\", and in the deepest layers the activation norms of one or two experts grew fast while the loss looked normal. The max-to-median ratio of per-expert activation norms caught the blow-up, and activation clipping inside the experts stopped it."
+          "why": "Right. StepFun saw dead experts (near-zero activations) \"even when router dispatch remains stable\", and in the deepest layers the activation norms of one or two experts grew fast while the loss looked normal. The max-to-median ratio of per-expert activation norms in each layer caught the blow-up, and activation clipping inside the experts stopped it."
         },
         {
-          "text": "No, because equal token counts mean the balance loss is too strong and experts cannot specialize",
+          "text": "No, because equal token counts mean the balance loss is too strong, so the experts cannot specialize at all",
           "correct": false,
           "why": "Even load at the global batch level is the goal and does not stop specialization; only balancing every small micro-batch suppresses it. This answer confuses where balance is measured with whether experts are healthy."
         },
         {
-          "text": "Yes, as long as the router z-loss is also small",
+          "text": "Yes, as long as the router z-loss is also small, since that shows the router logits and experts are stable",
           "correct": false,
           "why": "The z-loss tracks router logit size, which is also a router-side signal. An expert's internal activations can blow up while both counts and router logits look normal."
         }
@@ -460,22 +460,22 @@
       "prompt": "Your fine-grained MoE trains with expert parallelism across nodes, and profiling shows the all-to-all dispatch and combine dominate step time. Which 2026 technique directly targets this cost?",
       "options": [
         {
-          "text": "Sqrt-softplus router scores, as in DeepSeek-V4",
+          "text": "Sqrt-softplus router scores, as in DeepSeek-V4, which keep the strong experts' scores distinct",
           "correct": false,
           "why": "Sqrt-softplus changes how experts are scored (positive, per-expert, non-saturating). It does not change how many bytes each routed token sends. The misconception is that any router change reduces communication."
         },
         {
-          "text": "LatentMoE: project tokens to a smaller latent width before dispatch and run the routed experts in that space, as in Nemotron 3 Super",
+          "text": "LatentMoE: project tokens to a smaller latent width before dispatch and run the routed experts there",
           "correct": true,
-          "why": "Right. Dispatch bytes scale with $k \\cdot d$. Running routed experts at width $\\ell < d$ cuts every routed copy's payload and the expert weight reads by $d/\\ell$ (4x in Nemotron 3 Super: 4096 to 1024)."
+          "why": "Right. Dispatch bytes scale with $k \\cdot d$. Running routed experts at a latent width $\\ell < d$ (as in Nemotron 3 Super) cuts every routed copy's payload and the expert weight reads by $d/\\ell$ (4x there: 4096 to 1024)."
         },
         {
-          "text": "Adding Engram-style N-gram embedding tables",
+          "text": "Engram-style N-gram embedding tables, which add capacity through lookups instead of more routed experts",
           "correct": false,
           "why": "Conditional memory adds lookup parameters that live in host memory and cost no FLOPs, but it leaves the MoE layers' all-to-all untouched. It answers 'how to add capacity cheaply', not 'how to communicate less'."
         },
         {
-          "text": "Anticipatory routing, as in DeepSeek-V4",
+          "text": "Anticipatory routing, as in DeepSeek-V4, which computes routing indices with older parameters",
           "correct": false,
           "why": "Anticipatory routing computes routing indices with older parameters to recover from loss spikes, and it costs about 20% extra wall-clock time. It is a stability tool, not a communication saving."
         }

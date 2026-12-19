@@ -390,6 +390,116 @@ def kv_cache_bytes(
     return 2 * cfg.n_layers * cfg.n_kv_heads * cfg.head_dim * seq_len * batch_size * bytes_per_elem
 
 
+RECOMPUTE_MODES = ("none", "selective", "full")
+"""Activation recomputation modes that ``activation_bytes_per_gpu`` accepts."""
+
+
+def activation_bytes_per_gpu(
+    cfg: ModelConfig,
+    seq_len: int,
+    micro_batch: int = 1,
+    recompute: str = "none",
+    tp: int = 1,
+    bytes_per_elem: int = 2,
+) -> float:
+    """
+    Bytes of saved activations per GPU for the whole layer stack.
+
+    The backward pass needs tensors that the forward pass made. Their size
+    grows with tokens (``s * b``), not with parameters. This counts, per
+    token and per layer, the tensors a GQA + SwiGLU + RMSNorm block saves
+    when attention uses FlashAttention (so no ``s x s`` score matrix is
+    stored). This is the M13 table for Qwen3-32B, in elements per token
+    (``d = d_model``, ``q = n_heads * head_dim``, ``kv = n_kv_heads * head_dim``):
+
+    - attention RMSNorm input and QKV input: ``2 d``
+    - Q, plus K and V: ``q + 2 kv``
+    - attention output (also the W_O input): ``q``
+    - MLP RMSNorm input and MLP input: ``2 d``
+    - gate, up and the gate*up product: ``3 d_ff`` per active MLP
+
+    Total ``E = 4 d + 2 q + 2 kv + 3 d_ff`` elements. For Qwen3-32B that is
+    ``22.6 d`` elements, or ``45.2 d`` bytes in BF16, so one layer stores
+    ``45.2 s b h`` bytes. For an MoE layer each token keeps the three
+    tensors for every active expert (``experts_per_token +
+    n_shared_experts``); dispatch buffers are not counted.
+
+    Recomputation modes:
+
+    - ``"none"``: every layer keeps all ``E`` elements per token.
+    - ``"selective"``: do not keep the gate*up product (``d_ff`` elements
+      per active MLP); rebuild it from the saved gate and up in backward.
+      It is cheap to recompute and large to store. (In Korthikanti et al.,
+      2022, "selective" means recomputing the attention scores instead;
+      FlashAttention already does that, so it is in ``"none"`` here.)
+    - ``"full"``: each layer keeps only its input (``d`` elements per
+      token). In backward, one layer at a time reruns its forward, so add
+      one layer's full working set (``E`` elements per token) once.
+
+    With tensor parallelism plus sequence parallelism (TP + SP) over ``tp``
+    GPUs, every saved tensor is split over the ``tp`` GPUs, so the result is
+    divided by ``tp``. This includes the saved layer inputs of ``"full"``:
+    with SP they are already split along the sequence. (Korthikanti et al.,
+    2022, Table 2, list full recomputation as ``2 s b h`` per layer without
+    the ``1 / t``, because they analyse it for TP without SP.)
+
+    Not included: the logits for the loss (``s * V * 4`` bytes in FP32),
+    temporary buffers, and memory fragmentation. Pipeline parallelism is not
+    modelled: with 1F1B, the first stage holds ``p`` micro-batches of
+    ``L / p`` layers, which is about the same as this full-stack count.
+
+    Parameters
+    ----------
+    cfg : ModelConfig
+        Model shape.
+    seq_len : int
+        Tokens per sequence ``s``.
+    micro_batch : int, optional
+        Sequences per GPU per forward pass ``b``.
+    recompute : str, optional
+        ``"none"``, ``"selective"`` or ``"full"``.
+    tp : int, optional
+        Tensor-parallel degree ``t`` (with sequence parallelism).
+    bytes_per_elem : int, optional
+        2 for BF16 activations.
+
+    Returns
+    -------
+    float
+        Bytes per GPU.
+
+    Raises
+    ------
+    ValueError
+        If ``recompute`` is not a known mode or ``tp < 1``.
+
+    Examples
+    --------
+    >>> round(activation_bytes_per_gpu(QWEN3_32B, 4096) / 1e9, 1)  # M13: about 61 GB
+    60.7
+    >>> round(activation_bytes_per_gpu(QWEN3_32B, 4096, recompute="full") / 1e9, 2)
+    3.63
+    >>> round(activation_bytes_per_gpu(QWEN3_32B, 4096, tp=8) / 1e9, 2)  # M13: about 7.6 GB
+    7.58
+    """
+    if recompute not in RECOMPUTE_MODES:
+        raise ValueError(f"recompute must be one of {RECOMPUTE_MODES}, got {recompute!r}")
+    if tp < 1:
+        raise ValueError("tp must be >= 1")
+    d = cfg.d_model
+    q = cfg.n_heads * cfg.head_dim
+    kv = cfg.n_kv_heads * cfg.head_dim
+    n_mlp = 1 if cfg.n_experts == 0 else cfg.experts_per_token + cfg.n_shared_experts
+    per_layer = 4 * d + 2 * q + 2 * kv + 3 * cfg.d_ff * n_mlp  # elements per token
+    if recompute == "none":
+        elems = cfg.n_layers * per_layer
+    elif recompute == "selective":
+        elems = cfg.n_layers * (per_layer - cfg.d_ff * n_mlp)
+    else:  # full: layer inputs for every layer + one layer's working set
+        elems = cfg.n_layers * d + per_layer
+    return elems * seq_len * micro_batch * bytes_per_elem / tp
+
+
 def plan(
     cfg: ModelConfig,
     n_tokens: float,
@@ -398,9 +508,20 @@ def plan(
     mfu: float = 0.4,
     usd_per_gpu_hour: float = 2.5,
     zero_stage: int = 3,
+    seq_len: int = 4096,
+    micro_batch: int = 1,
+    recompute: str = "none",
+    overhead_gb: float = 0.0,
 ) -> dict[str, float]:
     """
     Combine the functions above into one training plan.
+
+    Memory per GPU has three parts. ``model_state_gb_per_gpu`` is only the
+    parameters, gradients and optimizer states (sharded by ZeRO).
+    ``activation_gb_per_gpu`` is the saved activations, which ZeRO does
+    not shard. ``total_gb_per_gpu`` adds both and a fixed overhead (for
+    example CUDA context, NCCL buffers, logits, fragmentation). Compare
+    ``total_gb_per_gpu``, not the model state, with the GPU's memory.
 
     Parameters
     ----------
@@ -409,7 +530,7 @@ def plan(
     n_tokens : float
         Training tokens.
     n_gpus : int
-        GPUs in the job (all in one data-parallel group here).
+        GPUs in the job (all in one data-parallel group here, so ``tp = 1``).
     peak_flops_per_gpu : float, optional
         Peak FLOP/s per GPU.
     mfu : float, optional
@@ -417,19 +538,30 @@ def plan(
     usd_per_gpu_hour : float, optional
         Price per GPU-hour.
     zero_stage : int, optional
-        ZeRO stage for the memory estimate.
+        ZeRO stage for the model-state memory.
+    seq_len : int, optional
+        Training sequence length for the activation memory.
+    micro_batch : int, optional
+        Sequences per GPU per forward pass.
+    recompute : str, optional
+        ``"none"``, ``"selective"`` or ``"full"`` activation recomputation.
+    overhead_gb : float, optional
+        Fixed extra GB per GPU added to the total.
 
     Returns
     -------
     dict
         ``params``, ``active_params``, ``chinchilla_tokens``, ``flops``,
-        ``gpu_hours``, ``days``, ``cost_usd``, ``state_gb_per_gpu``,
-        ``kv_gb_32k``.
+        ``gpu_hours``, ``days``, ``cost_usd``, ``model_state_gb_per_gpu``,
+        ``activation_gb_per_gpu``, ``overhead_gb_per_gpu``,
+        ``total_gb_per_gpu``, ``kv_gb_32k``.
     """
     n_total = param_count(cfg)
     n_active = param_count(cfg, active=True)
     flops = training_flops(n_active, n_tokens)
     hours = gpu_hours(flops, peak_flops_per_gpu, mfu)
+    state_gb = model_state_bytes_per_gpu(n_total, n_gpus, zero_stage) / 1e9
+    act_gb = activation_bytes_per_gpu(cfg, seq_len, micro_batch, recompute) / 1e9
     return {
         "params": n_total,
         "active_params": n_active,
@@ -438,12 +570,25 @@ def plan(
         "gpu_hours": hours,
         "days": hours / n_gpus / 24,
         "cost_usd": training_cost(hours, usd_per_gpu_hour),
-        "state_gb_per_gpu": model_state_bytes_per_gpu(n_total, n_gpus, zero_stage) / 1e9,
+        "model_state_gb_per_gpu": state_gb,
+        "activation_gb_per_gpu": act_gb,
+        "overhead_gb_per_gpu": overhead_gb,
+        "total_gb_per_gpu": state_gb + act_gb + overhead_gb,
         "kv_gb_32k": kv_cache_bytes(cfg, 32_768) / 1e9,
     }
 
 
 if __name__ == "__main__":
-    # A Qwen3-32B-shaped model on 36T tokens (Qwen3's reported pre-training size).
+    # A Qwen3-32B-shaped model on 36T tokens (Qwen3's reported pre-training size),
+    # 4096-token sequences, one sequence per GPU, ZeRO-3 over 2048 GPUs.
     for key, value in plan(QWEN3_32B, n_tokens=36e12, n_gpus=2048).items():
-        print(f"{key:>18}: {value:,.4g}")
+        print(f"{key:>22}: {value:,.4g}")
+    print("GB per GPU by recompute mode: model state + activations = total")
+    for mode in RECOMPUTE_MODES:
+        p = plan(QWEN3_32B, n_tokens=36e12, n_gpus=2048, recompute=mode)
+        state, act, total = (
+            p["model_state_gb_per_gpu"],
+            p["activation_gb_per_gpu"],
+            p["total_gb_per_gpu"],
+        )
+        print(f"{mode:>22}: {state:.3g} + {act:.4g} = {total:.4g}")

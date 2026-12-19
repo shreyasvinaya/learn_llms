@@ -116,6 +116,62 @@ def test_kv_cache() -> None:
     assert impl.kv_cache_bytes(impl.QWEN3_32B, 32_768) == 8 * 2**30
 
 
+# M13 worked example: Qwen3-32B, s = 4096, b = 1, h = 5120, BF16, FlashAttention.
+SBH = 4096 * 1 * 5120  # about 2.1e7
+
+
+def test_activation_qwen3_32b_matches_m13() -> None:
+    cfg = impl.QWEN3_32B
+    none = impl.activation_bytes_per_gpu(cfg, 4096)
+    # 45.2 s*b*h bytes per layer (the M13 table), 64 layers.
+    assert none == pytest.approx(45.2 * SBH * 64)
+    assert none / 64 / 1e9 == pytest.approx(0.95, abs=0.01)  # "about 0.95 GB" per layer
+    assert none / 1e9 == pytest.approx(60.67, abs=0.01)  # "about 61 GB" per sequence
+    # 32k context: 8x the tokens, "about 485 GB".
+    assert impl.activation_bytes_per_gpu(cfg, 32_768) / 1e9 == pytest.approx(485.3, abs=0.1)
+    # Full recomputation: 2 s*b*h per layer for 64 layers ("about 2.7 GB")
+    # plus one layer's working set ("~1 GB"); M13 rounds the sum to "3-4 GB".
+    full = impl.activation_bytes_per_gpu(cfg, 4096, recompute="full")
+    assert full == pytest.approx(2 * SBH * 64 + 45.2 * SBH)
+    assert 3.0e9 < full < 4.0e9
+    # TP = 8 with sequence parallelism divides everything by 8 ("about 7.6 GB").
+    tp8 = impl.activation_bytes_per_gpu(cfg, 4096, tp=8)
+    assert tp8 == pytest.approx(none / 8)
+    assert tp8 / 1e9 == pytest.approx(7.58, abs=0.01)
+    # Selective: drop the SwiGLU gate*up product (5h of the 22.6h elements),
+    # so 45.2 - 10 = 35.2 s*b*h bytes per layer.
+    sel = impl.activation_bytes_per_gpu(cfg, 4096, recompute="selective")
+    assert sel == pytest.approx(35.2 * SBH * 64)
+    # With SP the saved layer inputs are split too, so full + TP is also / tp.
+    full_tp8 = impl.activation_bytes_per_gpu(cfg, 4096, recompute="full", tp=8)
+    assert full_tp8 == pytest.approx(full / 8)
+
+
+def test_activation_tiny_exact() -> None:
+    # TINY: d=4, q=2*2=4, kv=1*2=2, d_ff=8 -> E = 16 + 8 + 4 + 24 = 52 elements/token/layer.
+    assert impl.activation_bytes_per_gpu(TINY, 3) == 2 * 52 * 3 * 2
+    assert impl.activation_bytes_per_gpu(TINY, 3, recompute="selective") == 2 * 44 * 3 * 2
+    assert impl.activation_bytes_per_gpu(TINY, 3, recompute="full") == (2 * 4 + 52) * 3 * 2
+    assert impl.activation_bytes_per_gpu(TINY, 3, micro_batch=5, bytes_per_elem=4) == (
+        2 * 52 * 3 * 5 * 4
+    )
+    assert impl.activation_bytes_per_gpu(TINY, 3, tp=2) == pytest.approx(2 * 52 * 3)
+    # MoE: gate, up, product for each active expert (2 routed + 1 shared).
+    assert impl.activation_bytes_per_gpu(TINY_MOE, 1) == 2 * (28 + 3 * 3 * 8) * 1 * 2
+
+
+def test_activation_ordering_and_errors() -> None:
+    cfg = impl.QWEN3_32B
+    modes = [
+        impl.activation_bytes_per_gpu(cfg, 4096, recompute=m) for m in ("none", "selective", "full")
+    ]
+    assert modes[0] > modes[1] > modes[2]
+    with pytest.raises(ValueError):
+        impl.activation_bytes_per_gpu(cfg, 4096, recompute="partial")
+    with pytest.raises(ValueError):
+        impl.activation_bytes_per_gpu(cfg, 4096, tp=0)
+
+
 def test_plan_32b() -> None:
     p = impl.plan(impl.QWEN3_32B, n_tokens=36e12, n_gpus=2048, mfu=0.4, usd_per_gpu_hour=2.0)
     n = impl.param_count(impl.QWEN3_32B)
@@ -125,11 +181,26 @@ def test_plan_32b() -> None:
     assert p["cost_usd"] == pytest.approx(2.0 * p["gpu_hours"])
     assert p["days"] == pytest.approx(p["gpu_hours"] / 2048 / 24)
     assert 90 < p["days"] < 110  # about 3 months on 2048 H100s
-    assert p["state_gb_per_gpu"] == pytest.approx(16 * n / 2048 / 1e9)
+    assert p["model_state_gb_per_gpu"] == pytest.approx(16 * n / 2048 / 1e9)
+    # The model state is tiny; activations dominate and the total adds them up.
+    act = impl.activation_bytes_per_gpu(impl.QWEN3_32B, 4096) / 1e9
+    assert p["activation_gb_per_gpu"] == pytest.approx(act)
+    assert p["overhead_gb_per_gpu"] == 0.0
+    assert p["total_gb_per_gpu"] == pytest.approx(p["model_state_gb_per_gpu"] + act)
+    assert "state_gb_per_gpu" not in p
+
+
+def test_plan_memory_options() -> None:
+    cfg = impl.QWEN3_32B
+    p = impl.plan(cfg, 36e12, 2048, seq_len=8192, micro_batch=2, recompute="full", overhead_gb=5)
+    act = impl.activation_bytes_per_gpu(cfg, 8192, 2, "full") / 1e9
+    assert p["activation_gb_per_gpu"] == pytest.approx(act)
+    assert p["overhead_gb_per_gpu"] == 5.0
+    assert p["total_gb_per_gpu"] == pytest.approx(p["model_state_gb_per_gpu"] + act + 5.0)
 
 
 def test_plan_moe_uses_active_params() -> None:
     cfg = impl.QWEN3_30B_A3B
     p = impl.plan(cfg, n_tokens=1e12, n_gpus=64)
     assert p["flops"] == pytest.approx(6 * impl.param_count(cfg, active=True) * 1e12)
-    assert p["state_gb_per_gpu"] == pytest.approx(16 * impl.param_count(cfg) / 64 / 1e9)
+    assert p["model_state_gb_per_gpu"] == pytest.approx(16 * impl.param_count(cfg) / 64 / 1e9)

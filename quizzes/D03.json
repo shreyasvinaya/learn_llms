@@ -9,24 +9,24 @@
       "prompt": "FineWeb and DCLM both re-extract text from Common Crawl WARC files instead of using the ready-made WET text. What is the main reason?",
       "options": [
         {
-          "text": "WET conversion keeps all visible text, so menus, footers and cookie notices are mixed into the article text; a main-content extractor drops them before they become text.",
+          "text": "WET keeps all visible text, so menus, footers and cookie notices get mixed into the article; a main-content extractor drops them.",
           "correct": true,
           "why": "Correct. WET is 'all visible text'. Once boilerplate lines are merged with the content, rules can only partly separate them. Main-content extraction removes them at the DOM level, and both FineWeb and DCLM measured better models from it."
         },
         {
-          "text": "WET files are not available for crawls after 2019, so newer data must come from WARC.",
+          "text": "Common Crawl stopped publishing WET files for crawls after 2019, so every newer snapshot has to be extracted from the raw WARC records.",
           "correct": false,
           "why": "This confuses availability with quality. Common Crawl still publishes WARC, WAT and WET for every crawl. The reason to re-extract is that WET keeps boilerplate."
         },
         {
-          "text": "WET files contain only the URL and HTTP headers, not the page text.",
+          "text": "WET files hold only the URL and HTTP headers of each page, not its text, so there is nothing in them to train on.",
           "correct": false,
           "why": "That describes WAT (metadata), not WET. WET does contain text: too much of it, including menus and footers."
         },
         {
-          "text": "WARC extraction is cheaper to run than reading WET files.",
+          "text": "WARC extraction is cheaper than reading WET, because WET files are larger and slower to download and decompress.",
           "correct": false,
-          "why": "The opposite: custom extraction is the most CPU-hungry step per document. Labs pay that cost because the extracted text trains better models (DCLM: 24.1-24.5 vs 20.7 CORE at 1B scale)."
+          "why": "The opposite: WARC files are far larger than WET, and custom extraction is the most CPU-hungry step per document. Labs pay that cost because the extracted text trains better models (DCLM: 24.1-24.5 vs 20.7 CORE at 1B scale)."
         }
       ],
       "explanation": "WET text is produced by converting every visible element of the page to text. Navigation, related links, share buttons and footers are interleaved with the article. Trafilatura, resiliparse and jusText use the DOM (tags, class names, link density, text density) to keep only the main content. FineWeb's 1.71B/28B-token ablation and DCLM's 1B-scale comparison (resiliparse 24.1, trafilatura 24.5, WET 20.7 CORE) both show the gain."
@@ -39,7 +39,7 @@
       "prompt": "Your 2026 crawl passes FineWeb-style rules, and an AI-text detector says about 30% of the surviving tokens are AI-written. You train a 32B model on a large budget of human text, but you are short of unique tokens. Following the 2026 scaling study of wild AI-generated web text, what should you do?",
       "options": [
         {
-          "text": "Keep the AI-written text: every extra unique token lowers loss, as the Chinchilla law predicts.",
+          "text": "Keep the AI-written text: every extra unique token lowers loss, as the Chinchilla scaling law predicts for any web token.",
           "correct": false,
           "why": "Chinchilla treats all tokens as equal. The study trained 800 models and found that, with a large human-text budget, AI tokens raise loss on human text almost at once; the Chinchilla law did not predict this, which is why the authors fit a new law with separate benefit and harm terms."
         },
@@ -69,22 +69,22 @@
       "prompt": "Nemotron-CC found that jusText without heuristic filters gave 1,804B tokens with 127B 'high-quality' tokens, while trafilatura plus filters gave 994B tokens with 80B high-quality tokens. The high-quality fraction is slightly lower for jusText. Why did they still choose jusText?",
       "options": [
         {
-          "text": "For a long training horizon (15T+ tokens) the absolute number of good tokens limits you; later quality buckets can control what fraction of training is high quality.",
+          "text": "Over a 15T+ token horizon the absolute count of good tokens is the limit; later quality buckets set the mix.",
           "correct": true,
-          "why": "Correct. With quality classifiers sorting documents into buckets afterwards, a lower fraction is not a problem, but a lower absolute count of good tokens forces repetition."
+          "why": "Correct. For a long training horizon, the number of good tokens limits you. With quality classifiers sorting documents into buckets afterwards, a lower fraction is not a problem, but a lower absolute count of good tokens forces repetition."
         },
         {
-          "text": "jusText output has no boilerplate at all, so no filters are needed.",
+          "text": "jusText removes all boilerplate by itself, so its output needs no heuristic or classifier filtering afterwards.",
           "correct": false,
           "why": "No extractor is perfect. jusText is a higher-recall choice, so it keeps somewhat more noise; Nemotron-CC handles that with classifiers, not by assuming zero boilerplate."
         },
         {
-          "text": "Trafilatura was too slow to run on 13 snapshots.",
+          "text": "Trafilatura was too slow to run on all 13 Common Crawl snapshots within their CPU budget, so they switched extractors.",
           "correct": false,
           "why": "Speed was DCLM's argument for resiliparse, not Nemotron-CC's for jusText. Nemotron-CC's argument is token yield."
         },
         {
-          "text": "Higher fraction of high-quality tokens is always worse because it reduces diversity.",
+          "text": "A higher fraction of high-quality tokens is always worse, because a purer dataset reduces diversity.",
           "correct": false,
           "why": "Diversity matters, but a higher quality fraction is not bad in itself. The point is the absolute count of high-quality tokens: 127B vs 80B, +57.4%."
         }
@@ -99,22 +99,22 @@
       "prompt": "fastText lid.176 labels the string `Home | About | Shop | Login` as German with confidence 0.213. What does this tell you about using an LID confidence threshold such as 0.65?",
       "options": [
         {
-          "text": "The threshold also acts as a cheap 'is this real prose?' filter, because menus, code and keyword lists get low confidence for every language.",
+          "text": "The threshold is also a cheap 'is this prose?' filter: menus, code and keyword lists score low in every language.",
           "correct": true,
           "why": "Correct. Non-prose text has few informative character n-grams, so the softmax is flat and the top probability is low. A threshold removes it."
         },
         {
-          "text": "lid.176 is broken and should not be used for web data.",
+          "text": "lid.176 is broken on web data: a trained model should not give such a low score to plain English words like these.",
           "correct": false,
           "why": "Low confidence on non-prose is expected behaviour, not a bug. On clean English prose it returns 0.92 in the same test."
         },
         {
-          "text": "The page should be routed to the German subset.",
+          "text": "The page goes to the German subset: German is still the top label, and the threshold only matters for close calls.",
           "correct": false,
           "why": "That would trust a label the model itself is unsure of. With confidence 0.21 the label is close to random; route on label only above a threshold."
         },
         {
-          "text": "Confidence scores are meaningless; only the top label matters.",
+          "text": "Confidence scores carry no information; only the top label matters, so the threshold can be dropped.",
           "correct": false,
           "why": "The opposite: the confidence is what you threshold. Pipelines like CCNet (0.5), FineWeb (0.65) and Nemotron-CC (0.3) all use it."
         }
@@ -245,22 +245,22 @@
       "prompt": "You apply NFKC normalization to all training text, including math pages. Which problem does this cause?",
       "options": [
         {
-          "text": "Superscripts and subscripts are folded to plain digits, so `E = mc²` becomes `E = mc2` and `x₁` becomes `x1`, changing the meaning of formulas.",
+          "text": "Superscripts and subscripts fold to plain digits: `E = mc²` becomes `E = mc2` and `x₁` becomes `x1`.",
           "correct": true,
-          "why": "Correct. NFKC applies compatibility mappings that drop formatting distinctions. Use NFC for stored text and NFKC only on matching keys."
+          "why": "Correct. NFKC applies compatibility mappings that drop formatting distinctions, which changes the meaning of formulas. Use NFC for stored text and NFKC only on matching keys."
         },
         {
-          "text": "Accented letters like `ï` are removed, so French and German text is damaged.",
+          "text": "Accented letters like `ï` are stripped to their base letter, so French and German words are damaged.",
           "correct": false,
           "why": "NFKC keeps accented letters; it composes them like NFC. Removing accents is a separate step (CCNet does it only for hash keys)."
         },
         {
-          "text": "NFKC removes zero-width spaces, which some scripts need.",
+          "text": "NFKC removes zero-width spaces and joiners, which some scripts need to render words correctly.",
           "correct": false,
-          "why": "NFKC does not remove zero-width spaces or soft hyphens (category Cf); you must delete them yourself. The real NFKC hazard is compatibility folding."
+          "why": "NFKC does not remove zero-width spaces, joiners or soft hyphens (category Cf); they all survive it. You delete zero-width spaces yourself and keep the joiner. The real NFKC hazard is compatibility folding."
         },
         {
-          "text": "NFKC converts all text to lowercase, which hurts named entities.",
+          "text": "NFKC converts all text to lowercase, which hurts named entities, acronyms and code identifiers.",
           "correct": false,
           "why": "No Unicode normal form lowercases. Lowercasing is a separate choice, usually only for dedup keys."
         }
@@ -275,22 +275,22 @@
       "prompt": "Your adult-content domain blocklist contains a large blogging platform because a few of its blogs are adult. What is the best fix?",
       "options": [
         {
-          "text": "Block at the subdomain or URL level for user-content platforms, and use a weighted URL score instead of whole-domain blocks there.",
+          "text": "Block user-content platforms per subdomain or URL, with a weighted URL score instead of a whole-domain block.",
           "correct": true,
           "why": "Correct. Whole-domain blocks on platforms that host many independent sites remove millions of good pages for a few bad ones."
         },
         {
-          "text": "Keep the domain blocked; false positives are harmless because the web is huge.",
+          "text": "Keep the domain blocked; the false positives are harmless because the web is huge and other pages replace them.",
           "correct": false,
           "why": "Removing a large platform removes many good, diverse pages. At 10-20T token targets, unnecessary loss of good tokens is a real cost; RefinedWeb called out exactly this false-positive pattern."
         },
         {
-          "text": "Remove URL filtering and rely on a bad-word list over page text.",
+          "text": "Drop URL filtering and rely on a bad-word list over page text, which catches adult blogs wherever they are hosted.",
           "correct": false,
           "why": "Bad-word lists have their own false positives: they remove medical, legal and minority-group content (Dodge et al., 2021)."
         },
         {
-          "text": "Run language ID first, then the blocklist only on English pages.",
+          "text": "Run language ID first, then apply the blocklist only to English pages, so fewer good pages are at risk.",
           "correct": false,
           "why": "Order does not fix the false positive. The problem is the granularity of the block, not which pages it is applied to."
         }
@@ -350,22 +350,22 @@
       "prompt": "Filter A removes 30% of tokens; filter B removes 5%. You have a 1.71B model and 28B training tokens per run. How should you compare them?",
       "options": [
         {
-          "text": "Train each variant on 28B tokens sampled from its own filtered data, with 2+ seeds each, and report the score together with the tokens each filter leaves.",
+          "text": "Train each on 28B tokens of its own filtered data, 2+ seeds each, and report the score with the tokens each filter leaves.",
           "correct": true,
           "why": "Correct. Equal training tokens isolates data quality; seeds give the noise floor; token yield tells you the hidden cost at full scale."
         },
         {
-          "text": "Train each variant for one pass over its filtered data, so A trains on fewer tokens than B.",
+          "text": "Train each variant for one pass over its filtered data, so A trains on fewer tokens than B, as in production.",
           "correct": false,
           "why": "This mixes data quality with training length. A would look worse just because it saw fewer tokens. Fix the token budget, not the number of epochs."
         },
         {
-          "text": "Compare the validation loss of each model on its own filtered validation set.",
+          "text": "Compare the validation loss of each model on a held-out split of its own filtered data, with 2 seeds each.",
           "correct": false,
           "why": "Each model would be measured on a different distribution, and a stricter filter makes its own validation set easier. Use the same downstream benchmarks for all variants."
         },
         {
-          "text": "Pick A because removing more data always means higher quality per token.",
+          "text": "Pick A without training, because removing more data always means higher quality per remaining token.",
           "correct": false,
           "why": "Quality per token is what the ablation measures; it is not guaranteed by removing more. And yield matters: a 32B model needs 10-20T tokens."
         }
@@ -380,17 +380,17 @@
       "prompt": "A site generates 2 million pages from one template: \"Best hotels in {city}: our top 10 picks ...\". Each page is about 400 words of fluent, grammatical English with a different city and hotel names filled in. What happens to these pages in a FineWeb-style rule pipeline, and what removes them?",
       "options": [
         {
-          "text": "They pass the Gopher, C4 and FineWeb rules, because each page alone has normal statistics. Removing them needs a cross-document signal (many pages of one site sharing a skeleton) or a classifier, the kind of filter DeepSeek-V4 added in 2026.",
+          "text": "They pass all the rules; removing them needs a cross-document template signal or a model-based classifier.",
           "correct": true,
-          "why": "Correct. The rules measure one document at a time, and fluent template text has enough words, stop words and sentence-final punctuation. The repetition is across documents, so you need site-level template detection or a model-based filter."
+          "why": "Correct. The Gopher, C4 and FineWeb rules measure one document at a time, and fluent template text has enough words, stop words and sentence-final punctuation. The repetition is across documents, so you need site-level template detection (many pages of one site sharing a skeleton) or a model-based filter, the kind DeepSeek-V4 added in 2026."
         },
         {
-          "text": "Gopher's repetition rules remove them, because the template text is repeated.",
+          "text": "Gopher's repetition rules remove them, because the same template text repeats across two million pages.",
           "correct": false,
           "why": "Gopher's repetition rules look inside one document: duplicate lines, paragraphs and n-grams within the page. Each templated page by itself is not repetitive, so these rules cannot see a template repeated across two million pages."
         },
         {
-          "text": "Standard MinHash dedup at a 0.75 threshold removes all of them, so no extra filter is needed.",
+          "text": "MinHash dedup at a 0.75 Jaccard threshold removes all of them, since the pages share most of their 5-grams.",
           "correct": false,
           "why": "Every page differs in its slot values, and a few changed words per sentence lower 5-gram Jaccard fast (D04: three one-word edits in a 46-word text give J = 0.56). Many pairs fall below the threshold, and dedup keeps one page per cluster anyway."
         },
@@ -443,12 +443,12 @@
       "prompt": "FineWeb's heuristic pipeline leaves about 15T English tokens from 96 snapshots. Your 32B model's budget is 20T tokens, and your quality classifier keeps the top 10% of documents. What is the most accurate conclusion?",
       "options": [
         {
-          "text": "The top 10% is about 1.5T tokens, so a 20T budget needs other sources (code, math, multilingual, synthetic), looser keep fractions, and controlled repetition of the best data.",
+          "text": "The top 10% is about 1.5T tokens, so 20T needs other sources, looser keep fractions and controlled repetition.",
           "correct": true,
-          "why": "Correct. 10% of 15T is about 1.5T. Reaching 20T from that alone would mean over 13 epochs. This is why recipes like Nemotron-CC keep more tokens and mix many sources."
+          "why": "Correct. 10% of 15T is about 1.5T. Reaching 20T from that alone would mean over 13 epochs. So you add other sources (code, math, multilingual, synthetic), keep more per bucket and repeat the best data a few times. This is why recipes like Nemotron-CC keep more tokens and mix many sources."
         },
         {
-          "text": "15T is close to 20T, so you only need to repeat the filtered data once.",
+          "text": "15T is close to 20T, so you only need to repeat the filtered data about once to reach the budget.",
           "correct": false,
           "why": "This forgets the model-based filter. After keeping the top 10%, you have about 1.5T tokens, not 15T."
         },
@@ -458,7 +458,7 @@
           "why": "10% of 36T is 3.6T, not 20T. Removing heuristics also lets more junk reach the classifier. The arithmetic does not work."
         },
         {
-          "text": "Token budgets do not matter for a 32B model; Chinchilla says 640B tokens is optimal.",
+          "text": "Token budgets do not matter at 32B: Chinchilla says about 640B tokens is optimal, so 1.5T is already plenty.",
           "correct": false,
           "why": "Chinchilla's 20 tokens per parameter is compute-optimal for training only. Modern models train far longer because inference cost favours smaller, longer-trained models (M12); 15-36T tokens is typical."
         }
@@ -473,12 +473,12 @@
       "prompt": "You add 400M crawled PDFs to your pretraining data. Which pipeline follows 2025 practice (FinePDFs)?",
       "options": [
         {
-          "text": "Classify each PDF as born-digital or scanned; parse born-digital ones on CPU and send scanned ones to a small VLM OCR model on GPU; do not assume the HTML heuristic rules transfer; keep PDFs below about 25% of the mix.",
+          "text": "Route by type: parse born-digital PDFs on CPU, OCR scanned ones with a small VLM on GPU, and keep PDFs under ~25% of the mix.",
           "correct": true,
-          "why": "Correct. Routing spends GPU OCR only where there is no stored text. FinePDFs applied no heuristic rules, and its authors advise keeping PDFs below 25% of the mix."
+          "why": "Correct. Routing spends GPU OCR only where there is no stored text. Do not assume the HTML heuristic rules transfer: FinePDFs applied none of them. Its authors advise keeping PDFs below about 25% of the mix."
         },
         {
-          "text": "Run the VLM OCR model on every PDF, because its output is always cleaner than parsed text.",
+          "text": "Run the VLM OCR model on every PDF, because its output is always cleaner than text parsed from the PDF itself.",
           "correct": false,
           "why": "This spends GPU time on born-digital PDFs whose text is already stored and can be parsed cheaply on CPU. VLM OCR also has its own errors: FinePDFs had to drop near-empty pages on which the model hallucinated text."
         },

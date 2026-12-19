@@ -39,22 +39,22 @@
    "prompt": "Muennighoff et al. (2023) found that repeating a whole dataset for up to about 4 epochs is almost as good as fresh data. Hernandez et al. (2022) found that repeating 0.1% of the data 100 times degraded an 800M model to the level of a 400M model. How do these fit together?",
    "options": [
     {
-     "text": "Uniform repetition (every document a few times) is mild; skewed repetition (a few documents hundreds of times) is harmful. Dedup removes the skewed kind so epochs can be chosen on purpose.",
+     "text": "Uniform repetition of all data a few times is mild; skewed repetition of a few documents many times is harmful.",
      "correct": true,
-     "why": "Correct. The harm comes from uncontrolled, skewed duplication. Planned epochs repeat everything equally a small number of times."
+     "why": "Correct. The harm comes from uncontrolled, skewed duplication. Planned epochs repeat everything equally a small number of times. Dedup removes the skewed kind so epochs can be chosen on purpose."
     },
     {
-     "text": "They contradict each other; one of the two papers must have a bug.",
+     "text": "They contradict each other; at least one of the two results must come from a flawed experimental setup.",
      "correct": false,
      "why": "They test different things: uniform multi-epoch training versus a small subset repeated many times. Both results hold at the same time."
     },
     {
-     "text": "Repetition only hurts small models; at 800M and above it is harmless.",
+     "text": "Repetition only hurts small models; at 800M parameters and above, repeated data is harmless to the model.",
      "correct": false,
      "why": "Hernandez et al. saw the damage at 800M parameters, and memorization grows with model size. Larger models are not immune to skewed repetition."
     },
     {
-     "text": "The difference is the tokenizer: Hernandez et al. used a byte-level tokenizer that amplifies repeats.",
+     "text": "The tokenizer: Hernandez et al. used a byte-level tokenizer that amplifies repeats, and Muennighoff et al. did not.",
      "correct": false,
      "why": "The tokenizer is not the explanation. The key variable is the distribution of repetition: a few documents many times versus all documents a few times."
     }
@@ -148,12 +148,12 @@
    "prompt": "Why is $\\Pr[\\min_h(A) = \\min_h(B)] = J(A,B)$ when $h$ is a random permutation of shingles?",
    "options": [
     {
-     "text": "The element of $A \\cup B$ with the smallest hash is uniformly random in $A \\cup B$, and the two minima are equal exactly when that element is in $A \\cap B$.",
+     "text": "The smallest-hash element of $A \\cup B$ is uniform over the union, and the minima match exactly when it lies in $A \\cap B$.",
      "correct": true,
      "why": "Correct. That gives probability $|A\\cap B|/|A\\cup B|$, which is the Jaccard similarity."
     },
     {
-     "text": "Because the minimum hash of a set is proportional to the set size, so equal minima mean equal sizes.",
+     "text": "Because the minimum hash of a set shrinks in proportion to the set size, so equal minima mean the two sets have equal sizes.",
      "correct": false,
      "why": "Equal sizes do not mean similar sets, and the minimum is not proportional to size. The argument is about which element of the union gets the smallest hash."
     },
@@ -163,7 +163,7 @@
      "why": "That describes a different (and broken) idea. MinHash takes a minimum, and equality of minima is an exact event with probability $J$."
     },
     {
-     "text": "Because two minima are equal whenever the sets share at least one shingle.",
+     "text": "Because two minima are equal whenever the sets share at least one shingle, and sharing happens with probability $J$.",
      "correct": false,
      "why": "Sharing one shingle is not enough: the shared shingle must be the minimum over the whole union. If the union's minimum is in only one set, the minima differ."
     }
@@ -326,12 +326,12 @@
      "why": "Correct. Document-level MinHash keeps a unique article even if it carries a 300-word shared footer; ExactSubstr cuts the footer out."
     },
     {
-     "text": "Paraphrased documents that share meaning but no wording.",
+     "text": "Paraphrased documents that share meaning but little wording, such as rewrites of one news story.",
      "correct": false,
-     "why": "ExactSubstr needs verbatim matches of 50 tokens. Paraphrases with no shared wording need semantic methods such as SemDeDup."
+     "why": "ExactSubstr needs verbatim matches of 50 tokens. Paraphrases share few or no 50-token spans, so they need semantic methods such as SemDeDup."
     },
     {
-     "text": "Whole duplicate documents only; it never edits a document.",
+     "text": "Whole duplicate documents only, at a stricter threshold than MinHash; it never edits the text of a document.",
      "correct": false,
      "why": "The opposite: it removes spans and so edits documents, leaving holes. That is its main side effect."
     },
@@ -351,17 +351,17 @@
    "prompt": "Which kind of redundancy does SemDeDup catch that MinHash on word 5-grams usually cannot?",
    "options": [
     {
-     "text": "The same content rewritten in different words, for example 50 rewordings of one product ad.",
+     "text": "The same content in different words, such as 50 rewordings of one product ad.",
      "correct": true,
      "why": "Correct. Rewordings share few 5-grams, so their Jaccard is low, but their embeddings are close."
     },
     {
-     "text": "Byte-identical copies of a page at two URLs.",
+     "text": "Byte-identical copies of the same page served at two different URLs or mirrors.",
      "correct": false,
      "why": "Exact copies are caught by the cheapest method, a hash of normalized text. You do not need embeddings for them."
     },
     {
-     "text": "A 200-word footer repeated inside a million unique pages.",
+     "text": "A 200-word footer repeated inside a million otherwise unique pages on one site.",
      "correct": false,
      "why": "That is repeated substring boilerplate, handled by suffix arrays or line/paragraph dedup, not by document embeddings."
     },
@@ -381,22 +381,22 @@
    "prompt": "FineWeb deduplicated 96 Common Crawl snapshots globally. In the 2013-48 snapshot about 31B tokens were kept and about 460B removed, and a model trained on the *removed* data did better than one trained on the kept data. What is the best explanation?",
    "options": [
     {
-     "text": "Good pages are re-crawled in many snapshots, so global dedup removes them from old snapshots, while spam and auto-generated pages are new each crawl and survive.",
+     "text": "Good pages recur across snapshots, so global dedup strips them from old snapshots; spam is new each crawl and survives.",
      "correct": true,
-     "why": "Correct. Global dedup shifts old snapshots toward unique junk. Per-snapshot dedup kept the duplicate count as an implicit quality signal and matched RefinedWeb."
+     "why": "Correct. Good pages are re-crawled in many snapshots, so global dedup removes them from old snapshots, while spam and auto-generated pages are new each crawl. Old snapshots shift toward unique junk. Per-snapshot dedup kept the duplicate count as an implicit quality signal and matched RefinedWeb."
     },
     {
-     "text": "The MinHash threshold was set too low, so it removed many non-duplicates at random.",
+     "text": "The MinHash threshold was set too low, so it removed many non-duplicates at random, good pages among them, in old snapshots.",
      "correct": false,
      "why": "Random over-removal would make kept and removed data look alike. The removed data was systematically better, which points to a quality bias, not noise."
     },
     {
-     "text": "The kept data was too small to train on, so any 31B-token model is worse than a 460B-token one.",
+     "text": "The kept data was too small: any model trained on 31B tokens is worse than one trained on 460B tokens.",
      "correct": false,
      "why": "Size is not the explanation: FineWeb compared the two slices with the same ablation setup and confirmed by inspection that the kept data had more ads, keyword lists and bad formatting. It is a quality effect."
     },
     {
-     "text": "Deduplication always lowers quality, so the lesson is to skip it.",
+     "text": "Deduplication always lowers data quality at web scale, so the lesson for a new pipeline is to skip it.",
      "correct": false,
      "why": "Per-snapshot dedup helped. And OLMo 3 and DeepSeek dedup globally with success because they add quality classifiers and upsampling afterwards."
     }
@@ -458,12 +458,12 @@
    "prompt": "Your web corpus is clean under MinHash (5-grams, threshold 0.8). On 1B-parameter proxy models, adding a semantic-dedup pass changed nothing, so the team wants to skip it for the 32B run. What does Kazdan et al. (2026, \"Scale Dependent Data Duplication\") suggest?",
    "options": [
     {
-     "text": "Do not trust the 1B result: capable models treat semantic equivalents (such as translations) more like copies, and repeats cost them more.",
+     "text": "Don't trust the 1B result: larger models treat semantic repeats (such as translations) more like copies, so they hurt more.",
      "correct": true,
      "why": "Correct. Small models' gradients follow surface wording, so semantic repeats look like new data to them. Larger models treat them more like copies, so the proxy underestimates the harm."
     },
     {
-     "text": "Skip it: if MinHash at threshold 0.8 finds no near-duplicates, there is no redundancy left for any model to remove.",
+     "text": "Skip it: if MinHash at threshold 0.8 finds no near-duplicates, there is no redundancy left for any model, small or large, to remove.",
      "correct": false,
      "why": "MinHash measures shared word n-grams. Paraphrases and translations share few 5-grams, so they pass MinHash, yet they can still act as repeats for a large model."
     },

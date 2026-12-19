@@ -19,7 +19,7 @@
           "why": "That describes the decoder's causal self-attention, the first sub-layer. Cross-attention is the second sub-layer and is the only place the decoder reads the encoder."
         },
         {
-          "text": "Queries from the decoder; keys and values from the encoder output.",
+          "text": "Queries from the decoder states; keys and values from the encoder output.",
           "correct": true,
           "why": "Correct. Cross-attention lets each target position ask (query) the source sentence (keys/values from the encoder output) what it needs."
         },
@@ -54,7 +54,7 @@
           "why": "That is an RNN-style design. The Transformer's point was to drop recurrence so all positions are computed in parallel during training."
         },
         {
-          "text": "Causal self-attention then an MLP, each with a norm and a residual.",
+          "text": "Causal self-attention, then an MLP; each sub-layer has a norm and a residual.",
           "correct": true,
           "why": "Correct. A decoder-only block is the 2017 decoder block with the cross-attention sub-layer removed."
         }
@@ -69,7 +69,7 @@
       "prompt": "Which of these are real reasons decoder-only models became the standard for general-purpose LLMs? Select all that apply.",
       "options": [
         {
-          "text": "Any task can be written as 'continue this text', so one pretrained model can be prompted (including few-shot) instead of getting a task-specific head.",
+          "text": "Any task can be written as 'continue this text', so one model can be prompted (even few-shot) instead of getting a task head.",
           "correct": true,
           "why": "Correct. GPT-3 showed in-context learning from prompts with no fine-tuning."
         },
@@ -89,7 +89,7 @@
           "why": "Correct. More supervised predictions per unit of compute is a big advantage at scale."
         },
         {
-          "text": "Decoder-only models see context on both sides of each token, so they understand text better.",
+          "text": "Decoder-only models see context on both sides of each token, so each token's representation is richer than in an encoder.",
           "correct": false,
           "why": "Wrong: that is the encoder's property. Decoder-only models see only the left context; this is a cost they accept, and it is why encoders still win for embeddings and classifiers."
         },
@@ -119,7 +119,7 @@
           "why": "Both placements have the same norm parameters (one norm per sub-layer). The difference is where the norm sits relative to the residual sum, not how many weights there are."
         },
         {
-          "text": "Post-norm cannot be combined with a causal mask, so deep decoder-only models must use pre-norm.",
+          "text": "Post-norm cannot be combined with a causal mask, so deep decoders must use pre-norm.",
           "correct": false,
           "why": "Post-norm works fine with any mask (the original decoder was causal and post-norm). Its problem is optimization stability, not masking."
         },
@@ -181,22 +181,26 @@
       "id": "M07-q07",
       "type": "numeric",
       "difficulty": 1,
-      "ref": "Step by step with shapes",
-      "prompt": "A freshly initialized Llama-3-style model has vocabulary size $V = 128{,}256$. Roughly what cross-entropy loss (in nats) should the first training step report if initialization is correct?",
-      "answer": 11.76,
-      "tolerance": 0.02,
-      "unit": "nats",
+      "ref": "Worked example: training budget for a 32B model",
+      "prompt": "Chinchilla (Hoffmann et al., 2022) suggests about 20 training tokens per parameter. Using $C \\approx 6ND$, how many FLOPs does a compute-optimal run of a 32B dense model need?",
+      "answer": 1.229e+23,
+      "tolerance": 0.03,
+      "unit": "FLOPs",
       "common_errors": [
         {
-          "value": 16.97,
-          "why": "You used $\\log_2$, which gives bits. PyTorch's cross-entropy uses the natural log, so the loss is in nats: $\\ln V$."
+          "value": 4.096e+22,
+          "why": "You used $2N$, the forward pass only. Training also runs the backward pass ($4N$), so use $6ND$."
         },
         {
-          "value": 5.11,
-          "why": "You used $\\log_{10}$. Cross-entropy in PyTorch is $-\\ln p$, natural log."
+          "value": 6.144e+21,
+          "why": "You set $D = N$ (32B tokens). Chinchilla-optimal is about 20 tokens per parameter: $D = 20 \\cdot 32 \\times 10^9 = 640$B tokens."
+        },
+        {
+          "value": 6.4e+11,
+          "why": "That is $D$, the number of tokens (640B). Compute is $C \\approx 6ND$, which multiplies by $6N$ as well."
         }
       ],
-      "explanation": "A good init gives near-uniform predictions, $p = 1/V$ for every token, so the loss is $-\\ln(1/V) = \\ln 128256 \\approx 11.76$ nats. A first loss far above this points to bad init (for example unit-variance embeddings feeding a tied LM head) or wrong output scaling."
+      "explanation": "$D = 20 \\cdot 32 \\times 10^9 = 640$B tokens, so $C \\approx 6 \\cdot 32 \\times 10^9 \\cdot 640 \\times 10^9 = 1.23 \\times 10^{23}$ FLOPs. Real 32B models train far past this point (Qwen3-32B saw about 36T tokens, about $7.1 \\times 10^{24}$ FLOPs), because a smaller model trained longer is cheaper to serve."
     },
     {
       "id": "M07-q08",
@@ -320,7 +324,7 @@
           "why": "GQA shrinks the K/V projections and the KV cache, but each of the 64 query heads still computes scores against all keys. The score FLOPs depend on the number of query heads."
         },
         {
-          "text": "The attention-score term is always negligible, because it has no parameters and FLOPs come from parameters.",
+          "text": "The attention-score term is negligible: it has no parameters, and FLOPs come from parameters.",
           "correct": false,
           "why": "No parameters does not mean no FLOPs. $QK^\\top$ and the weighted sum over $V$ grow linearly with context per token, so at long context they rival the parameter FLOPs."
         },
@@ -420,7 +424,7 @@
           "why": "Correct. Only matrices that multiply activations cost $2$ FLOPs per weight per token. The LM head is a real matmul and does count."
         },
         {
-          "text": "Embeddings are stored in int8 during training, and integer operations are not counted as FLOPs.",
+          "text": "Embeddings are stored in int8, and integer operations are not counted as FLOPs.",
           "correct": false,
           "why": "Embeddings are usually bf16 or fp32 in training. The reason is the gather operation, not the data type."
         }

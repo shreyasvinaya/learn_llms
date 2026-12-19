@@ -15,7 +15,7 @@
 
 ## Watch first
 
-- [Attention in transformers, step-by-step | Deep Learning Chapter 6](https://www.youtube.com/watch?v=eMlx5fFNoYc) — 3Blue1Brown, ~26 min. Watch for the geometric picture of queries and keys, the attention pattern as a grid, masking, and how multiple heads add up.
+- **Core:** [Attention in transformers, step-by-step | Deep Learning Chapter 6](https://www.youtube.com/watch?v=eMlx5fFNoYc) — 3Blue1Brown, ~26 min. Watch for the geometric picture of queries and keys, the attention pattern as a grid, masking, and how multiple heads add up.
 - [Let's build GPT: from scratch, in code, spelled out.](https://www.youtube.com/watch?v=kCc8FmEb1nY) — Andrej Karpathy, ~1 h 56 min. Watch the self-attention section: the "averaging the past" trick with a lower-triangular matrix, then single-head and multi-head attention in PyTorch, and the $1/\sqrt{d_k}$ scaling demonstration.
 - [Attention is all you need (Transformer) - Model explanation (including math), Inference and Training](https://www.youtube.com/watch?v=bCz4OMemCcA) — Umar Jamil, ~58 min. Watch for the shape-by-shape walk through multi-head attention and the causal mask.
 - [A Walkthrough of In-Context Learning and Induction Heads Part 1 of 2 (w/ Charles Frye)](https://www.youtube.com/watch?v=dCkQQYwPxdM) — Neel Nanda, ~64 min. Watch for what an induction head does, the phase change in the loss curve, and why it needs two layers.

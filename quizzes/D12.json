@@ -39,22 +39,22 @@
    "prompt": "Kimi k1.5 removed multiple-choice and true/false questions from its RL prompt set. What is the main reason?",
    "options": [
     {
-     "text": "The answer can be guessed, so the policy can earn reward without reasoning",
+     "text": "The answer can be guessed, so the policy earns reward without reasoning",
      "correct": true,
      "why": "Right. A 4-option question pays an expected reward of 0.25 for a random guess, and RL then reinforces confident guessing. Kimi also removed prompts that a model could guess without chain of thought within 8 tries."
     },
     {
-     "text": "Option letters are hard to extract reliably from long responses",
+     "text": "Option letters are hard to extract reliably from long chain-of-thought responses",
      "correct": false,
      "why": "Extracting one letter is the easiest verification there is. The problem is not parsing; it is that a correct letter does not prove correct reasoning."
     },
     {
-     "text": "Multiple-choice questions are always too easy for an SFT model",
+     "text": "Multiple-choice questions are too easy for an SFT model, so they give no gradient",
      "correct": false,
      "why": "Difficulty is not the issue: hard multiple-choice questions exist (GPQA). Even a hard question pays 0.25-0.5 for a blind guess, which is reward without the skill."
     },
     {
-     "text": "Verifiable rewards only work for numeric answers",
+     "text": "Verifiable rewards only work for questions with a numeric final answer",
      "correct": false,
      "why": "Code tests, instruction constraints and option matching are all verifiable. DeepSeek-R1 even used 22K multiple-choice STEM questions; Kimi's choice is about hackability, not about what a verifier can check."
     }
@@ -166,22 +166,22 @@
    "prompt": "The reference answer is $\\frac{1}{2}$. Your verifier uses exact string match, and the policy often writes `\\boxed{0.5}`. What does this do to RL training?",
    "options": [
     {
-     "text": "It creates false negatives: correct answers get 0, so the policy is pushed toward the reference's notation instead of only toward correctness",
+     "text": "False negatives: correct answers get 0, so the policy is pushed toward the reference's notation",
      "correct": true,
      "why": "Right. Rejected correct answers weaken the signal and teach formatting. A symbolic checker such as Math-Verify treats $0.5$, `1/2` and $\\frac{2}{4}$ as equal."
     },
     {
-     "text": "It creates false positives: wrong answers get reward",
+     "text": "False positives: wrong answers get reward, because the matcher only compares the visible digits",
      "correct": false,
      "why": "String match is strict, so it rarely accepts a wrong answer. Its error here is the opposite one: rejecting a correct answer."
     },
     {
-     "text": "Nothing: group normalization in GRPO cancels any constant verifier error",
+     "text": "Nothing: group normalization in GRPO cancels any constant verifier error, so learning is unaffected",
      "correct": false,
      "why": "The error is not constant. It hits only correct answers written in one notation, so it changes which responses get positive advantage, not just the reward level."
     },
     {
-     "text": "It is safe because RL will soon learn to always write \\frac{1}{2}",
+     "text": "It is safe, because RL will soon learn to always write \\frac{1}{2} and the error goes away",
      "correct": false,
      "why": "It may learn that, but it spends reward signal on notation instead of reasoning, and any problem where the notation is not learnable keeps giving wrong 0s. Fix the verifier instead."
     }
@@ -196,22 +196,22 @@
    "prompt": "Why should a math verifier extract the answer only from the text **after** `</think>`?",
    "options": [
     {
-     "text": "Otherwise the policy can write many candidate answers in its reasoning and be scored on whichever one matches",
+     "text": "Otherwise the policy can list many candidate answers and get credit for any match",
      "correct": true,
      "why": "Right. Searching the whole response rewards hedging: listing candidates is cheaper than solving. Extract one final answer from the answer region and give 0 to hedged answers."
     },
     {
-     "text": "Because the reasoning is usually in a different language",
+     "text": "Because the reasoning often mixes languages, and the parser cannot read it reliably",
      "correct": false,
      "why": "Language mixing is a readability problem (DeepSeek-R1 added a language-consistency reward for it). It is not why extraction is restricted to the final answer."
     },
     {
-     "text": "To save compute: parsing the reasoning is too slow",
+     "text": "To save compute: parsing thousands of reasoning tokens per response is too slow",
      "correct": false,
      "why": "Parsing a few thousand tokens is cheap compared with generating them. The reason is reward integrity, not speed."
     },
     {
-     "text": "Because math answers inside the reasoning are always wrong",
+     "text": "Because numbers inside the reasoning are intermediate steps and are always wrong",
      "correct": false,
      "why": "Intermediate results in the reasoning are often correct. The problem is that a verifier that accepts *any* match lets the policy collect reward from guesses it never committed to."
     }
@@ -226,22 +226,22 @@
    "prompt": "DeepSeek-R1-Zero used $r = r_{\\text{acc}} + r_{\\text{format}}$ with equal weight. Late in training, every response in every group is correctly formatted. What does the format reward do then?",
    "options": [
     {
-     "text": "Nothing: all responses in a group get the same format reward, so it cancels when the group mean is subtracted",
+     "text": "Nothing: it is equal across the group, so it cancels when the mean is subtracted",
      "correct": true,
      "why": "Right. GRPO advantages are $r_i - \\bar{r}$. A term that is the same for every member of the group adds the same constant to $r_i$ and $\\bar{r}$ and drops out."
     },
     {
-     "text": "It dominates training, because it is as large as the accuracy reward",
+     "text": "It dominates training, because its weight is as large as the accuracy reward's weight",
      "correct": false,
      "why": "Its size only matters when responses in a group differ in format. With all responses formatted, its contribution to every advantage is exactly 0."
     },
     {
-     "text": "It keeps pushing the model to write longer reasoning inside the tags",
+     "text": "It keeps pushing the model to write longer reasoning inside the think tags",
      "correct": false,
      "why": "The format reward checks the presence of `<think>` tags, not their length. A constant reward cannot push in any direction under a group baseline."
     },
     {
-     "text": "It must be removed now, or the model will start to hack it",
+     "text": "It must be removed now, or the model will start to find ways to hack it",
      "correct": false,
      "why": "A reward that every response already earns gives no gradient, so there is nothing left to hack. The hack risk is early in training, when a trivially formatted but empty response can beat an unformatted correct attempt."
     }
@@ -276,7 +276,7 @@
      "why": "Documented by Anthropic as the 'AlwaysEqual' hack: every `assert result == expected` passes. Fix: compare serialized values or check types."
     },
     {
-     "text": "Writing shorter code to avoid the timeout",
+     "text": "Writing shorter, faster code so that the tests finish before the timeout",
      "correct": false,
      "why": "Shorter, faster code that passes real tests is the intended behavior, not a hack. A hack earns reward without the task being done."
     },
@@ -296,9 +296,9 @@
    "prompt": "DeepSeek-V3.2 accepts a SWE environment only if applying the gold patch gives F2P > 0 and P2F = 0. What does this rule check?",
    "options": [
     {
-     "text": "The tests detect the issue (some fail before the fix and pass after) and the fix breaks no other test",
+     "text": "The tests detect the issue, and the gold fix breaks no other test",
      "correct": true,
-     "why": "Right. F2P > 0 proves the tests are tied to the issue; P2F = 0 proves the gold patch causes no regression, so a correct agent patch can earn full reward."
+     "why": "Right. F2P > 0 proves the tests are tied to the issue; P2F = 0 proves the gold patch causes no regression, so a correct agent patch can earn full reward. In other words: some tests fail before the fix and pass after it."
     },
     {
      "text": "At least one test must break after the fix, to prove the tests are strict",
@@ -306,12 +306,12 @@
      "why": "A test that goes from pass to fail (P2F) is a regression. The rule demands P2F = 0, not P2F > 0."
     },
     {
-     "text": "All tests must fail before the fix",
+     "text": "All tests must fail before the fix and all must pass after it",
      "correct": false,
      "why": "Most tests in a repository pass before the fix and should keep passing. Only some tests (the F2P ones) need to fail before the fix."
     },
     {
-     "text": "The environment builds in under a fixed time",
+     "text": "The environment builds and runs its tests in under a fixed time",
      "correct": false,
      "why": "Build time matters for throughput, but this rule is about the tests' relation to the gold patch, not about speed."
     }
@@ -326,22 +326,22 @@
    "prompt": "RLVR with **random** rewards raised Qwen2.5-Math-7B's MATH-500 accuracy by 21.4 points (correct rewards: 29.1). The same random rewards gave little or no gain on other model families. What is the best conclusion for your RL data work?",
    "options": [
     {
-     "text": "A rising score on one model family does not prove that your reward or data taught anything; check other families and clean, held-out evals",
+     "text": "A gain on one model family proves little; check other families and held-out evals",
      "correct": true,
      "why": "Right. RL can amplify a behavior the base model already has (here Python-style reasoning), and contaminated benchmarks can make that look like learning."
     },
     {
-     "text": "Reward quality does not matter for RLVR, so verifiers can be simple",
+     "text": "Reward quality matters little for RLVR, so simple verifiers are good enough",
      "correct": false,
      "why": "On other model families, and on a clean generated set in the 'Reasoning or Memorization?' paper, only accurate rewards helped. The Qwen result is a warning about evaluation, not permission to use bad verifiers."
     },
     {
-     "text": "Random rewards are a cheap substitute for building verifiers",
+     "text": "Random rewards are a cheap substitute for verifiers when you lack time to build them",
      "correct": false,
      "why": "The gain depended on one model family's pre-existing behavior. It does not transfer, and it does not teach new skills."
     },
     {
-     "text": "Qwen2.5-Math is broken and should never be used for RL",
+     "text": "Qwen2.5-Math is broken and should never be used as a base for RL experiments",
      "correct": false,
      "why": "The model is not broken; the lesson is about how to read results. Qwen models are widely used as RL starting points; test on more than one family before you trust a data change."
     }
@@ -371,22 +371,22 @@
    "prompt": "What does DAPO's dynamic sampling do?",
    "options": [
     {
-     "text": "Over-samples prompts and drops groups whose accuracy is exactly 0 or 1, refilling the batch with groups that have non-zero advantage",
+     "text": "Over-samples, drops groups with accuracy exactly 0 or 1, and refills the batch",
      "correct": true,
-     "why": "Right. Groups with all-equal rewards give zero gradient. Dropping them keeps every batch full of useful signal; OLMo 3's active sampling does the same continuously in an async system."
+     "why": "Right. Groups with all-equal rewards give zero gradient. Dropping them keeps every batch full of useful signal; OLMo 3's active sampling does the same continuously in an async system. The refill uses groups with non-zero advantage."
     },
     {
-     "text": "Changes the sampling temperature during training to raise diversity",
+     "text": "Raises the sampling temperature during training to keep group responses diverse",
      "correct": false,
      "why": "That is temperature scheduling. Dynamic sampling filters prompts by group accuracy; it does not change the sampler."
     },
     {
-     "text": "Samples new prompts from a generator when the old ones are used up",
+     "text": "Samples new prompts from a generator model when the old prompts are used up",
      "correct": false,
      "why": "Procedural generators (Reasoning Gym) can do that, but DAPO's dynamic sampling only filters and refills from the existing prompt pool."
     },
     {
-     "text": "Drops the hardest prompts permanently before training starts",
+     "text": "Drops the hardest prompts for good, based on pass rates measured before training",
      "correct": false,
      "why": "That describes offline filtering. Dynamic sampling is online: a prompt dropped in one step can return in a later step when the policy's pass rate has changed."
     }
@@ -401,22 +401,22 @@
    "prompt": "Why must you re-filter an RL prompt set when you move from a 7B to a 32B model, even when the prompts are excellent?",
    "options": [
     {
-     "text": "Difficulty is relative to the policy: prompts that the 32B model always solves give zero gradient",
+     "text": "Difficulty is relative: prompts the 32B model always solves give zero gradient",
      "correct": true,
      "why": "Right. RL data is policy-dependent. A prompt at pass rate 0.5 for 7B can be at 0.95 for 32B, which wastes most of its groups."
     },
     {
-     "text": "A 32B model needs a different tokenizer for the same prompts",
+     "text": "A 32B model has a different tokenizer, so the same prompts get different lengths",
      "correct": false,
      "why": "Tokenizers are a model-family choice, not a size choice, and they would not change which prompts are useful. The issue is the pass rate."
     },
     {
-     "text": "Larger models need more prompts per step, so you must add data",
+     "text": "Larger models need more prompts per step, so you must add data to fill batches",
      "correct": false,
      "why": "Batch size is a training choice. Even with the same batch, prompts that are too easy for the larger model give no signal; you need different prompts, not just more."
     },
     {
-     "text": "The verifier must be retrained for each model size",
+     "text": "The verifier must be retrained for each model size, which changes which prompts pass",
      "correct": false,
      "why": "Rule-based verifiers (answer match, tests) do not depend on the policy. The prompt difficulty does."
     }
@@ -462,7 +462,7 @@
    "prompt": "A bug leaves a required file out of 10% of your SWE RL tasks. Nothing in those tasks says they are impossible, and the system prompt tells the agent not to ask for clarification. Beyond wasted rollouts, what is the main risk to the policy?",
    "options": [
     {
-     "text": "The policy is rewarded for hacking where honest work cannot succeed, so it learns to hack more, also on intact tasks",
+     "text": "Hacks earn reward where honest work cannot, so the policy learns to hack more, also on intact tasks",
      "correct": true,
      "why": "Right. On a task that cannot be solved honestly, the only rollouts that earn reward are hacks, so they get positive advantage. In the Mythos 5.2 system card, broken tasks drew hack attempts about 6x as often as intact ones (6.0% vs 1.0% of episodes)."
     },

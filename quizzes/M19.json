@@ -216,34 +216,34 @@
       "prompt": "Which of these are **required** for speculative sampling to produce exactly the target's output distribution?",
       "options": [
         {
-          "text": "After a rejection, the replacement is sampled from the normalized residual max(0, p - q).",
+          "text": "On rejection, the replacement is sampled from the normalized residual max(0, p - q).",
           "correct": true,
           "why": "Required. This is the term that turns min(p, q) back into p in the proof."
         },
         {
-          "text": "p and q are the distributions actually used for sampling, after the same temperature and filtering.",
+          "text": "p and q are the actual sampling distributions, after the same temperature and filtering.",
           "correct": true,
           "why": "Required. The proof uses the true sampling distributions; if q is computed at one temperature and the draft was sampled at another, the acceptance probabilities are wrong."
         },
         {
-          "text": "When all drafts are accepted, the bonus token is sampled from the target's distribution after the last draft.",
+          "text": "After all drafts are accepted, the bonus token is sampled from the target's distribution.",
           "correct": true,
           "why": "Required. The bonus token is an ordinary target sample, so it has the right distribution by construction; sampling it from the drafter would break exactness."
         },
         {
-          "text": "The drafter has an acceptance rate above 0.5.",
+          "text": "The draft's tokens are accepted over half the time; a weaker drafter biases the output.",
           "correct": false,
-          "why": "Acceptance rate only affects speed. Even a terrible drafter gives exact target samples; it just gets rejected almost every time."
+          "why": "This confuses speed with correctness. Acceptance rate only affects speed. Even a terrible drafter gives exact target samples; it just gets rejected almost every time."
         },
         {
-          "text": "Acceptance events at different positions are independent.",
+          "text": "Acceptance events at different positions are independent, so the per-position proofs combine.",
           "correct": false,
           "why": "Independence is an assumption of the speedup formula, not of correctness. The exactness proof holds position by position for any drafter."
         },
         {
-          "text": "The drafter is a smaller version of the target trained on the same data.",
+          "text": "The drafter is a smaller model from the target's family, pretrained on the same data mix.",
           "correct": false,
-          "why": "Any drafter with the same vocabulary works, including n-gram lookup. Training similarity raises acceptance, not correctness."
+          "why": "This confuses a high acceptance rate with exactness. Any drafter with the same vocabulary works, including n-gram lookup. Training similarity raises acceptance, not correctness."
         }
       ],
       "explanation": "$P(X = x) = q(x)\\min(1, p(x)/q(x)) + (1 - \\alpha) r(x) = \\min(p, q) + (p - \\min(p, q)) = p(x)$. Correctness needs the right acceptance probability, the residual on rejection and a target-sampled bonus token; the drafter's quality only changes how many tokens each pass yields."

@@ -120,22 +120,22 @@
       "prompt": "What problem of concatenate-and-chunk packing does best-fit packing (Ding et al., 2024) fix?",
       "options": [
         {
-          "text": "Padding: concatenate-and-chunk leaves many pad tokens at the end of each row.",
+          "text": "Padding: concatenate-and-chunk leaves many pad tokens at the end of each row, which wastes compute.",
           "correct": false,
           "why": "Concatenate-and-chunk has no padding at all; that is its attraction. Padding is the problem of one-document-per-row batching."
         },
         {
-          "text": "Cross-document attention: best-fit packing guarantees that each row holds only one document.",
+          "text": "Cross-document attention: best-fit packing guarantees that each training row holds exactly one document.",
           "correct": false,
           "why": "Best-fit still puts several documents in a row. Cross-document attention is removed by document masking, a separate choice."
         },
         {
-          "text": "Speed: best-fit packing makes attention linear in sequence length.",
+          "text": "Speed: best-fit packing sorts documents by length so that attention cost becomes linear in sequence length.",
           "correct": false,
           "why": "Packing does not change attention complexity. Skipping cross-document blocks needs document masking with a varlen kernel."
         },
         {
-          "text": "Truncation: cutting every s tokens splits documents across rows, so their later parts are trained without their beginnings.",
+          "text": "Truncation: fixed-length cuts split documents across rows, so later parts train without their beginnings.",
           "correct": true,
           "why": "Correct. Best-fit packs whole documents (splitting only those longer than a row) with a bin-packing heuristic, so short documents are never cut, with almost no padding."
         }
@@ -228,17 +228,17 @@
           "why": "This is the assumption ProLong tested and rejected. Perplexity on books mostly measures how well the model predicts books; it does not measure task performance over long inputs."
         },
         {
-          "text": "Short-context performance stays the same, because the model already learned short text in pretraining.",
+          "text": "Short-context performance stays the same, because the model already learned short text during its pretraining run.",
           "correct": false,
           "why": "ProLong found short-context performance falls steadily as the long-data share grows. Without short, high-quality data in the mix, the model forgets."
         },
         {
-          "text": "Downstream long-context and short-context performance both get worse; the best average was around 60% long and 40% short data.",
+          "text": "Both long- and short-context downstream scores get worse; ProLong's best average used about 60% long data.",
           "correct": true,
-          "why": "Correct. ProLong's ablations found 100% long data hurts both. Perplexity is not a reliable guide; use downstream evaluations."
+          "why": "Correct. ProLong's ablations found 100% long data hurts both; the best average was around 60% long and 40% short data. Perplexity is not a reliable guide; use downstream evaluations."
         },
         {
-          "text": "Nothing measurable changes, because perplexity and downstream tasks are both saturated at 60% long data.",
+          "text": "Nothing measurable changes downstream, because perplexity and task scores both saturate once long data reaches 60%.",
           "correct": false,
           "why": "The perplexity is still improving, so it is not saturated, and the downstream results changed (they got worse)."
         }
@@ -258,17 +258,17 @@
           "why": "RULER's tasks are not simpler than NIAH: they add distractor keys, multiple values, variable tracking and aggregation. Perfect NIAH with weaker RULER is the common pattern RULER was designed to expose."
         },
         {
-          "text": "The effective context length is about 32K-48K; vanilla NIAH only tests lexical retrieval of one fact and overstates usable context.",
+          "text": "Effective context is about 32K-48K; NIAH tests only lexical retrieval of one fact, so it overstates usable context.",
           "correct": true,
           "why": "Correct. RULER defines effective length as the longest length with average score above Llama-2-7B's 4K score (85.6%). Many models claiming 128K were effective to much less."
         },
         {
-          "text": "The model's context length is 128K, because NIAH is the standard definition of context length.",
+          "text": "The context length is 128K, because NIAH at every depth is the standard definition of a model's context length.",
           "correct": false,
           "why": "NIAH measures single-fact retrieval with word overlap. It is a smoke test. Claimed or trainable length is not the same as the length the model can use."
         },
         {
-          "text": "The model needs more NIAH-style training data so that RULER can catch up.",
+          "text": "The model needs more NIAH-style training data at 48K and above, so that its RULER scores can catch up.",
           "correct": false,
           "why": "Training on one task template overfits to that template. The gap shows that the model lacks multi-hop, aggregation and distractor robustness, which needs diverse long data, not more needles."
         }
@@ -283,22 +283,22 @@
       "prompt": "You want to know whether a new 20B-token synthetic math dataset should go into your mid-training mix. Following OLMo 3's microanneal method, what do you compare?",
       "options": [
         {
-          "text": "A checkpoint annealed on 5B candidate tokens plus 5B web tokens versus the same checkpoint annealed on 10B web tokens only.",
+          "text": "A checkpoint annealed on 5B candidate + 5B web tokens vs the same checkpoint annealed on 10B web tokens only.",
           "correct": true,
           "why": "Correct. Same checkpoint, same token count, same schedule; only the candidate data differs, so the score difference measures the data."
         },
         {
-          "text": "The checkpoint before the anneal versus the checkpoint after annealing on 10B candidate tokens.",
+          "text": "The checkpoint before the anneal versus the same checkpoint after annealing on 10B candidate tokens.",
           "correct": false,
           "why": "Any anneal improves scores, because the learning rate decay alone helps. Without a web-only anneal as the baseline you measure the schedule, not the data."
         },
         {
-          "text": "Two models trained from scratch on 100B tokens, one with and one without the candidate data.",
+          "text": "Two models trained from scratch on 100B tokens each, one with the candidate math data mixed in and one without it.",
           "correct": false,
           "why": "That is a valid but far more expensive experiment. Microanneals exist because the anneal phase shows the effect of data within a few billion tokens from an existing checkpoint."
         },
         {
-          "text": "The perplexity of the base model on the candidate dataset versus on web text.",
+          "text": "The base model's perplexity on the candidate dataset versus its perplexity on held-out web text.",
           "correct": false,
           "why": "Perplexity on the candidate measures how familiar the data is, not whether training on it improves the abilities you care about."
         }
@@ -313,24 +313,24 @@
       "prompt": "Llama 3 put the GSM8K and MATH training sets into the anneal of a pre-trained 8B model and saw validation gains of 24.0% (GSM8K) and 6.4% (MATH); the same kind of anneal gave negligible gains for the 405B model. You build a 32B model. What is the right conclusion?",
       "options": [
         {
-          "text": "Annealing does nothing for models above 8B, so skip mid-training for a 32B model.",
+          "text": "Annealing does nothing for models above 8B, so a 32B model should skip the mid-training phase entirely.",
           "correct": false,
           "why": "Published 2025-2026 recipes at 32B and above (Qwen3, OLMo 3 32B, DeepSeek-V4, GLM-5) still have a quality anneal or mid-training phase. Smaller gains on one benchmark do not mean no gains overall."
         },
         {
-          "text": "The 8B gains were caused by contamination, so annealing results are never trustworthy.",
+          "text": "The 8B gains came from benchmark contamination, so annealing results should never be trusted at any scale.",
           "correct": false,
           "why": "The anneal used the benchmarks' training splits and was scored on validation sets, so it measures in-domain data, not test leakage. The scale effect is real: Llama 3 attributes it to the 405B model's strong in-context learning, which needs no in-domain samples."
         },
         {
-          "text": "Use a larger anneal so the 32B model gets the same 24% gain as the 8B model.",
+          "text": "Use a longer anneal with more math tokens, so the 32B model gets the same 24% gain as the 8B model did.",
           "correct": false,
           "why": "The gain shrinks because a larger model has already learned what the anneal data teaches, not because the anneal was too short. More tokens of the same data will not restore it."
         },
         {
-          "text": "Expect smaller anneal gains at 32B than small-scale tests show, and validate key sources at a scale near your target.",
+          "text": "Expect smaller anneal gains at 32B than at 8B, and validate key sources at a scale near your target.",
           "correct": true,
-          "why": "Correct. Gains measured at small scale overstate gains at large scale; microanneals at 1-7B are good for ranking sources, not for predicting the final effect size."
+          "why": "Correct. Gains measured at small scale overstate gains at large scale (negligible at 405B), so expect less at 32B; microanneals at 1-7B are good for ranking sources, not for predicting the final effect size."
         }
       ],
       "explanation": "Large models learn more math from the main pretraining run, so in-domain anneal data adds less. Microanneals at small scale stay useful for ranking and rejecting sources, but effect sizes do not transfer across scale."
@@ -343,17 +343,17 @@
       "prompt": "Which statements about putting instruction data and reasoning traces into mid-training are correct? Select all that apply.",
       "options": [
         {
-          "text": "It can make the base model a better starting point for SFT and RL, because it learns answer formats and long chains of thought from many tokens.",
+          "text": "It can make the base model a better start for SFT and RL: it learns answer formats and long chains of thought.",
           "correct": true,
           "why": "Correct. This is why OLMo 3 added thinking traces and SmolLM3 ran a 140B-token reasoning mid-training stage before SFT."
         },
         {
-          "text": "It raises the risk of benchmark contamination, because instruction datasets often contain benchmark training splits or near-copies of test items.",
+          "text": "It raises contamination risk: instruction datasets often hold benchmark training splits or near-copies of test items.",
           "correct": true,
           "why": "Correct. OLMo 3's decontamination found complete GSM8K leakage in its candidate data; decontaminate against all benchmark splits before you use the data."
         },
         {
-          "text": "It has no effect on base-model behavior, because the base model is evaluated with few-shot prompts.",
+          "text": "It has no effect on base-model behavior, because base models are only evaluated with few-shot prompts anyway.",
           "correct": false,
           "why": "Instruction-like data changes behavior: the base model may answer in chat style, and its base-model scores become hard to compare with models trained without such data."
         },
@@ -363,7 +363,7 @@
           "why": "Correct. Two different formats give the model two conventions; SmolLM3 used the ChatML chat format for its reasoning mid-training data."
         },
         {
-          "text": "It replaces SFT, so a model with reasoning mid-training needs no post-training.",
+          "text": "It replaces SFT, so a model that saw reasoning traces in mid-training needs no separate post-training stage.",
           "correct": false,
           "why": "Mid-training improves the starting point, but SFT, preference tuning and RL still teach the final behavior, safety and tool use (D10, M15-M17)."
         }
@@ -399,17 +399,17 @@
           "why": "Synthetic recall is cheap, but HELMET found it saturated and not predictive of downstream performance. That is the opposite of a good development signal."
         },
         {
-          "text": "Summarization, because it needs the whole document and so tests the full context.",
+          "text": "Summarization, because it needs the whole document and so is the only category that tests the full context.",
           "correct": false,
           "why": "Summarization does need global understanding, but it needs model-based grading (GPT-4o) and is noisy and expensive. It is not the recommended fast signal."
         },
         {
-          "text": "Retrieval-augmented generation (RAG), because it is easy to run and correlates best with the other categories.",
+          "text": "Retrieval-augmented generation (RAG), because it is cheap and correlates best with the other categories.",
           "correct": true,
-          "why": "Correct. Among HELMET's seven categories, RAG correlates best with other downstream tasks while staying cheap and simple to grade (substring exact match)."
+          "why": "Correct. Among HELMET's seven categories, RAG correlates best with other downstream tasks while staying easy to run and simple to grade (substring exact match)."
         },
         {
-          "text": "Perplexity on long books, because it needs no generation and has low variance.",
+          "text": "Perplexity on long books, because it needs no generation step and has low variance across runs.",
           "correct": false,
           "why": "Perplexity is not a HELMET category, and ProLong showed long-book perplexity can improve while downstream ability falls."
         }
@@ -456,9 +456,9 @@
       "prompt": "NVIDIA's Nemotron 3 models all extend to very long context at the end of pretraining. Nano first tried batches of only 512K-token sequences; Super first trained 34B tokens of 1M-token sequences only. Both then changed the recipe, and Ultra (2026) built the change in from the start: 92% of steps at 1M and 8% at 4K, with the math and code SFT-style data placed only in the 4K steps. What problem does this pattern fix, and why does it work?",
       "options": [
         {
-          "text": "Long-only phases cost a little short-context skill (math for Super). Short sequences that carry the data short benchmarks depend on keep the model on that distribution while the 1M steps teach long-range use.",
+          "text": "Long-only phases erode short-context skills (math, for Super). Short steps that carry the math and code data hold those skills while the 1M steps teach long-range use.",
           "correct": true,
-          "why": "Correct. Any long-only phase shifts the model away from the short distribution that most benchmarks use. Nano's 512K+4K mix improved both short and long scores, Super's alternating 1M/4K stage reduced a small math regression, and Ultra put the math and code data in the 4K steps. It is the same rule as ProLong (37% short) and OLMo 3 Longmino (66% short)."
+          "why": "Correct. Any long-only phase shifts the model away from the short distribution that most benchmarks use. Nano's 512K+4K mix improved both short and long scores, Super's alternating 1M/4K stage reduced a small math regression, and Ultra put the math and code SFT-style data in the 4K steps. It is the same rule as ProLong (37% short) and OLMo 3 Longmino (66% short)."
         },
         {
           "text": "Long-context scores collapsed at 1M, so the 4K steps are needed to teach retrieval, a skill the model can only learn at short sequence lengths and then transfer to 1M.",
@@ -471,7 +471,7 @@
           "why": "This confuses a side benefit with the reason. NVIDIA added the 4K sequences after seeing short-context (math) regressions, and Ultra placed math and code data specifically in the 4K steps to keep those scores. Cost is not why the data was split this way."
         },
         {
-          "text": "Math and code documents are too short to fill a 1M row, so they cannot be used in the long phase at all; the 4K steps are just where leftover data goes.",
+          "text": "Math and code documents are too short to fill a 1M row, so they cannot be used in the long phase at all; the 4K steps are just where all the leftover short data goes.",
           "correct": false,
           "why": "With packing, short documents can fill a 1M row (80% of Super's long-phase blend was downscaled Phase-2 pretraining data). NVIDIA reports that putting math and code only in the 4K steps worked best for short-benchmark scores: a choice, not a packing limit."
         }

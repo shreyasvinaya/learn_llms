@@ -14,8 +14,8 @@
 
 ## Watch first
 
+- **Core:** [Let's build the GPT Tokenizer](https://www.youtube.com/watch?v=zduSFxRajkE) — Andrej Karpathy, ~2 h 14 min. Watch for byte-level BPE from scratch, the GPT-2/GPT-4 split regex, special tokens, and the long list of tokenizer-caused bugs (SolidGoldMagikarp, trailing spaces, arithmetic).
 - [The spelled-out intro to language modeling: building makemore](https://www.youtube.com/watch?v=PaCmpygFfXo) — Andrej Karpathy, ~1 h 58 min. Watch for the bigram count table, the conversion to a one-layer neural net, and how the average negative log-likelihood is the loss.
-- [Let's build the GPT Tokenizer](https://www.youtube.com/watch?v=zduSFxRajkE) — Andrej Karpathy, ~2 h 14 min. Watch for byte-level BPE from scratch, the GPT-2/GPT-4 split regex, special tokens, and the long list of tokenizer-caused bugs (SolidGoldMagikarp, trailing spaces, arithmetic).
 - [Stanford CS336 Language Modeling from Scratch | Spring 2025 | Lecture 1: Overview and Tokenization](https://www.youtube.com/watch?v=SQ3fZ1sAqXI) — Stanford Online (Percy Liang), ~1 h 19 min. Watch the second half: compression ratio, why characters, bytes and words each fail, and BPE as the compromise.
 - [Byte Latent Transformer: Patches Scale Better Than Tokens (Paper Explained)](https://www.youtube.com/watch?v=loaTGpqfctI) — Yannic Kilcher, ~36 min. Watch for entropy-based patching and the local encoder / global transformer / local decoder split.
 
@@ -66,10 +66,8 @@ The shift by one is the whole trick: input position $t$ is trained to predict th
 
 During training, the model sees the **true** prefix $x_{<t}$ at every position, never its own samples. This is **teacher forcing**. It has two consequences.
 
-1. **Parallelism.** Because every prefix is known in advance, all $T$ predictions in a sequence are computed in one forward pass. A causal mask (M06) makes sure position $t$ cannot look at positions $> t$, so the $T$ predictions are independent problems that share computation. This is why training on a 4,096- or 8,192-token sequence costs one pass, while generating 8,192 tokens costs 8,192 sequential steps.
+1. **Parallelism.** Because every prefix is known in advance, all $T$ predictions in a sequence are computed in one forward pass. A causal mask (M06) stops position $t$ from seeing positions $> t$, so the $T$ predictions are independent problems that share computation. This is why training on a 4,096- or 8,192-token sequence costs one pass, while generating 8,192 tokens costs 8,192 sequential steps.
 2. **Exposure bias.** At inference time the model conditions on its own outputs, which it never saw in training, so errors can compound. In practice this matters less than early sequence-to-sequence papers feared, and RL post-training (M17) trains on the model's own outputs.
-
-Teacher forcing does not mean the model "cheats": the target at position $t$ is never part of its own input.
 
 ## Baselines: bigram and n-gram models
 
@@ -113,7 +111,7 @@ An $n$-gram model conditions on the previous $n-1$ symbols. Its table has $V^n$ 
 - The context is capped at $n-1$ symbols, so long-range dependencies (a variable defined 500 tokens earlier) are invisible.
 - There is no sharing between similar contexts: "the cat sat" and "the kitten sat" are unrelated rows.
 
-Neural LMs solve the last two problems by mapping contexts to dense vectors (Bengio et al., 2003) and, with attention, by reading the whole context (M06). n-grams are not dead, though. They are a useful sanity baseline for a new data pipeline or tokenizer, KenLM 5-gram perplexity is still used as a data-quality filter (see D05), and **infini-gram** (Liu et al., 2024) uses suffix arrays to serve unbounded-$n$ counts over trillions of tokens — useful for contamination checks and for analyzing what a corpus contains. In 2026 n-grams also came back *inside* the network: DeepSeek's **Engram** (January 2026) adds hashed n-gram embedding tables looked up in $O(1)$, and Qwen4-35B-A3B (December 2026) ships one at layer 2, so attention and MLPs spend less capacity on local statistics (M11). Meituan's LongCat-Flash-Lite (January 2026) puts 31.4B of its 68.5B parameters (46%) into such tables and gives sizing rules: they beat adding experts only once the MoE is already sparse, cap them at 50% of parameters, and avoid table sizes near integer multiples of the base vocabulary, where hash collisions spike.
+Neural LMs solve the last two problems by mapping contexts to dense vectors (Bengio et al., 2003) and, with attention, by reading the whole context (M06). n-grams are not dead. They are a useful sanity baseline for a new data pipeline or tokenizer, KenLM 5-gram perplexity is still used as a data-quality filter (see D05), and **infini-gram** (Liu et al., 2024) uses suffix arrays to serve unbounded-$n$ counts over trillions of tokens — useful for contamination checks and corpus analysis. In 2026 n-grams also came back *inside* the network: DeepSeek's **Engram** (January 2026) adds hashed n-gram embedding tables looked up in $O(1)$, and Qwen4-35B-A3B (December 2026) ships one at layer 2, so attention and MLPs spend less capacity on local statistics (M11). Meituan's LongCat-Flash-Lite (January 2026) puts 31.4B of its 68.5B parameters (46%) into such tables and gives sizing rules: they beat adding more experts (the parallel MLPs a mixture-of-experts layer routes each token to; M11) only once the model is already sparse, cap them at 50% of parameters, and avoid table sizes near integer multiples of the base vocabulary, where hash collisions spike.
 
 ## Measuring a language model: perplexity and bits-per-byte
 
@@ -288,7 +286,7 @@ GPT-4's `cl100k_base` pattern, which OLMo 2 adopted along with the vocabulary, r
 '(?i:[sdmt]|ll|ve|re)|[^\r\n\p{L}\p{N}]?+\p{L}++|\p{N}{1,3}+| ?[^\s\p{L}\p{N}]++[\r\n]*+|\s++$|\s*[\r\n]|\s+(?!\S)|\s
 ```
 
-The important changes: contractions are case-insensitive; **numbers are split into chunks of at most 3 digits** (`\p{N}{1,3}`) so there are at most 1,110 number tokens (0-9, 00-99, 000-999); and newlines are handled separately from other whitespace. Choices in this regex have large downstream effects on arithmetic, code and multilingual text, and you cannot change them after pretraining.
+The important changes: contractions are case-insensitive; **numbers are split into chunks of at most 3 digits** (`\p{N}{1,3}`) so there are at most 1,110 number tokens (0-9, 00-99, 000-999); and newlines are handled separately from other whitespace.
 
 Because every pattern above starts a new chunk at a space, no merge can ever produce a multi-word token such as " of the". **SuperBPE** (Liu et al., 2025) relaxes this with a two-stage curriculum: run ordinary BPE with whitespace pre-tokenization up to a transition vocabulary size, then continue merging without the whitespace split, so the late merges learn "superword" tokens. At a fixed 200k vocabulary it encoded text with up to 33% fewer tokens; an 8B model trained with it gained 4.0 points on average over 30 tasks and needed 27% less inference compute. In January 2026 it reached a released model: LG's K-EXAONE (236B total, 23B active) grew its vocabulary from 100K to 150K with SuperBPE (about 20% superwords) and reports about 30% better bytes per token than EXAONE's old tokenizer; that gain mixes both changes.
 
@@ -352,13 +350,13 @@ How digits are split shapes how a model does arithmetic. Three common schemes:
 - **Single digits** (Llama 1/2, Gemma 3/4, and Qwen3/3.5, whose regex uses a lone `\p{N}`): every digit is its own token. Consistent, but numbers become long.
 - **Groups of up to 3 digits, left to right** (GPT-4's `cl100k_base`, Llama 3, OLMo 2, DeepSeek-V3/V4): consistent and short, but the grouping starts from the left, so "1234" is `123` `4` while place value is aligned from the right.
 
-Concretely, `12345678 + 987654 = 13333332` is 26 tokens for the Qwen3.5 tokenizer and 12 for DeepSeek-V4's (`123 456 78 + 987 654 = 133 333 32`). Singh and Strouse (2024) showed that alignment matters: GPT-3.5 (`gpt-3.5-turbo-0301`, 8-shot) added numbers correctly 75.6% of the time with the default left-to-right groups and 97.8% when commas forced right-to-left groups, because the digits of the addends and the answer then line up in tokens. The effect was weaker, but still present, in GPT-4.
+`12345678 + 987654 = 13333332` is 26 tokens for the Qwen3.5 tokenizer and 12 for DeepSeek-V4's (`123 456 78 + 987 654 = 133 333 32`). Singh and Strouse (2024) showed that alignment matters: GPT-3.5 (`gpt-3.5-turbo-0301`, 8-shot) added numbers correctly 75.6% of the time with the default left-to-right groups and 97.8% when commas forced right-to-left groups, because the digits of the addends and the answer then line up in tokens. The effect was weaker, but still present, in GPT-4.
 
 ### Whitespace and code
 
 Because the space usually attaches to the *next* word, "Hello" and " Hello" are different tokens with unrelated embeddings. A prompt that ends with a trailing space leaves the model in an odd state: in training data the space nearly always belonged to the next token, so the model must now predict a token *without* its leading space, which it has rarely seen. This is the **token boundary** (or "partial token") problem. DeepSeek-V3 hit a version of it: its tokens that combine punctuation and line breaks biased few-shot prompts without a final newline, so it randomly split a share of those tokens during training.
 
-Code is whitespace-heavy. Tokenizers that do not merge runs of spaces (GPT-2's was weak here) spend many tokens on indentation; modern tokenizers trained on code-heavy samples learn tokens for 4, 8, 12 spaces and for tabs. Check bytes-per-token on Python and on your other target languages before you freeze the tokenizer.
+Code is whitespace-heavy. Tokenizers that do not merge runs of spaces (GPT-2's was weak here) spend many tokens on indentation; modern tokenizers trained on code-heavy samples learn tokens for 4, 8, 12 spaces and for tabs. Check bytes-per-token on Python and your other target languages before you freeze the tokenizer.
 
 ### Multilingual fertility
 
@@ -376,7 +374,7 @@ The pre-tokenization regex matters as much as the vocabulary. In Unicode, the vo
 
 A **glitch token** is a token that exists in the vocabulary but almost never appears in the model's training data. Its embedding row barely moves from initialization, so the model behaves erratically when it sees it. The famous example is ` SolidGoldMagikarp` in the GPT-2/GPT-3 vocabulary, a Reddit username frequent in the tokenizer's training data but rare in the model's; asked to repeat it, GPT-3 produced unrelated words.
 
-The root cause is a **mismatch** between the data the tokenizer was trained on and the data the model was trained on. Land and Bartolo (2024) detect under-trained tokens from unusual embedding and unembedding statistics, then confirm with prompts; they found them in many open models. Prevention: train the tokenizer on the model's mixture, then count each token id in the tokenized corpus and investigate near-zero counts.
+The root cause is a **mismatch** between the data the tokenizer was trained on and the data the model was trained on. Land and Bartolo (2024) detect under-trained tokens from unusual embedding and unembedding statistics, then confirm with prompts; they found them in many open models. Prevention: train the tokenizer on the model's mixture and audit token counts (see "Training the tokenizer: data and checks").
 
 ## Tokenizer-free and byte-level models
 
@@ -399,7 +397,7 @@ BLT's patch boundaries come from a separately trained entropy model with a hand-
 - An encoder processes bytes. A **routing module** projects each position to a query $q_t$ and key $k_t$ and predicts a boundary probability from the cosine similarity of adjacent positions, $p_t = \tfrac12\big(1 - \frac{q_t^\top k_{t-1}}{\lVert q_t\rVert\,\lVert k_{t-1}\rVert}\big)$. When consecutive bytes look different, a boundary is likely. Positions with $p_t \ge 0.5$ start a chunk.
 - The selected positions go to the main network (the expensive part). A **smoothing module** (an exponential moving average weighted by $p_t$) and a straight-through estimator make the discrete choice trainable by gradient descent.
 - A **ratio loss** pushes the fraction of selected positions toward a target compression ratio, so you control how many bytes, on average, form a chunk.
-- A decoder upsamples chunk outputs back to byte positions for next-byte prediction. The whole thing can be stacked into multiple stages (bytes → chunks → larger chunks).
+- A decoder upsamples chunk outputs back to byte positions for next-byte prediction. It can be stacked into multiple stages (bytes → chunks → larger chunks).
 
 On 100B tokens of FineWeb-Edu at matched compute, a 1-stage byte-level H-Net beat a BPE transformer, and the 870M-parameter 2-stage H-Net matched a 1.3B transformer on downstream averages. The gains were larger on Chinese, code and DNA, where BPE heuristics are weaker.
 
@@ -437,8 +435,6 @@ Patterns worth copying:
 - **Keep the tokenizer across generations.** DeepSeek used one tokenizer from V3 to V4; Qwen kept one from Qwen3.5 to Qwen4; Meta's Muse Glimmer reuses Llama 4's. Labs change tokenizers rarely; 2026's new ones mostly target languages: Qwen3.5 (201 languages), Command A+ (Arabic, Korean, Japanese), Sarvam (22 Indian languages).
 - **Train the tokenizer on a deliberate mix**, not raw web text: Muse Glimmer's is 70% code and multilingual. Measure compression per language and check that the regex does not split words inside a script.
 - **Pad the embedding** to a multiple of 128 (Qwen3 151,669 → 151,936 rows) and **reserve special tokens** up front for chat, tools, thinking and FIM.
-- **Report bits-per-byte** across tokenizers, as the BLT and H-Net papers do.
-- **Superword tokens are now shipped; byte-level models are not.** K-EXAONE (January 2026) ships a SuperBPE vocabulary; BLT, H-Net and HAT remain research or conversions.
 
 ## Common mistakes and misconceptions
 

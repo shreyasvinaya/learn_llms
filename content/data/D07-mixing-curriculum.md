@@ -14,9 +14,9 @@
 
 ## Watch first
 
+- **Core:** [Lecture 92: Smol Training Playbook](https://www.youtube.com/watch?v=PQZt5L5Mwtg) — GPU MODE (Loubna Ben Allal), ~86 min. How Hugging Face runs ablations and builds the multi-stage SmolLM3 mixture. Watch for the ablation setup (model size, token count, which evals are reliable at small scale).
 - [Stanford CS336 Language Modeling from Scratch | Spring 2026 | Lecture 14: Data](https://www.youtube.com/watch?v=5sxHosTLPF8) — Stanford Online (Percy Liang), ~84 min. Covers filtering, deduplication, mixing and synthetic data. Watch the mixing segment for how domain weights are chosen and why it is still mostly empirical.
 - [Scaling Data-Constrained Language Models](https://www.youtube.com/watch?v=FQk2YSgYLmU) — Sasha Rush, ~25 min. A compact walk through the repetition experiments (~400 runs) behind the "about 4 epochs is nearly free" result. Watch for the effective-data curve and the half-life idea.
-- [Lecture 92: Smol Training Playbook](https://www.youtube.com/watch?v=PQZt5L5Mwtg) — GPU MODE (Loubna Ben Allal), ~86 min. How Hugging Face runs ablations and builds the multi-stage SmolLM3 mixture. Watch for the ablation setup (model size, token count, which evals are reliable at small scale).
 - [Michael Y. Hu | Simple and Efficient Data Mixing All the Time](https://www.youtube.com/watch?v=PtOOnt7n0r8) — DatologyAI, ~53 min. A 2026 talk on OP-Mix, which simulates candidate mixtures by interpolating low-rank adapters trained on the current model instead of training separate proxy models. Watch the first part for a clear statement of the mixing problem and why proxy-based methods are brittle.
 
 ## Why mixture weights matter
@@ -171,8 +171,6 @@ To predict a large model, they nest three fits: (1) a power law in training step
 
 ### Scale-aware and constrained mixing
 
-Recent work refines these methods.
-
 - **The optimum moves with scale.** AutoScale (Kang et al., 2024) found that small-budget winners often lose their advantage at larger budgets, and not in the obvious direction: as the budget grew, "high-quality" standardized sources (Wikipedia, arXiv) gave diminishing returns, while diverse web text (CommonCrawl, C4) kept lowering loss and took a larger share. Shukor et al. (2025, Apple) fit scaling laws with the domain weights $h$ as an input, $L(N, D, h)$, so the optimal $h$ can be solved for any $(N, D)$. Do not guess which way the weights move; fit it.
 - **Data constraints must be in the optimization.** OLMo 3 (Ai2, 2025) ran a "swarm" of 30M-parameter proxies on 3B tokens each, with Dirichlet-sampled mixtures, about 5 runs per domain. It fit one regression per task from weights to bits-per-byte, then minimized predicted bits-per-byte under a 6T-token budget *and* repetition caps of about 4-7 per domain.
 - **Domains change during the project, so reuse old mixes.** [Olmix](https://arxiv.org/abs/2602.12237) (Chen et al., Ai2, ICML 2026), the method behind OLMo 3, uses *conditional mixing*: freeze the already optimized mix as one virtual domain and run a much smaller swarm over it plus only the new or changed domains. Over five domain-set updates this matched full recomputation with 74% less compute. OLMo 3 built its mix in three such rounds (web topics, then programming languages inside a fixed 25% code share, then late-arriving PDF topics).
@@ -324,7 +322,7 @@ Then came 100B tokens of long-context training (4K → 32K → 64K) and reasonin
 
 ### Schedules compared (2025-2026)
 
-Recent reports differ in detail but share one shape. The table lists what each disclosed.
+Recent reports share one shape. The table lists what each disclosed.
 
 | Model (lab, report date) | Pretraining tokens | Stages and switch points | Mixing control worth copying |
 |---|---|---|---|

@@ -14,14 +14,14 @@
           "why": "Size is not the reason, and preference sets are often smaller than SFT sets. The point is what kind of judgment the annotator has to make."
         },
         {
-          "text": "Judging which of two answers is better is easier than writing the best answer, so annotators can label quality they could not produce.",
+          "text": "Picking the better of two answers is easier than writing the best answer yourself.",
           "correct": true,
-          "why": "Correct. A rater who cannot write a great proof can often tell which of two proofs is correct. Comparisons can therefore steer the model above its demonstrators."
+          "why": "Correct. A rater who cannot write a great proof can often tell which of two proofs is correct. So annotators can label quality they could not produce, and comparisons can steer the model above its demonstrators."
         },
         {
-          "text": "Preference tuning adds new knowledge that was not in pretraining.",
+          "text": "Preference tuning adds knowledge that neither pretraining nor the annotators had.",
           "correct": false,
-          "why": "Like SFT, preference tuning mainly reshapes how the model uses what it already knows. Facts not in pretraining are better added with CPT (M14) or retrieval."
+          "why": "Like SFT, preference tuning mainly reshapes how the model uses what it already knows. It cannot add facts from nowhere; facts not in pretraining are better added with CPT (M14) or retrieval."
         },
         {
           "text": "Preference tuning uses a larger learning rate, so it moves the model further.",
@@ -39,7 +39,7 @@
       "prompt": "A reward model gives two responses to the same prompt the scores 3.0 and 2.0. You then add 10 to every score the model gives for that prompt. Under Bradley-Terry, what happens to the predicted preference probability?",
       "options": [
         {
-          "text": "It rises toward 1, because both scores are now large.",
+          "text": "It rises toward 1, because both responses now have large positive scores.",
           "correct": false,
           "why": "This treats scores as absolute. Bradley-Terry uses only the difference $r_w - r_l$, which stays 1.0."
         },
@@ -49,12 +49,12 @@
           "why": "Correct. $P = \\sigma(r_w - r_l)$, and a shift added to both scores cancels."
         },
         {
-          "text": "It drops to about 0.5, because large scores saturate the sigmoid.",
+          "text": "It drops toward 0.5, because large scores saturate the sigmoid and hide the gap.",
           "correct": false,
           "why": "The sigmoid is applied to the difference, not to each score separately, so the size of each score does not matter."
         },
         {
-          "text": "It becomes $\\sigma(13) / \\sigma(12)$.",
+          "text": "It becomes $\\sigma(13) / \\sigma(12)$, the ratio of the two shifted sigmoids.",
           "correct": false,
           "why": "This applies the sigmoid to each score and takes a ratio, which is not the Bradley-Terry formula. The model is $\\exp r_w / (\\exp r_w + \\exp r_l) = \\sigma(r_w - r_l)$."
         }
@@ -69,22 +69,22 @@
       "prompt": "In RLHF you maximize $\\mathbb{E}[r_\\phi(x,y)] - \\beta\\,\\mathbb{D}_{KL}(\\pi_\\theta \\Vert \\pi_{\\text{ref}})$. Which is the most important reason for the KL term?",
       "options": [
         {
-          "text": "It makes PPO converge faster by smoothing the gradient.",
+          "text": "It smooths the gradient, so PPO converges in fewer steps and with less variance.",
           "correct": false,
           "why": "Speed is not the goal; the KL term often slows reward growth. Its job is to limit where the policy can go."
         },
         {
-          "text": "The reward model is only accurate near the distribution it was trained on, so the KL term keeps the policy where the reward can be trusted and stops it from exploiting RM errors.",
+          "text": "It stops the policy from exploiting reward-model errors far from the reference.",
           "correct": true,
-          "why": "Correct. Far from $\\pi_{\\text{ref}}$ the RM is extrapolating, and the policy finds outputs it overrates (reward hacking). The KL term also preserves fluency and stops collapse to one output."
+          "why": "Correct. The reward model is only accurate near the distribution it was trained on. Far from $\\pi_{\\text{ref}}$ the RM is extrapolating, and the policy finds outputs it overrates (reward hacking). The KL term also preserves fluency and stops collapse to one output."
         },
         {
-          "text": "It replaces the need for a value model.",
+          "text": "It replaces the value model, because the KL penalty already acts as a baseline.",
           "correct": false,
-          "why": "PPO still uses a value model for advantages; the KL term enters as a per-token reward. Removing the value model is GRPO's idea (M17), and it is not related to the KL term."
+          "why": "The KL penalty is a cost added to the reward, not a baseline. PPO still uses a value model for advantages; the KL term enters as a per-token reward. Removing the value model is GRPO's idea (M17), and it is not related to the KL term."
         },
         {
-          "text": "It makes the reward model's scores comparable across prompts.",
+          "text": "It makes the reward model's scores comparable across prompts, so no prompt dominates the batch.",
           "correct": false,
           "why": "The KL term is about the policy's distribution, not about calibrating the RM. Reward normalization is a separate implementation detail."
         }
@@ -134,17 +134,17 @@
           "why": "$Z(x) = \\sum_y \\pi_{\\text{ref}}(y \\mid x) e^{r(x,y)/\\beta}$ is generally not 1; it depends on the reward. It is not computed because it cancels, not because it is trivial."
         },
         {
-          "text": "Because the Bradley-Terry model uses only the difference of rewards for the same prompt, and $\\beta \\log Z(x)$ is the same for both responses, so it cancels.",
+          "text": "Because $\\beta \\log Z(x)$ is equal for both responses and cancels in $r_w - r_l$.",
           "correct": true,
-          "why": "Correct. Both responses share prompt $x$, so the $\\beta \\log Z(x)$ terms are equal and subtract away."
+          "why": "Correct. The Bradley-Terry model uses only the difference of rewards for the same prompt. Both responses share prompt $x$, so the $\\beta \\log Z(x)$ terms are equal and subtract away."
         },
         {
-          "text": "Because DPO estimates $Z(x)$ by sampling from the policy during training.",
+          "text": "Because DPO estimates $Z(x)$ by sampling a few responses from the policy during training.",
           "correct": false,
           "why": "DPO does no sampling at all; it trains on fixed pairs. Avoiding sampling and the partition function is its main advantage."
         },
         {
-          "text": "Because $Z(x)$ is absorbed into $\\beta$, which is tuned as a hyperparameter.",
+          "text": "Because $Z(x)$ is absorbed into $\\beta$, which is tuned per run as a hyperparameter anyway.",
           "correct": false,
           "why": "$\\beta$ is a fixed constant shared by all prompts, while $Z(x)$ differs per prompt. One constant cannot absorb a per-prompt quantity."
         }
@@ -159,22 +159,22 @@
       "prompt": "You raise DPO's $\\beta$ from 0.1 to 0.5 and keep everything else the same. What do you expect?",
       "options": [
         {
-          "text": "The policy moves further from the reference, because preferences are weighted 5× more.",
+          "text": "The policy moves further from the reference, because each preference pair now counts 5× more in the loss.",
           "correct": false,
           "why": "This reads $\\beta$ as a preference strength. It is the KL coefficient: a larger $\\beta$ saturates the sigmoid with smaller log-ratio changes, so the loss vanishes sooner and the policy moves less."
         },
         {
-          "text": "The loss reaches near zero with smaller changes in log-ratios, so the policy stays closer to the reference.",
+          "text": "The policy stays closer to the reference, because the loss saturates at smaller log-ratio gaps.",
           "correct": true,
-          "why": "Correct. With $h = \\beta \\times (\\text{log-ratio gap})$, a gap of 7 nats gives $h = 0.7$ at $\\beta = 0.1$ but $h = 3.5$ at $\\beta = 0.5$ (loss 0.03): the pair stops pushing."
+          "why": "Correct. With $h = \\beta \\times (\\text{log-ratio gap})$, the loss reaches near zero with smaller changes in log-ratios. A gap of 7 nats gives $h = 0.7$ at $\\beta = 0.1$ but $h = 3.5$ at $\\beta = 0.5$ (loss 0.03): the pair stops pushing."
         },
         {
-          "text": "Nothing, because $\\beta$ cancels in the gradient.",
+          "text": "Nothing changes, because $\\beta$ cancels out of the DPO gradient.",
           "correct": false,
           "why": "$\\beta$ multiplies the gradient and sets the per-example weight $\\sigma(\\hat{r}_l - \\hat{r}_w)$. It does not cancel."
         },
         {
-          "text": "The initial loss changes from 0.693 to a smaller value.",
+          "text": "The initial loss drops below 0.693, because $h$ starts larger for the same pair.",
           "correct": false,
           "why": "At initialization $\\pi_\\theta = \\pi_{\\text{ref}}$, so all log-ratios are 0 and $h = 0$ for any $\\beta$. The initial loss is always $\\ln 2 = 0.693$."
         }
@@ -189,22 +189,22 @@
       "prompt": "During DPO, the loss falls and reward accuracy rises to 85%, but you see that $\\log \\pi_\\theta(y_w \\mid x)$ for chosen responses has *decreased* by 15 nats on average. What is the best interpretation?",
       "options": [
         {
-          "text": "There is a sign bug: the loss must be increasing the rejected log-probs.",
+          "text": "There is a sign bug: the loss is raising the rejected log-probs and lowering the chosen ones.",
           "correct": false,
           "why": "Rising reward accuracy shows the margin is growing in the right direction. A falling chosen log-prob is a known property of DPO, not by itself a sign bug."
         },
         {
-          "text": "This is likelihood displacement: DPO only raises the gap, so both log-probs can fall as long as the rejected one falls faster; probability mass moves to other responses. Consider an NLL term on chosen responses and check generations.",
+          "text": "Likelihood displacement: DPO only widens the gap, so both log-probs can fall. Add an NLL term.",
           "correct": true,
-          "why": "Correct. The loss depends on $(\\log\\pi_w - \\log\\pi_{\\text{ref},w}) - (\\log\\pi_l - \\log\\pi_{\\text{ref},l})$ only. Llama 3 adds an NLL term (0.2) on chosen responses; DPO-Positive and APO address the same issue."
+          "why": "Correct. The loss depends on $(\\log\\pi_w - \\log\\pi_{\\text{ref},w}) - (\\log\\pi_l - \\log\\pi_{\\text{ref},l})$ only, so both log-probs can fall as long as the rejected one falls faster; probability mass moves to other responses. Llama 3 adds an NLL term (0.2) on chosen responses; DPO-Positive and APO address the same issue. Also check generations."
         },
         {
-          "text": "The reference model is being updated by mistake.",
+          "text": "The reference model is being updated by mistake, so the log-ratios drift and fake the margin.",
           "correct": false,
           "why": "A changing reference would shift the log-ratios, but the observation is about the policy's own log-prob, which DPO is free to lower. No reference update is needed to explain it."
         },
         {
-          "text": "It means $\\beta$ is too large.",
+          "text": "$\\beta$ is too large, which pushes the policy far from the reference.",
           "correct": false,
           "why": "Large $\\beta$ keeps the policy *closer* to the reference, which would make large drops in log-prob less likely, not more."
         }
@@ -249,22 +249,22 @@
       "prompt": "What failure of DPO does IPO's loss $\\left(h - \\frac{1}{2\\tau}\\right)^2$ (with $h$ the log-ratio gap) address?",
       "options": [
         {
-          "text": "When a pair is always preferred the same way, the Bradley-Terry likelihood is maximized only as the gap goes to infinity, so DPO keeps pushing and the KL anchor stops working; IPO regresses to a finite target gap.",
+          "text": "On deterministic preference pairs, DPO pushes the gap toward infinity; IPO targets a finite gap.",
           "correct": true,
-          "why": "Correct. With deterministic preferences $\\log\\sigma(h)$ keeps improving as $h \\to \\infty$. The squared loss has its minimum at $h = 1/(2\\tau)$ and pushes back beyond it."
+          "why": "Correct. With deterministic preferences the Bradley-Terry likelihood $\\log\\sigma(h)$ keeps improving as $h \\to \\infty$, so the KL anchor stops working. The squared loss has its minimum at $h = 1/(2\\tau)$ and pushes back beyond it."
         },
         {
-          "text": "DPO needs a reward model, and IPO removes it.",
+          "text": "DPO needs a separately trained reward model, and IPO removes it by using the policy itself.",
           "correct": false,
           "why": "DPO already has no explicit reward model; that is its main point. IPO keeps the reference model and pairs and changes only the loss shape."
         },
         {
-          "text": "DPO cannot use unpaired data; IPO can.",
+          "text": "DPO cannot use unpaired thumbs-up/down data; IPO scores single responses against a reference point.",
           "correct": false,
-          "why": "That describes KTO. IPO still uses paired preferences."
+          "why": "That describes KTO, which scores single responses against a reference point $z_0$. IPO still uses paired preferences."
         },
         {
-          "text": "DPO is biased toward long responses; IPO normalizes by length.",
+          "text": "DPO is biased toward long responses; IPO divides each log-ratio by the response length.",
           "correct": false,
           "why": "Length normalization is SimPO's and length-normalized DPO's fix. IPO's change is a bounded target, not a per-token average."
         }
@@ -279,22 +279,22 @@
       "prompt": "During PPO the training (proxy) reward rises steadily for 2,000 steps. Held-out human ratings rise until step 800, then fall. What is happening, and what is the right response?",
       "options": [
         {
-          "text": "The human raters are getting tired; trust the reward model and keep training.",
+          "text": "The human raters are getting tired and noisy; trust the reward model and keep training.",
           "correct": false,
           "why": "This trusts the proxy over the target. Gao et al. (2022) showed exactly this pattern with a gold reward: the proxy keeps rising while true quality peaks and falls."
         },
         {
-          "text": "The learning rate is too low; increase it to reach the higher reward faster.",
+          "text": "The learning rate is too low; raise it so the policy reaches the higher reward sooner.",
           "correct": false,
           "why": "A higher learning rate would reach the over-optimized region faster. The problem is the proxy diverging from the target, not speed."
         },
         {
-          "text": "Reward over-optimization: the policy has moved far enough from the reference that it exploits RM errors. Stop near the peak (by KL or held-out eval), raise the KL coefficient, or improve and refresh the RM.",
+          "text": "Reward over-optimization: the policy exploits RM errors. Stop near the peak or raise the KL.",
           "correct": true,
-          "why": "Correct. Goodhart's law: optimize a proxy hard and it stops tracking the target. A KL budget, early stopping on held-out evals, larger or ensembled RMs and on-policy RM refreshes are the standard fixes."
+          "why": "Correct. The policy has moved far enough from the reference that it exploits RM errors. Goodhart's law: optimize a proxy hard and it stops tracking the target. A KL budget, early stopping by KL or on held-out evals, larger or ensembled RMs and on-policy RM refreshes are the standard fixes."
         },
         {
-          "text": "The value model has diverged; reinitialize it from the reward model.",
+          "text": "The value model has diverged; reinitialize it from the reward model and resume from step 800.",
           "correct": false,
           "why": "A broken value model would show as unstable training reward, not a smooth rise. The divergence between proxy and true reward points at the reward model, not the critic."
         }
@@ -309,22 +309,22 @@
       "prompt": "Which description matches Constitutional AI (Bai et al., 2022)?",
       "options": [
         {
-          "text": "Humans write a list of principles; the model critiques and revises its own harmful responses for SFT, and then an AI labels preference pairs by the principles for RL.",
+          "text": "The model revises its own answers by written principles, then AI labels preference pairs for RL.",
           "correct": true,
-          "why": "Correct. Stage 1 (SL-CAI): critique and revision. Stage 2 (RL-CAI): AI preference labels → preference model → RL."
+          "why": "Correct. Humans write the list of principles. Stage 1 (SL-CAI): the model critiques and revises its own harmful responses, and the revisions are used for SFT. Stage 2 (RL-CAI): an AI labels preference pairs by the principles → preference model → RL."
         },
         {
-          "text": "A legal team reviews each training example for compliance before SFT.",
+          "text": "A legal team reviews every training example against a written constitution before SFT.",
           "correct": false,
           "why": "The 'constitution' is a short list of natural-language principles used by the model itself, not a human review process."
         },
         {
-          "text": "The model is trained with DPO on human-labeled harmlessness pairs.",
+          "text": "The model is trained with DPO on human-labeled harmlessness pairs that follow the principles.",
           "correct": false,
           "why": "The point of Constitutional AI is to replace human harmlessness labels with AI labels guided by principles."
         },
         {
-          "text": "Hard-coded filters block outputs that match banned keywords.",
+          "text": "Hard-coded filters block outputs that break the principles before they reach users.",
           "correct": false,
           "why": "Output filters are a deployment safeguard, not a training method. CAI changes the model's behavior through training."
         }
@@ -339,27 +339,27 @@
       "prompt": "Which statements are good reasons that on-policy (online or iterative) preference data tends to beat a single pass of offline DPO on a public preference set? Select all that apply.",
       "options": [
         {
-          "text": "On-policy samples contain your own model's typical errors, so the gradient fixes the failures your model actually makes.",
+          "text": "On-policy samples contain your own model's typical errors, so the gradient fixes failures it actually makes.",
           "correct": true,
           "why": "Correct. Offline pairs from other models rarely show your model's particular verbosity or hallucinations."
         },
         {
-          "text": "When both responses are very unlikely under the policy, DPO changes log-probs of text the model would never produce, which may not transfer to what it does produce.",
+          "text": "If both responses are unlikely under the policy, DPO tunes text the model would never produce.",
           "correct": true,
-          "why": "Correct. Off-policy pairs can be uninformative for the current policy's behavior."
+          "why": "Correct. DPO then changes log-probs of text the model would never produce, which may not transfer to what it does produce. Off-policy pairs can be uninformative for the current policy's behavior."
         },
         {
-          "text": "The RLHF objective takes its expectation over samples from the policy itself, so fixed data matches it only if it comes from near the optimal policy.",
+          "text": "The RLHF objective is an expectation over the policy's own samples, which fixed data does not match.",
           "correct": true,
-          "why": "Correct. DPO recovers the RLHF optimum under assumptions about data coverage that offline data often violates."
+          "why": "Correct. Fixed data matches the objective only if it comes from near the optimal policy. DPO recovers the RLHF optimum under assumptions about data coverage that offline data often violates."
         },
         {
-          "text": "On-policy data removes the need for any reward model or judge.",
+          "text": "On-policy data removes the need for any reward model, judge or labeler, so each round is cheaper.",
           "correct": false,
           "why": "The opposite: on-policy data must be labeled, by humans, a reward model, an LLM judge or a verifier, every round."
         },
         {
-          "text": "Offline DPO cannot use a KL penalty.",
+          "text": "Offline DPO cannot use a KL penalty, so it drifts; online data adds the missing anchor.",
           "correct": false,
           "why": "Offline DPO has an implicit KL anchor through $\\beta$ and the reference model. The issue is data distribution, not a missing KL term."
         }

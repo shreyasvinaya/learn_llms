@@ -5,25 +5,28 @@
       "id": "M12-q01",
       "type": "numeric",
       "difficulty": 1,
-      "prompt": "Using the Chinchilla rule of thumb of about 20 tokens per parameter, how many training tokens are compute-optimal for a 32B-parameter dense model? Give the answer in tokens.",
-      "answer": 640000000000.0,
+      "prompt": "Chinchilla's parametric fit $L(N, D) = E + A/N^{\\alpha} + B/D^{\\beta}$ has $\\alpha = 0.34$ and $\\beta = 0.28$. Minimizing it under $C = 6ND$ gives $N_{\\text{opt}} \\propto C^{a}$. What is the exponent $a$?",
+      "answer": 0.45,
       "tolerance": 0.02,
-      "unit": "tokens",
       "common_errors": [
         {
-          "value": 64000000000.0,
-          "why": "You lost a factor of 10 in the arithmetic: $20 \\times 32 \\times 10^9 = 6.4 \\times 10^{11}$ (640B), not 64B."
+          "value": 0.548,
+          "why": "That is $\\alpha/(\\alpha+\\beta)$, the exponent of $D_{\\text{opt}}$. The model-size exponent is $\\beta/(\\alpha+\\beta)$: when data returns fall off faster ($\\beta < \\alpha$), more of the budget goes to the model."
         },
         {
-          "value": 1.2288e+23,
-          "why": "That is the training compute $6ND$ for 32B on 640B tokens, in FLOPs. The question asks for tokens $D = 20N$."
+          "value": 0.5,
+          "why": "That is the IsoFLOP rule of thumb (grow $N$ and $D$ equally). The question asks for the exponent implied by the published parametric constants."
         },
         {
-          "value": 1600000000.0,
-          "why": "You divided by 20 instead of multiplying. Chinchilla-optimal data is about 20 tokens for every parameter."
+          "value": 0.73,
+          "why": "That is Kaplan et al.'s 2020 exponent, which came mostly from counting non-embedding parameters at small scale. It does not follow from Chinchilla's $\\alpha$ and $\\beta$."
+        },
+        {
+          "value": 0.824,
+          "why": "You computed $\\beta/\\alpha = 0.28/0.34$. Setting $dL/dN = 0$ gives $N^{\\alpha+\\beta} \\propto C^{\\beta}$, so divide by $\\alpha + \\beta$, not by $\\alpha$."
         }
       ],
-      "explanation": "$D = 20 N = 20 \\times 32 \\times 10^{9} = 6.4 \\times 10^{11}$ tokens (640B). Real 32B models are trained on 5-36T tokens, far past this, because a smaller over-trained model is cheaper to serve.",
+      "explanation": "Substitute $D = C/(6N)$ and set $dL/dN = 0$: $N^{\\alpha+\\beta} = \\frac{\\alpha A}{\\beta B}(C/6)^{\\beta}$, so $N_{\\text{opt}} \\propto C^{\\beta/(\\alpha+\\beta)} = C^{0.28/0.62} \\approx C^{0.45}$, close to Chinchilla's 0.46 and to the 0.50 of the IsoFLOP method. The data exponent is the rest, $\\alpha/(\\alpha+\\beta) \\approx 0.55$.",
       "ref": "Deriving the compute-optimal split"
     },
     {
@@ -52,7 +55,7 @@
           "why": "That is GPU-seconds. Divide by 3,600 to get GPU-hours."
         }
       ],
-      "explanation": "$C = 6 \\times 32\\times10^9 \\times 15\\times10^{12} = 2.88\\times10^{24}$ FLOPs. Effective rate per GPU $= 0.4 \\times 989\\times10^{12} = 3.96\\times10^{14}$ FLOP/s. GPU-seconds $= 7.28\\times10^{9}$; GPU-hours $= 2.02\\times10^{6}$. On 1,024 GPUs that is about 82 days; at \\$2/hour about \\$4M, before about 30% or more of real-world overhead (OLMo 3 32B needed about 35% more GPU-hours than its MFU estimate).",
+      "explanation": "$C = 6 \\times 32\\times10^9 \\times 15\\times10^{12} = 2.88\\times10^{24}$ FLOPs. Effective rate per GPU $= 0.4 \\times 989\\times10^{12} = 3.96\\times10^{14}$ FLOP/s. GPU-seconds $= 7.28\\times10^{9}$; GPU-hours $= 2.02\\times10^{6}$. On 1,024 GPUs that is about 82 days; at \\$2/hour about \\$4M. These are useful GPU-hours: divide by the goodput (plan 0.80) to get paid GPU-hours, about 2.5M here. OLMo 3 32B landed near 0.73.",
       "ref": "Worked example: a 32B model on 15T tokens"
     },
     {
@@ -117,24 +120,24 @@
       "prompt": "Kaplan et al. (2020) found $N_{\\text{opt}} \\propto C^{0.73}$; Chinchilla (2022) found $N_{\\text{opt}} \\propto C^{0.50}$. According to Pearce and Song (2024), what explains most of the difference?",
       "options": [
         {
-          "text": "Kaplan used a different tokenizer, so the exponents are not comparable",
+          "text": "Kaplan used a different tokenizer and dataset, so his loss units and exponents are not comparable",
           "correct": false,
-          "why": "Tokenizers change the constants and the loss units, but they were not the main source of the different allocation exponent in this analysis."
+          "why": "Tokenizer and data change the constants and the loss units, but in Pearce and Song's analysis they are not the main source of the different allocation exponent."
         },
         {
-          "text": "Kaplan counted only non-embedding parameters and fitted at small scale, where embeddings are a large fraction of the model; redoing Chinchilla's analysis that way gives Kaplan-like exponents",
+          "text": "Kaplan counted only non-embedding parameters and fitted at small scale, where embeddings are a big share",
           "correct": true,
-          "why": "Right. At small scale the embedding matrix is a big share of total parameters, and leaving it out biases the fitted exponent upward. Porian et al. add output-head compute, warmup and per-scale optimizer tuning as further factors."
+          "why": "Right. At small scale the embedding matrix is a big share of total parameters, and leaving it out biases the fitted exponent upward; redoing Chinchilla's analysis that way gives Kaplan-like exponents. Porian et al. add output-head compute, warmup and per-scale optimizer tuning."
         },
         {
-          "text": "Kaplan used much more compute than Chinchilla, so his law is more accurate at large scale",
+          "text": "Kaplan's runs used more compute than Chinchilla's, so his exponent is the reliable one at large scale",
           "correct": false,
           "why": "Chinchilla's experiments went to larger models and token counts, and the 70B-vs-280B Gopher result showed Kaplan's allocation was not optimal at that scale."
         },
         {
-          "text": "Chinchilla used mixture-of-experts models, which have different scaling",
+          "text": "Kaplan's cosine schedule was not matched to each run's length, which made his small runs look under-trained",
           "correct": false,
-          "why": "Both studies used dense transformers. MoE scaling is a separate question (M11)."
+          "why": "This is Chinchilla's own explanation, and it sounds right. But Porian et al. (2024) found a matched LR decay was not essential, and Pearce and Song trace most of the gap to counting non-embedding parameters at small scale."
         }
       ],
       "explanation": "The allocation exponent depends on how you count parameters and compute and how well each small run is tuned. The practical lesson: fit your own scaling law, count total parameters and total compute, and tune small runs properly.",
@@ -147,22 +150,22 @@
       "prompt": "Llama 3 405B started with a 4M-token batch and doubled it to 8M and then 16M tokens during training; DeepSeek-V3 ramped from 3,072 to 15,360 sequences. What is the main reason to ramp the batch instead of using the final size from step 1?",
       "options": [
         {
-          "text": "The critical batch size grows as the loss falls, so early in training a huge batch wastes tokens without reducing the number of steps much",
+          "text": "The critical batch size grows as the loss falls, so a huge early batch wastes tokens",
           "correct": true,
-          "why": "Right. Early on the true gradient is large relative to noise, so small batches already give good steps. As the loss falls the gradient noise scale grows, and larger batches become efficient."
+          "why": "Right. Early on the true gradient is large relative to the noise, so small batches already give good steps; a huge batch spends more tokens without cutting the steps much. As the loss falls the gradient noise scale grows, and larger batches become efficient."
         },
         {
-          "text": "Large batches use more GPU memory, so they only fit after the optimizer states shrink",
+          "text": "Large batches need more GPU memory, which only frees up once the optimizer states shrink",
           "correct": false,
           "why": "Optimizer states do not shrink during training, and batch size per GPU is usually fixed while the number of data-parallel replicas or accumulation steps changes. This confuses memory with optimization efficiency."
         },
         {
-          "text": "The learning rate warmup only works with small batches",
+          "text": "LR warmup only works with small batches, so the batch must stay small until it ends",
           "correct": false,
           "why": "Warmup works at any batch size. Batch ramps and LR warmup address different problems (gradient noise vs early instability), though both happen early."
         },
         {
-          "text": "Data at the start of training is lower quality, so it is shown in smaller batches",
+          "text": "Early training data is lower quality, so it is shown in smaller batches",
           "correct": false,
           "why": "Batch size does not control data quality. Data-mix changes (for example during the decay phase) are a separate tool."
         }
@@ -177,22 +180,22 @@
       "prompt": "Why have many 2024-2026 runs moved from cosine decay to a warmup-stable-decay (WSD) schedule?",
       "options": [
         {
-          "text": "WSD reaches a much lower final loss than a well-tuned cosine schedule",
+          "text": "WSD reaches a much lower final loss than a well-tuned cosine schedule at the same compute",
           "correct": false,
           "why": "Hägele et al. found constant LR plus a short cooldown matches cosine; it does not clearly beat it. The misconception is that WSD is chosen for a big loss gain."
         },
         {
-          "text": "WSD does not need a warmup",
+          "text": "WSD needs no warmup, so training starts at the full peak learning rate from step 1",
           "correct": false,
-          "why": "The W in WSD is warmup. Both schedules warm up."
+          "why": "The W in WSD is warmup. Both schedules warm up; full-size updates on step 1 can push the model into a bad region."
         },
         {
-          "text": "The total training length need not be fixed in advance: you can branch a short cooldown from any stable checkpoint, extend the run, and get several finished models (or scaling-law points) from one run",
+          "text": "You need not fix the run length in advance: branch a cooldown from any stable checkpoint",
           "correct": true,
-          "why": "Right. A cosine schedule is tied to one planned length; WSD's constant phase lets you decide later, and the decay phase is a natural place for mid-training on the best data."
+          "why": "Right. A cosine schedule is tied to one planned length; WSD's constant phase lets you branch cooldowns, extend the run and get several finished models (or scaling-law points) from one run. The decay phase is also a natural place for mid-training on the best data."
         },
         {
-          "text": "WSD uses a higher peak learning rate, which trains faster",
+          "text": "WSD's long constant phase allows a much higher peak learning rate than cosine, so it trains faster",
           "correct": false,
           "why": "The peak LR is tuned separately for either schedule. The difference is the shape after warmup, not the peak."
         }
@@ -207,14 +210,14 @@
       "prompt": "Why does fp16 mixed-precision training need loss scaling, while bf16 training does not?",
       "options": [
         {
-          "text": "bf16 has more mantissa bits than fp16, so small gradients are represented exactly",
+          "text": "bf16 has more mantissa bits than fp16, so small gradients are stored exactly and need no scaling",
           "correct": false,
           "why": "It is the reverse: bf16 has 7 mantissa bits, fp16 has 10. bf16 is less precise. The difference that matters is the exponent range."
         },
         {
-          "text": "bf16 has the same 8-bit exponent as fp32, so tiny gradient values do not underflow to zero; fp16's 5-bit exponent cannot represent many small gradients without scaling them up first",
+          "text": "bf16 has fp32's 8-bit exponent, so small gradients do not underflow as in fp16's 5-bit range",
           "correct": true,
-          "why": "Right. fp16's smallest normal value is about $6\\times10^{-5}$. Loss scaling multiplies the loss so gradients land in range, then divides before the update. bf16's range equals fp32's, so this is unnecessary."
+          "why": "Right. fp16's smallest normal value is about $6\\times10^{-5}$, so many gradients flush to zero. Loss scaling multiplies the loss so gradients land in range, then divides before the update. bf16's range equals fp32's, so this is unnecessary."
         },
         {
           "text": "bf16 training keeps everything in fp32 internally, so it is not really low precision",
@@ -222,7 +225,7 @@
           "why": "bf16 matmul inputs, activations and gradients really are 16-bit. Only master weights and some reductions stay in fp32, in both bf16 and fp16 recipes."
         },
         {
-          "text": "Loss scaling is needed to prevent overflow, and bf16 cannot overflow",
+          "text": "Loss scaling stops large gradients from overflowing, and bf16 cannot overflow",
           "correct": false,
           "why": "Loss scaling addresses underflow (values too small). Dynamic scaling does lower the scale when it sees overflow, but that is a side effect. bf16 can also overflow, just at the same huge values as fp32."
         }
@@ -237,19 +240,19 @@
       "prompt": "You tuned Adam on a 256-wide proxy and found the best learning rate $\\eta$. Under muP you now train a 4,096-wide model. What learning rate do the hidden weight matrices (attention and MLP) get?",
       "options": [
         {
-          "text": "$\\eta$, unchanged: muP makes all hyperparameters identical across widths",
+          "text": "$\\eta$, unchanged: under muP every hyperparameter, per-layer LRs included, is the same at any width",
           "correct": false,
           "why": "The *tuned* base value $\\eta$ transfers, but muP applies it through width-dependent per-layer scaling. For Adam, hidden weights get $\\eta/\\text{fan\\_in}$, i.e. $\\eta$ divided by the width multiplier relative to the base."
         },
         {
-          "text": "$\\eta \\times 16$, because a wider model needs bigger updates",
+          "text": "$\\eta \\times 16$, because wider models need bigger updates",
           "correct": false,
           "why": "Wider matrices sum more coordinates, so the same per-entry Adam update changes the output more. The LR must go down with width, not up."
         },
         {
-          "text": "$\\eta / 16$, because Adam's hidden-weight LR scales as $1/\\text{fan\\_in}$ and the width multiplier is $4096/256 = 16$",
+          "text": "$\\eta / 16$: hidden-weight Adam LRs scale as $1/\\text{fan\\_in}$; the width multiplier is 16",
           "correct": true,
-          "why": "Right. Each layer's output change from an Adam step grows with fan_in, so muP divides the hidden LR by the width multiplier to keep updates $\\Theta(1)$. Embedding and bias LRs stay at $\\eta$."
+          "why": "Right. The width multiplier is $m = 4096/256 = 16$. Each layer's output change from an Adam step grows with fan_in, so muP divides the hidden LR by $m$ to keep updates $\\Theta(1)$. Embedding and bias LRs stay at $\\eta$."
         },
         {
           "text": "$\\eta / 4$, the square root of the width multiplier, as in standard $1/\\sqrt{d}$ initialization",
@@ -272,12 +275,12 @@
           "why": "Correct: Fprop, Dgrad and Wgrad all use FP8 inputs."
         },
         {
-          "text": "Activations are scaled per $1\\times128$ tile and weights per $128\\times128$ block, so one outlier only affects its own tile",
+          "text": "Activations get one scale per $1\\times128$ tile and weights one per $128\\times128$ block",
           "correct": true,
-          "why": "Correct. Fine-grained scaling is the key idea: per-tensor scaling lets one outlier crush all other values to zero in E4M3."
+          "why": "Correct. Fine-grained scaling is the key idea: with per-tensor scaling one outlier crushes all other values to zero in E4M3; per tile it only affects its own tile."
         },
         {
-          "text": "Partial sums are promoted to fp32 every 128 elements because the Tensor Cores keep only about 14 bits during FP8 accumulation",
+          "text": "Partial sums are promoted to fp32 every 128 elements, since FP8 accumulation keeps about 14 bits",
           "correct": true,
           "why": "Correct. Accumulating long dot products in about 14 bits loses accuracy; periodic fp32 promotion fixes it."
         },
@@ -287,7 +290,7 @@
           "why": "These sensitive components stay in BF16/fp32, as do master weights and gradients. FP8 is used where it is safe: the big linear-layer GEMMs."
         },
         {
-          "text": "Loss scaling is used because FP8 has a smaller range than BF16",
+          "text": "Loss scaling is used, as in fp16 training, because FP8's range is even smaller than BF16's",
           "correct": false,
           "why": "DeepSeek-V3 handles range with fine-grained per-tile scaling factors, not a global loss scale. Global loss scaling would not solve per-tensor outlier problems."
         },
@@ -307,22 +310,22 @@
       "prompt": "PaLM adds a z-loss $10^{-4}(\\log Z)^2$ (OLMo 2 uses the same term with weight $10^{-5}$), where $Z = \\sum_j e^{z_j}$ over the output logits. What does it do?",
       "options": [
         {
-          "text": "It sharpens predictions by making the model more confident",
+          "text": "It sharpens predictions by pushing more probability onto the model's top token",
           "correct": false,
           "why": "The z-loss does not target confidence. Because softmax is shift-invariant, it can push $\\log Z$ toward 0 by shifting all logits together, leaving the probabilities nearly unchanged."
         },
         {
-          "text": "It keeps the softmax normalizer $\\log Z$ near 0, stopping the logits from drifting to large values that hurt numerical precision and stability",
+          "text": "It keeps the log-normalizer $\\log Z$ near 0, so the logits cannot drift to large values",
           "correct": true,
-          "why": "Right. Nothing in cross-entropy fixes the overall logit offset; drift wastes bf16 precision and is linked to output-logit divergence. A tiny quadratic penalty pins it."
+          "why": "Right. Nothing in cross-entropy fixes the overall logit offset; drift wastes bf16 precision and is linked to output-logit divergence. A tiny quadratic penalty pins it without changing the predicted distribution much."
         },
         {
-          "text": "It is a regularizer that replaces weight decay",
+          "text": "It is a cheaper regularizer that replaces weight decay on the output layer",
           "correct": false,
           "why": "Weight decay acts on weights; z-loss acts on one scalar per token (the log-normalizer). Runs use both."
         },
         {
-          "text": "It balances the load across vocabulary tokens like an MoE balance loss",
+          "text": "It balances how often each vocabulary token is predicted, like an MoE load-balancing loss",
           "correct": false,
           "why": "The router z-loss in MoE (M11) uses the same formula on router logits, but neither version balances load. This confuses the two MoE losses."
         }
@@ -403,22 +406,22 @@
       "prompt": "DeepSeek-V3 trains with one multi-token prediction (MTP) module ($D = 1$, weight $\\lambda = 0.3$ then $0.1$). What happens to that module at inference?",
       "options": [
         {
-          "text": "It must always run, because the main model was trained to depend on it",
+          "text": "It must always run, because the main model was trained to depend on its hidden states",
           "correct": false,
           "why": "The main model's next-token head is complete on its own; the MTP module only adds a training loss on top of the main model's hidden states. It can be dropped."
         },
         {
-          "text": "It can be dropped at no cost, or kept as a speculative-decoding draft: DeepSeek reports the second token is accepted 85-90% of the time, giving about 1.8x tokens per second",
+          "text": "It can be dropped at no cost, or kept as a speculative-decoding draft",
           "correct": true,
-          "why": "Right. MTP's main purpose was a denser training signal; its reuse for speculative decoding is a bonus (M19)."
+          "why": "Right. MTP's main purpose was a denser training signal, so the module can be dropped. Kept, it drafts the second token, which DeepSeek reports is accepted 85-90% of the time: about 1.8x tokens per second (M19)."
         },
         {
-          "text": "It replaces the main output head because it is more accurate",
+          "text": "It replaces the main output head, because its denser training signal makes it more accurate",
           "correct": false,
           "why": "The MTP module predicts a token further ahead, which is harder; it shares the main model's output head and is less accurate than the next-token prediction."
         },
         {
-          "text": "It makes the model generate two tokens per step without verification",
+          "text": "It lets the model emit two tokens per step without verification",
           "correct": false,
           "why": "Emitting unverified extra tokens would change the output distribution. Speculative decoding verifies the drafted token with the main model."
         }
@@ -447,9 +450,9 @@
       "type": "free",
       "difficulty": 3,
       "prompt": "Three weeks into your 32B run (bf16, AdamW, peak LR $3\\times10^{-4}$, no QK-norm, no z-loss), the gradient norm starts spiking every few thousand steps, and one spike sends the loss from 2.1 to 3.4 and it does not come back. Describe what you would do now, what you would check to find the cause, and what you would have done before the run to prevent it.",
-      "reference_answer": "Now: stop the run, restart from a checkpoint about 100 steps before the spike began, and skip the next few hundred batches (PaLM's restart-and-skip). If spikes keep returning, lower the LR modestly from that point (e.g. 10-30%) and consider resuming with QK-clip-style weight rescaling or by adding a z-loss, accepting a small recipe change mid-run. Diagnosis: look at per-layer gradient norms to find which layers blow up first; check max attention logits per layer (attention logit growth) and the output log-normalizer log Z (output logit divergence); check Adam state (epsilon too large, beta2 too high for sudden gradient changes); check whether the spiking batches contain degenerate data such as long repeated n-grams, but also replay those batches from an earlier checkpoint, because PaLM found spikes are usually not caused by the data alone. Prevention: use QK-norm (or QK-clip for MLA), a z-loss (1e-4 in PaLM, 1e-5 in OLMo 2), an initialization tested for stability at small scale (OLMo 2: plain normal init with std 0.02), no weight decay on embeddings, Adam epsilon 1e-8, gradient clipping at 1.0, adequate warmup; filter repeated n-gram documents; stress-test at small scale by raising the LR 2-4x (Wortsman et al.) and keep only recipes that stay stable; and monitor gradient-norm spike score, max attention logits and log Z with automatic alerts, with frequent asynchronous checkpoints so a rollback costs little.",
+      "reference_answer": "Now: the loss did not recover, so stop and rewind to the last good checkpoint a few hundred steps before the spike, and re-run the same steps on fresh nodes. If the spike does not repeat, suspect hardware or silent data corruption and drain those nodes. If it repeats, inspect the batches through the data manifest and skip bad ones (PaLM's restart-and-skip). Since spikes keep returning every few thousand steps on different data, the recipe itself is unstable: lower the LR modestly from that point (e.g. 10-30%) and consider resuming with QK-clip-style weight rescaling or by adding a z-loss, accepting a small recipe change mid-run. Diagnosis: look at per-layer gradient norms to find which layers blow up first; check max attention logits per layer (attention logit growth) and the output log-normalizer log Z (output logit divergence); check Adam state (epsilon too large, beta2 too high for sudden gradient changes); check whether the spiking batches contain degenerate data such as long repeated n-grams, but also replay those batches from an earlier checkpoint, because PaLM found spikes are usually not caused by the data alone. Prevention: use QK-norm (or QK-clip for MLA), a z-loss (1e-4 in PaLM, 1e-5 in OLMo 2), an initialization tested for stability at small scale (OLMo 2: plain normal init with std 0.02), no weight decay on embeddings, Adam epsilon 1e-8, gradient clipping at 1.0, adequate warmup; filter repeated n-gram documents; stress-test at small scale by raising the LR 2-4x (Wortsman et al.) and keep only recipes that stay stable; and monitor gradient-norm spike score, max attention logits and log Z with automatic alerts, with frequent asynchronous checkpoints so a rollback costs little.",
       "rubric": [
-        "Immediate action: roll back to a checkpoint before the spike and skip the surrounding batches (and/or reduce LR if spikes repeat)",
+        "Immediate action: rewind to a good checkpoint before the spike and re-run on fresh nodes to separate hardware from data; skip bad batches; recurring spikes on different data call for recipe changes (lower LR, z-loss, QK-norm)",
         "Diagnosis covers model-state causes: attention logit growth, output logit / log Z drift, per-layer gradient norms",
         "Diagnosis also considers optimizer settings (epsilon, beta2, LR) and data, noting that replaying batches tests whether data alone is to blame",
         "Prevention names concrete recipe fixes: QK-norm or QK-clip, z-loss, initialization, gradient clipping, warmup, no embedding weight decay",
@@ -470,9 +473,9 @@
           "why": "Muon orthogonalizes 2-D hidden matrices; embeddings, the output head and norm gains stay on AdamW in the published recipes (DeepSeek-V4, Qwen3.8-Next), and Qwen also keeps routers and output gates on AdamW. And an LR/batch law fitted for AdamW is not valid for Muon."
         },
         {
-          "text": "Use Muon for 2-D hidden matrices and AdamW for embeddings, head, norms and gates; scale Muon's update RMS (DeepSeek-V4: 0.18) so AdamW-style LRs are a sane start; then refit LR and batch size on small proxies",
+          "text": "Muon for 2-D hidden matrices, AdamW for embeddings, head, norms and gates; match update RMS; refit LR and batch laws",
           "correct": true,
-          "why": "Right. This is the 2026 production split. RMS matching makes old settings a reasonable start, but Qwen found the optimum moved to larger batch sizes and learning rates, so refit the law."
+          "why": "Right. This is the 2026 production split. DeepSeek-V4 scales Muon's update RMS to 0.18 so AdamW-style LRs are a sane start, but Qwen found the optimum moved to larger batch sizes and learning rates, so refit the law on small proxies."
         },
         {
           "text": "Keep everything the same: the optimizer does not change the optimal learning rate or batch size",

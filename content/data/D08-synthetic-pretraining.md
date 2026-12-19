@@ -13,7 +13,7 @@
 
 ## Watch first
 
-- [Best of 2024: Synthetic Data / Smol Models, Loubna Ben Allal, HuggingFace [LS Live! @ NeurIPS 2024]](https://www.youtube.com/watch?v=AjmdDy7Rzx0) — Latent Space, ~28 min. A dense tour of synthetic data in pretraining: model-collapse concerns, rephrasing vs textbook generation, Cosmopedia and FineWeb-Edu. The best overview to start with.
+- **Core:** [Best of 2024: Synthetic Data / Smol Models, Loubna Ben Allal, HuggingFace [LS Live! @ NeurIPS 2024]](https://www.youtube.com/watch?v=AjmdDy7Rzx0) — Latent Space, ~28 min. A dense tour of synthetic data in pretraining: model-collapse concerns, rephrasing vs textbook generation, Cosmopedia and FineWeb-Edu. The best overview to start with.
 - [Textbooks Are All You Need](https://www.youtube.com/watch?v=24O1KcIO3FM) — Sebastien Bubeck, ~37 min. The Phi-1 and Phi-1.5 author on why "textbook quality" synthetic data lets small models punch above their size. Watch for how they force diversity in the prompts.
 - [Lessons from Generating 12 Trillion Synthetic Tokens — Bogdan Gaza, DatologyAI](https://www.youtube.com/watch?v=FQwTqUmcbRg) — AI Engineer, ~20 min. The engineering side: running rephrasing (BeyondWeb) at trillion-token scale with vLLM and Ray. Watch for throughput and failure handling.
 - [Stanford CS336 Language Modeling from Scratch | Spring 2026 | Lecture 14: Data](https://www.youtube.com/watch?v=5sxHosTLPF8) — Stanford Online (Percy Liang), ~84 min. Covers filtering, deduplication, mixing and synthetic data. Watch the synthetic data part for how it fits with filtering.

@@ -14,14 +14,14 @@
      "why": "Correct. The score function has zero mean under the policy, so any constant (or prompt-dependent) baseline drops out in expectation; it only changes the variance."
     },
     {
-     "text": "Because the baseline is usually small compared with the reward, so the bias is negligible.",
+     "text": "Because the baseline is usually small compared with the reward, so the bias it adds is negligible once you average many samples.",
      "correct": false,
      "why": "This treats the baseline as an approximation error. It is exact: the extra term is zero in expectation for any $b$ that does not depend on $y$, however large. A baseline that is a function of $y$ itself would bias the estimate."
     },
     {
-     "text": "Because subtracting a constant from the reward does not change which completion is best.",
+     "text": "Because subtracting a constant from every reward does not change which completion is best, so the policy still converges to the same optimal policy in expectation.",
      "correct": false,
-     "why": "True for the argmax, but not the reason. The question is about the gradient estimator; with a single sample, $R - b$ and $R$ give different gradients. Unbiasedness comes from $\\mathbb{E}[\\nabla \\log \\pi] = 0$."
+     "why": "True for the argmax, but not the reason. The question is about the gradient estimator; with a single sample, $R - b$ and $R$ give different gradients. A shared optimum says nothing about each gradient estimate. Unbiasedness comes from $\\mathbb{E}[\\nabla \\log \\pi] = 0$, which makes the extra term vanish exactly."
     },
     {
      "text": "Because PPO clipping removes the baseline's effect after the first gradient step.",
@@ -44,7 +44,7 @@
      "why": "Correct. $\\min(-1.5, -1.2) = -1.5$, the unclipped term, which depends on $\\theta$. PPO is pessimistic: a bad token that became more likely is always corrected."
     },
     {
-     "text": "It clips to $1.2 A = -1.2$, so the token gets no gradient.",
+     "text": "It clips to $1.2 A = -1.2$, because $\\rho_t = 1.5$ is outside $[0.8, 1.2]$, so the token gets no gradient for the rest of the batch.",
      "correct": false,
      "why": "This assumes clipping applies whenever $\\rho$ leaves $[1-\\epsilon, 1+\\epsilon]$. The min picks the smaller value; for $A<0$ and $\\rho > 1+\\epsilon$ the unclipped term is smaller, so it is used and the gradient flows."
     },
@@ -121,24 +121,24 @@
    "prompt": "In the original GRPO loss each sequence's token losses are averaged over its own length, $\\frac{1}{|o_i|}\\sum_t$. Compare two **wrong** answers to the same prompt (same negative advantage): one is 200 tokens, one is 2,000 tokens. What does this normalization do?",
    "options": [
     {
-     "text": "Each token of the 2,000-token answer is penalized 10 times less than each token of the 200-token answer, so long wrong answers are discouraged less.",
+     "text": "Each token of the long answer is penalized 10 times less, so long wrong answers are discouraged less.",
      "correct": true,
-     "why": "Correct. Per-token weight is $\\hat{A}/|o_i|$. This is the response-level length bias Dr. GRPO identified: wrong answers drift longer."
+     "why": "Correct. Per-token weight is $\\hat{A}/|o_i|$: $\\hat{A}/2{,}000$ vs $\\hat{A}/200$. This is the response-level length bias Dr. GRPO identified: wrong answers drift longer."
     },
     {
-     "text": "Both answers get the same per-token penalty, because they share the same advantage.",
+     "text": "Both answers get the same per-token penalty, because they share the same advantage and every token inherits it.",
      "correct": false,
      "why": "They share the advantage, but the $1/|o_i|$ factor divides it by different lengths. Equal per-token weight is what Dr. GRPO and DAPO's token-level loss give."
     },
     {
-     "text": "The long answer is penalized more in total, because it has more tokens.",
+     "text": "The long answer is penalized 10 times more in total, because each of its 2,000 tokens carries the advantage.",
      "correct": false,
      "why": "Its total penalty is $|o_i| \\times \\hat{A}/|o_i| = \\hat{A}$, the same as the short answer's. So the long answer is not penalized more in total, and much less per token."
     },
     {
-     "text": "It has no effect on length, because the reward does not depend on length.",
+     "text": "It has no effect on length, because the reward is 0 for both answers, so only correctness is learned.",
      "correct": false,
-     "why": "The reward does not, but the gradient weighting does. The loss aggregation alone creates a length preference, even with a length-blind reward."
+     "why": "Both rewards are 0, but the gradient weighting differs: the $1/|o_i|$ factor spreads the same penalty over 10 times more tokens. The loss aggregation alone creates a length preference, even with a length-blind reward."
     }
    ],
    "explanation": "With $\\frac{1}{|o_i|}$ averaging, every sequence contributes the same total weight $\\hat{A}_i$ spread over its tokens. Short correct answers get large per-token pushes; long wrong answers get small per-token penalties. Dr. GRPO divides by a constant (e.g. the max generation length) instead; DAPO divides by the total token count in the batch. Both remove the per-sequence length bias."
@@ -181,9 +181,9 @@
    "prompt": "Why does GSPO make RL more stable for Mixture-of-Experts models such as Qwen3-30B-A3B, compared with GRPO?",
    "options": [
     {
-     "text": "After a gradient step, the experts selected for the same tokens change (about 10% in the paper), so per-token ratios jump; GSPO's length-normalized sequence ratio is much less sensitive, so it does not need Routing Replay.",
+     "text": "Routing shifts after an update (about 10% of experts) make token ratios jump; a length-normalized sequence ratio averages them out, without Routing Replay.",
      "correct": true,
-     "why": "Correct. Token ratios multiply the routing noise into every token's weight; a geometric mean over the sequence averages it out, and the clip acts on the sequence."
+     "why": "Correct. In Qwen3-30B-A3B about 10% of the activated experts for the same tokens changed after one update. Token ratios multiply that routing noise into every token's weight; a geometric mean over the sequence averages it out, and the clip acts on the sequence."
     },
     {
      "text": "GSPO trains only the shared expert, so routing never changes.",
@@ -191,12 +191,12 @@
      "why": "GSPO changes the importance ratio and clipping, not which parameters are trained. All experts are still updated."
     },
     {
-     "text": "GSPO adds a load-balancing loss to the RL objective.",
+     "text": "GSPO adds a load-balancing loss to the RL objective, so the router keeps choosing the same experts after each update.",
      "correct": false,
      "why": "Load balancing is a pretraining concern (M11). GSPO's objective has no balancing term; its MoE benefit comes from the sequence-level ratio."
     },
     {
-     "text": "GSPO uses a larger clip range, so routing changes are never clipped.",
+     "text": "GSPO uses a much larger clip range than GRPO, so the big per-token ratio jumps caused by MoE routing changes are never clipped and no token loses its gradient.",
      "correct": false,
      "why": "The opposite: GSPO's clip range is tiny ($3\\times10^{-4}$ left, $4\\times10^{-4}$ right) because it applies to a length-normalized sequence ratio, which stays close to 1."
     }
@@ -291,22 +291,22 @@
    "prompt": "Process reward models beat outcome reward models at reranking solutions in 'Let's Verify Step by Step'. Why did DeepSeek-R1 still not use a PRM for RL training?",
    "options": [
     {
-     "text": "Steps are hard to define and label in free-form reasoning, and a model-based PRM invites reward hacking during long RL, for limited gain.",
+     "text": "Steps are hard to define and label in long free-form reasoning, and a learned PRM invites reward hacking during RL.",
      "correct": true,
-     "why": "Correct. These are the reasons R1 lists in 'unsuccessful attempts'. With long CoT, a PRM can also penalize the wrong-then-corrected steps that self-reflection produces."
+     "why": "Correct. These are the reasons R1 lists in 'unsuccessful attempts', for limited gain. With long CoT, a PRM can also penalize the wrong-then-corrected steps that self-reflection produces."
     },
     {
-     "text": "PRMs cannot be used with GRPO, which only accepts a single scalar reward per sequence.",
+     "text": "PRMs cannot be used with GRPO, which accepts only a single scalar reward per sequence and shares it across all tokens.",
      "correct": false,
      "why": "DeepSeekMath defines a process-supervision version of GRPO: each token's advantage is the sum of normalized step rewards from its step onward."
     },
     {
-     "text": "PRMs are only useful for code, not math.",
+     "text": "PRMs are only useful for code, where steps are explicit lines, not for math.",
      "correct": false,
      "why": "PRM800K and Math-Shepherd are both math. The issue is training-time robustness and labeling, not the domain."
     },
     {
-     "text": "Outcome rewards give denser feedback than process rewards.",
+     "text": "Outcome rewards give denser feedback than process rewards, so they learn faster from the same rollouts.",
      "correct": false,
      "why": "Backwards: process rewards are denser (per step). Outcome rewards are sparse but much harder to game when checked by a program."
     }
@@ -321,9 +321,9 @@
    "prompt": "You copy Kimi K3's effort-level rule: a trajectory whose token count exceeds $\\tau \\cdot b_0(x)$ gets reward $-1$, overriding the task reward. For one problem $b_0(x) = 6{,}000$ tokens and, for the high-effort expert, $\\tau = 1.5$. A sampled answer is **correct** and 9,500 tokens long; another is **wrong** and 4,000 tokens long. What rewards do they get, and what does the rule teach?",
    "options": [
     {
-     "text": "Correct 9,500-token answer: $-1$; wrong 4,000-token answer: 0. The model learns that finishing inside the budget comes before being right.",
+     "text": "Correct 9,500-token answer: $-1$; wrong 4,000-token answer: 0. Staying in budget comes before being right.",
      "correct": true,
-     "why": "Correct. The threshold is $1.5 \\times 6{,}000 = 9{,}000$ tokens. The override replaces the task reward, so an over-budget correct answer scores below a short wrong one; GRPO then pushes the policy toward answers that fit the budget."
+     "why": "Correct. The threshold is $1.5 \\times 6{,}000 = 9{,}000$ tokens. The override replaces the task reward, so an over-budget correct answer scores below a short wrong one; GRPO then pushes the policy toward answers that finish inside the budget before being right."
     },
     {
      "text": "Correct 9,500-token answer: $+1$; wrong 4,000-token answer: $-1$. The budget only applies to wrong answers.",
@@ -376,19 +376,19 @@
    "prompt": "Your GRPO run on a 30B-A3B MoE model (vLLM rollouts, Megatron trainer, BF16 everywhere, $\\pi_{\\text{old}}$ recomputed by the trainer) improves for about 100 steps, then the reward collapses. Logging shows the mean $|\\log\\pi_{\\text{train}} - \\log\\pi_{\\text{rollout}}|$ rising and a few tokens with ratios above 10. What is the most likely cause and the first fix?",
    "options": [
     {
-     "text": "Train-inference mismatch, mostly from MoE routing: rollout and trainer pick different experts for some tokens. Replay the rollout engine's routing in training and mask tokens whose train/rollout ratio leaves a band such as $[1/C, C]$.",
+     "text": "Train-inference mismatch from MoE routing: rollout and trainer pick different experts for some tokens. Replay the rollout routing; mask tokens whose ratio leaves $[1/C, C]$.",
      "correct": true,
      "why": "Correct. Routing flips are the main mismatch source for MoE (the R3 paper calls them the primary source of instability). Routing replay removes the source; IcePop-style masking or TIS limits what remains."
     },
     {
-     "text": "The KL coefficient is too low; raise $\\beta$ to 0.1 so the policy stays near the reference.",
+     "text": "The KL coefficient is too low: the policy drifts from the reference model, and the rollout/trainer gap grows with that drift. Raise $\\beta$ to 0.1 to keep the policy close to it.",
      "correct": false,
      "why": "The KL to $\\pi_{\\text{ref}}$ controls drift from the SFT model, not disagreement between two programs computing the same policy. The logged symptom is a rollout/trainer gap, which a KL penalty does not fix."
     },
     {
-     "text": "GRPO is unsuitable for MoE; switch to PPO with a value model.",
+     "text": "GRPO's per-token ratios are unsuitable for MoE; switch to PPO with a value model so the advantage no longer depends on token ratios.",
      "correct": false,
-     "why": "A critic does not make rollout and trainer probabilities agree. 2026 MoE flagships (DeepSeek-V4, GLM-5) run GRPO successfully once mismatch is corrected."
+     "why": "A critic changes the baseline, not the importance ratio, and it does not make rollout and trainer probabilities agree. 2026 MoE flagships (DeepSeek-V4, GLM-5) run GRPO successfully once mismatch is corrected."
     },
     {
      "text": "The learning rate is too high; halve it and rerun.",
@@ -416,9 +416,9 @@
      "why": "Correct. Otherwise the agent can learn to edit or special-case the tests: reward hacking."
     },
     {
-     "text": "Use a group baseline over several full trajectories for the same task.",
+     "text": "Use a group baseline over several full trajectories for the same task, or a learned critic.",
      "correct": true,
-     "why": "Correct. GRPO/RLOO-style baselines work at trajectory level for agents too."
+     "why": "Correct. GRPO/RLOO-style group baselines work at trajectory level for agents too; for very long, asynchronous trajectories a learned critic (as in GLM-5.2's SAO) can be cheaper. Group or critic is a workload choice; either is a valid baseline."
     },
     {
      "text": "Before RL, check every task: the tests must fail when the agent makes no edits and pass with the reference (gold) patch.",
@@ -436,7 +436,7 @@
      "why": "This invites a classic hack: many useless calls. Reward the outcome; at most penalize malformed calls."
     }
    ],
-   "explanation": "Agentic RL keeps the RLVR idea (outcome reward from a checker) but the trajectory interleaves model tokens and environment tokens. Mask environment tokens, sandbox the environment and protect the checker, validate each task (fails with no edits, passes with the gold patch) so the model is never rewarded only by hacking, compare whole trajectories within a group, and use asynchronous rollout to absorb very uneven trajectory lengths."
+   "explanation": "Agentic RL keeps the RLVR idea (outcome reward from a checker) but the trajectory interleaves model tokens and environment tokens. Mask environment tokens, sandbox the environment and protect the checker, validate each task (fails with no edits, passes with the gold patch) so the model is never rewarded only by hacking, get the baseline from a group of whole trajectories or from a learned critic (a workload choice), and use asynchronous rollout to absorb very uneven trajectory lengths."
   },
   {
    "id": "M17-q16",

@@ -13,15 +13,15 @@
 
 ## Watch first
 
+- **Core:** [Let's reproduce GPT-2 (124M)](https://www.youtube.com/watch?v=l8pRSuU81PU) — Andrej Karpathy, ~4 h. Jump to the training setup: AdamW betas, weight decay on 2D weights only, clipping at 1.0, warmup + cosine and gradient accumulation.
 - [Gradient descent, how neural networks learn | Deep Learning Chapter 2](https://www.youtube.com/watch?v=IHZwWFHWa-w) — 3Blue1Brown, ~21 min. The picture of a loss landscape and the negative gradient as the downhill direction.
 - [Adam Optimization Algorithm (C2W2L08)](https://www.youtube.com/watch?v=JXQT_vxqwIs) — Andrew Ng, DeepLearningAI, ~7 min. Adam as momentum + RMSProp, with bias correction; the neighbouring videos cover momentum and RMSProp.
-- [Let's reproduce GPT-2 (124M)](https://www.youtube.com/watch?v=l8pRSuU81PU) — Andrej Karpathy, ~4 h. Jump to the training setup: AdamW betas, weight decay on 2D weights only, clipping at 1.0, warmup + cosine and gradient accumulation.
 - [This Simple Optimizer Is Revolutionizing How We Train AI | Muon](https://www.youtube.com/watch?v=bO5nvE289ec) — Jia-Bin Huang, ~18 min. Orthogonalization via SVD vs Newton-Schulz, then exploding attention logits and MuonClip.
 - [Jeremy Bernstein - Depths of First Order Optimization](https://www.youtube.com/watch?v=4OAiakkmKQs) — Jeremy Bernstein, Cohere, ~48 min. The norm-based steepest-descent view behind Muon; watch after the Muon section.
 
 ## Loss landscapes and gradient descent
 
-Intuition: picture the loss $L(\theta)$ as terrain over parameter space; for a 32B model that space has $3.2 \times 10^{10}$ dimensions. You stand somewhere, cannot see the whole map, but can measure the local slope (the gradient, M01). You step downhill, measure again, repeat. This lesson is about how big a step to take and in which direction.
+Intuition: picture the loss $L(\theta)$ as terrain over parameter space; for a 32B model that space has $3.2 \times 10^{10}$ dimensions. You stand somewhere, cannot see the whole map, but can measure the local slope (the gradient, M01). This lesson is about how big a step to take and in which direction.
 
 ### The update rule
 
@@ -88,7 +88,7 @@ the ratio of total gradient variance to squared true-gradient norm $G = \nabla L
 - $B \ll B_{\text{crit}}$: doubling $B$ almost halves the number of steps to reach a given loss. Perfect scaling: same total compute, fewer sequential steps.
 - $B \gg B_{\text{crit}}$: doubling $B$ barely reduces the steps. You burn compute on redundant examples.
 
-The noise scale grows as the loss falls (the true gradient $\|G\|$ shrinks while the per-example variance does not), so the useful batch size grows during training. This is the reason for batch-size warmup: Llama 3 405B went 4M → 8M → 16M tokens; DeepSeek-V3 ramped from 3,072 to 15,360 sequences over the first 469B tokens. Zhang et al. (2024) found that critical batch size scales mainly with the amount of training data rather than model size, which is why runs over 15T+ tokens can use 60M+ token batches.
+The noise scale grows as the loss falls (the true gradient $\|G\|$ shrinks while the per-example variance does not), so the useful batch size grows during training. Hence batch-size warmup: Llama 3 405B went 4M → 8M → 16M tokens; DeepSeek-V3 ramped from 3,072 to 15,360 sequences over the first 469B tokens. Zhang et al. (2024) found that critical batch size scales mainly with the amount of training data rather than model size, which is why runs over 15T+ tokens can use 60M+ token batches.
 
 Batch-size warmup is a choice, not a law. Mistral Large 4 (2026) ramps in stages and retunes the learning rate at each stage. Qwen's Qwen3.8-Next report (Aug 2026) found that, with Muon and a more stable architecture, ramping from 6.3M to 25.2M tokens ended no better than using 25.2M from the start and took 18.8% more optimizer steps. The optimal batch size depends on optimizer and architecture, so measure it at small scale.
 
@@ -179,7 +179,7 @@ assert torch.allclose(p1, p2.detach(), atol=1e-6)
 
 ## Learning-rate schedules
 
-A fixed learning rate is a compromise: large is fast but noisy, small is precise but slow. Schedules go large early and small at the end.
+A fixed learning rate is a compromise: large is fast but noisy, small is precise but slow. Schedules start large and end small.
 
 ### Warmup
 
@@ -267,7 +267,7 @@ A loss spike is a sudden jump in training loss, sometimes recovering in a few hu
 - Data: OLMo 2 found that batches with long repeated n-gram sequences often preceded spikes, and filtered them.
 - Numerics: rare bf16 outliers inside Muon's Newton-Schulz iteration (Step 3.5 Flash, see "Muon in production").
 
-Fixes, in rough order of preference: architectural (QK-norm, z-loss and careful norms; M10), optimizer (lower peak LR, $\beta_2 = 0.95$, clipping, QK-Clip), data (filter repetitive junk), and operational (roll back to a checkpoint before the spike and skip the offending batches). DeepSeek-V3 reported no irrecoverable spikes and no rollbacks; Kimi K2 reported zero spikes over 15.5T tokens. 2026 reports clip more than the weight gradient: MAI Base 2 clips activation gradients at selected places (the benefit grew with scale), and Step 3.5 Flash bounded exploding activations in a few deep MoE experts only by clipping the experts' intermediate activations (weight clipping merely delayed the explosion).
+Fixes, in rough order of preference: architectural (QK-norm, z-loss and careful norms; M10), optimizer (lower peak LR, $\beta_2 = 0.95$, clipping, QK-Clip), data (filter repetitive junk), and operational (roll back to a checkpoint before the spike and skip the offending batches; M22 gives the full decision tree). DeepSeek-V3 reported no irrecoverable spikes and no rollbacks; Kimi K2 reported zero spikes over 15.5T tokens. 2026 reports clip more than the weight gradient: MAI Base 2 clips activation gradients at selected places (the benefit grew with scale), and Step 3.5 Flash bounded exploding activations in a few deep MoE experts only by clipping the experts' intermediate activations (weight clipping merely delayed the explosion).
 
 ### Optimizer state memory
 
@@ -302,7 +302,7 @@ $$\arg\min_{\|\Delta W\|_{\text{op}} \le \eta} \langle G, \Delta W\rangle = -\et
 
 because $\langle G, \Delta W\rangle = \mathrm{tr}(G^\top \Delta W) \ge -\|G\|_{*}\,\|\Delta W\|_{\text{op}}$ (the nuclear norm $\|G\|_* = \sum_i \sigma_i$ is the dual of the spectral norm), with equality at $\Delta W = -\eta UV^\top$. Muon is steepest descent with momentum under the spectral norm.
 
-Computing $UV^\top$ with an SVD is too slow on GPUs. Muon uses a Newton-Schulz iteration: an odd matrix polynomial $X \leftarrow aX + b(XX^\top)X + c(XX^\top)^2X$ that acts on each singular value as $\sigma \leftarrow a\sigma + b\sigma^3 + c\sigma^5$, pushing all of them toward 1 using only matmuls (fast in bf16, with a precision caveat covered below). After normalizing so $\sigma \le 1$, five iterations with tuned coefficients $(a, b, c) = (3.4445, -4.7750, 2.0315)$ do not land exactly on 1: they spread around it (about 0.7 to 1.15 in the example below). That turns out to work as well as exact orthogonalization.
+Computing $UV^\top$ with an SVD is too slow on GPUs. Muon uses a Newton-Schulz iteration: an odd matrix polynomial $X \leftarrow aX + b(XX^\top)X + c(XX^\top)^2X$ that acts on each singular value as $\sigma \leftarrow a\sigma + b\sigma^3 + c\sigma^5$, pushing all of them toward 1 using only matmuls (fast in bf16; precision caveat below). After normalizing so $\sigma \le 1$, five iterations with tuned coefficients $(a, b, c) = (3.4445, -4.7750, 2.0315)$ do not land exactly on 1: they spread around it (about 0.7 to 1.15 in the example below; about 0.68 to 1.2 in general). That turns out to work as well as exact orthogonalization.
 
 ```python
 import torch
@@ -365,13 +365,13 @@ Kimi K2 (Moonshot AI, July 2025; 1T total, 32B active parameters, 15.5T tokens) 
 
 - For each attention head $h$, track the maximum pre-softmax logit over the batch, $S^h_{\max} = \frac{1}{\sqrt{d}}\max_{i,j} q_i^h \cdot k_j^h$.
 - After each optimizer step, if $S^h_{\max} > \tau$ (they used $\tau = 100$), compute $\gamma_h = \tau / S^h_{\max}$ and multiply that head's query and key projection weights by $\sqrt{\gamma_h}$ each, so the logit (a product of $q$ and $k$) shrinks by $\gamma_h$. (For MLA, the shared rotary key is left alone and the head-specific rotary query is scaled by $\gamma_h$.)
-- It does not touch the forward or backward pass of the current step; it is a weight rescale that caps the source of the instability, per head, only where needed.
+- It does not touch the current step's forward or backward pass; it rescales weights to cap the source, per head, only where needed.
 
 Result: zero loss spikes over 15.5T tokens.
 
 ### Muon in production (2026)
 
-Within 18 months of Kimi K2, Muon became the default for the matrix weights of most open frontier models: GLM-5 and Step 3.5 Flash (Feb 2026), DeepSeek-V4 (Apr), Kimi K3 (Jul), Qwen3.8-Next/Qwen4 (Aug-Dec) and MiniMax-M4 (Dec 2026). Microsoft's closed MAI Base 2 (2.8T total, Oct 2026) uses it too. The reports agree on a recipe; each adds a refinement.
+Within 18 months of Kimi K2, Muon became the default for the matrix weights of most open frontier models: GLM-5 and Step 3.5 Flash (Feb 2026), DeepSeek-V4 (Apr), Kimi K3 (Jul), Qwen3.8-Next/Qwen4 (Aug-Dec) and MiniMax-M4 (Dec 2026). Microsoft's closed MAI Base 2 (2.8T total, Oct 2026) uses it too.
 
 Which parameters get Muon. Only linear maps on hidden states: attention Q/K/V/output and expert/MLP matrices. AdamW stays on the input embedding, the output head, RMSNorm gains and small gate or bias vectors, and in Qwen's and MiMo's recipes also on the MoE router. Qwen found Muon on the router destabilized early training: each router output is an independent expert score, so there is no shared matrix structure for orthogonalization to exploit.
 
@@ -454,6 +454,15 @@ Patterns to copy: weight decay 0.1 on matrices only, clip at 1.0, warmup, and a 
 - "Gradient clipping fixes loss spikes" → it caps one step's damage; spikes come from growing curvature, stale Adam statistics, numerics and bad data, which need their own fixes.
 - "Muon replaces AdamW everywhere, and its lower pretraining loss settles the choice" → Muon is for 2D hidden matrices (AdamW elsewhere), needs weight decay, RMS matching and logit control, and its edge can reverse after fine-tuning; compare after SFT.
 - "Optimizer memory scales with active parameters in MoE" → every expert has its own optimizer state; count total parameters.
+
+## Lab
+
+**L20 · Muon, muP and IsoFLOP Scaling** (`labs/l20_muon_mup_scaling/`). You build Muon with Newton-Schulz orthogonalization and race it against AdamW, then run a muP coordinate check and transfer the learning rate across widths. M12 uses the same lab for its IsoFLOP sweep.
+
+```bash
+uv run pytest tests/labs/test_l20_muon_mup_scaling.py                       # reference solution
+LAB_TARGET=exercise uv run pytest tests/labs/test_l20_muon_mup_scaling.py   # your attempt
+```
 
 ## Read more
 

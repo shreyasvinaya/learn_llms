@@ -13,7 +13,7 @@
 
 ## Watch first
 
-- [Stanford CS336 Language Modeling from Scratch | Spring 2025 | Lec. 2: Pytorch, Resource Accounting](https://www.youtube.com/watch?v=msHyYioAyNE) — Percy Liang, Stanford Online, ~79 min. Watch the tensor, einops and float-format parts (fp32/fp16/bf16/fp8) and the FLOP counting for matmuls.
+- **Core:** [Stanford CS336 Language Modeling from Scratch | Spring 2025 | Lec. 2: Pytorch, Resource Accounting](https://www.youtube.com/watch?v=msHyYioAyNE) — Percy Liang, Stanford Online, ~79 min. Watch the tensor, einops and float-format parts (fp32/fp16/bf16/fp8) and the FLOP counting for matmuls.
 - [The spelled-out intro to language modeling: building makemore](https://www.youtube.com/watch?v=PaCmpygFfXo) — Andrej Karpathy, ~118 min. Watch for broadcasting rules in practice, the negative log-likelihood loss and sampling from a categorical distribution with `torch.multinomial`.
 - [Matrix multiplication as composition | Chapter 4, Essence of linear algebra](https://www.youtube.com/watch?v=XkY2DOUCWMU) — 3Blue1Brown, ~10 min. The geometric picture of what a weight matrix does to a vector.
 - [Cross-entropy: Compression ratios as loss functions | Compression is Intelligence, part 2](https://www.youtube.com/watch?v=GlYgs6v2YfU) — 3Blue1Brown, ~34 min. Why the LLM loss is cross-entropy, and the link between loss in bits and compression.

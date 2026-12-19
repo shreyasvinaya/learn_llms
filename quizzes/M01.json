@@ -153,22 +153,22 @@
       "prompt": "In RL fine-tuning, the trainer recomputes the log-probabilities of tokens that an inference engine sampled, and the two disagree slightly. A 2025 paper fixed most of this by switching both from bf16 to fp16. Why does fp16 help here, when bf16 is the better choice for pretraining?",
       "options": [
         {
-          "text": "The mismatch is rounding error, and fp16 has 10 mantissa bits vs bf16's 7; a pretrained model's values already fit fp16's range, so its weakness does not bite",
+          "text": "fp16 has 3 more mantissa bits, so the two sides' rounding errors shrink",
           "correct": true,
-          "why": "Correct. Two kernels computing the same number round differently; fp16's step near 1 is $2^{-10}$ vs bf16's $2^{-7}$, so the two results agree about 8x more closely. Range (fp16's weakness) mainly hurts from-scratch pretraining."
+          "why": "Correct. The mismatch is rounding error: two kernels computing the same number round differently. fp16's step near 1 is $2^{-10}$ vs bf16's $2^{-7}$, so the two results agree about 8x more closely. A pretrained model's values already fit fp16's range, so fp16's weakness (range) mainly hurts from-scratch pretraining."
         },
         {
-          "text": "fp16 has a wider range than bf16, so large logits no longer overflow",
+          "text": "fp16 has a wider range than bf16, so large logits no longer overflow on either side",
           "correct": false,
           "why": "Reversed. fp16's max is 65,504; bf16's is about $3.4\\times10^{38}$. fp16 wins on precision, not range."
         },
         {
-          "text": "fp16 matmuls are faster, so rollouts finish before the policy changes",
+          "text": "fp16 matmuls are faster, so rollouts finish before the policy weights change",
           "correct": false,
           "why": "fp16 and bf16 have the same tensor-core throughput on H100-class GPUs. The fix is numerical agreement, not speed or staleness."
         },
         {
-          "text": "fp16 makes sampling deterministic, so the engine and trainer pick the same tokens",
+          "text": "fp16 makes sampling deterministic, so engine and trainer pick the same tokens",
           "correct": false,
           "why": "Sampled tokens are fixed data handed to the trainer; the problem is the probability each side assigns to them. Neither format makes sampling deterministic."
         }
@@ -208,22 +208,22 @@
       "prompt": "Why does a stable log-softmax compute $\\mathrm{LSE}(z) = m + \\log\\sum_j e^{z_j - m}$ with $m = \\max_j z_j$?",
       "options": [
         {
-          "text": "All exponents become $\\le 0$, so no term overflows, and the largest term is exactly 1, so the sum never underflows to 0",
+          "text": "All exponents become $\\le 0$ (no overflow) and the largest term is 1 (no $\\log 0$)",
           "correct": true,
           "why": "Correct. Both failure modes are removed: no $e^{x}$ with large $x$ (overflow) and no $\\log 0$ (the sum is at least 1)."
         },
         {
-          "text": "Subtracting the max makes the probabilities sum to 1",
+          "text": "Subtracting the max is what makes the probabilities sum to exactly 1",
           "correct": false,
           "why": "Softmax already sums to 1 for any logits; the shift is invariant ($e^{-m}$ cancels). The point is numerics, not normalization."
         },
         {
-          "text": "It changes the result slightly but the error is small enough to ignore",
+          "text": "It changes the result slightly, but the error is too small to matter",
           "correct": false,
           "why": "The identity is exact: $\\log\\sum e^{z_j} = m + \\log\\sum e^{z_j-m}$ algebraically. No approximation is involved."
         },
         {
-          "text": "It is only needed in fp16; in fp32 the naive formula is safe",
+          "text": "It is only needed in fp16 or bf16; in fp32 the naive formula is safe",
           "correct": false,
           "why": "fp32 $e^{x}$ overflows at $x \\approx 88.7$. LLM logits above that occur, especially in unstable runs, so the shift is needed in every precision."
         }
@@ -243,12 +243,12 @@
           "why": "True. Expand $\\sum p\\log(p/q) = \\sum p \\log p - \\sum p\\log q = -H(p) + H(p,q)$."
         },
         {
-          "text": "Minimizing cross-entropy $H(p_{\\text{data}}, q_\\theta)$ over $\\theta$ gives the same optimum as minimizing $\\mathrm{KL}(p_{\\text{data}}\\|q_\\theta)$",
+          "text": "Over $\\theta$, minimizing $H(p_{\\text{data}}, q_\\theta)$ and $\\mathrm{KL}(p_{\\text{data}}\\|q_\\theta)$ give the same optimum",
           "correct": true,
           "why": "True. They differ by $H(p_{\\text{data}})$, which does not depend on $\\theta$. So MLE is forward-KL minimization."
         },
         {
-          "text": "$\\mathrm{KL}(p\\|q) = \\mathrm{KL}(q\\|p)$ for all $p, q$",
+          "text": "$\\mathrm{KL}(p\\|q) = \\mathrm{KL}(q\\|p)$ for all $p, q$, since both measure the same gap between the two distributions",
           "correct": false,
           "why": "False. KL is asymmetric; the expectation is under the first argument. In the lesson's example $\\mathrm{KL}(P\\|Q) = 0.085$ but $\\mathrm{KL}(Q\\|P) = 0.092$ nats."
         },
@@ -258,7 +258,7 @@
           "why": "True. The average is under $q$, so $q$ is not penalized for ignoring parts of $p$, only for putting mass where $p$ is small: mode-seeking."
         },
         {
-          "text": "KL can be negative when $q$ fits the data better than $p$",
+          "text": "KL can be negative when $q$ fits the data better than $p$ does, so it is a signed score",
           "correct": false,
           "why": "False. By Gibbs' inequality KL is always $\\ge 0$, with equality only when $p = q$. Negative estimates come only from noisy sample estimators."
         }
@@ -273,22 +273,22 @@
       "prompt": "bf16 has fewer mantissa bits than fp16 (7 vs 10). Why did bf16, not fp16, become the default for LLM training?",
       "options": [
         {
-          "text": "bf16 keeps fp32's 8 exponent bits, so it has fp32's range; tiny gradients and large activations stay representable without loss scaling",
+          "text": "bf16 keeps fp32's 8 exponent bits, so it has fp32's range",
           "correct": true,
-          "why": "Correct. Training fails on range problems (inf, underflow to 0) far more than on the 3rd significant digit, which is noise that averages out."
+          "why": "Correct. With fp32's range, tiny gradients and large activations stay representable without loss scaling. Training fails on range problems (inf, underflow to 0) far more than on the 3rd significant digit, which is noise that averages out."
         },
         {
-          "text": "bf16 is more precise than fp16 for values near 1",
+          "text": "bf16 is more precise than fp16 for values near 1, so small updates survive",
           "correct": false,
           "why": "The reverse: bf16's epsilon is $2^{-7} \\approx 0.0078$, fp16's is $2^{-10} \\approx 0.00098$. bf16 gave up precision to gain range."
         },
         {
-          "text": "bf16 matmuls are twice as fast as fp16 matmuls on GPUs",
+          "text": "bf16 matmuls are twice as fast as fp16 matmuls on H100-class GPUs",
           "correct": false,
           "why": "On H100 they have the same tensor-core throughput. The win is numerical (no loss scaling, no overflow), not speed."
         },
         {
-          "text": "bf16 has a larger maximum value than fp32",
+          "text": "bf16 has a larger maximum value than fp32, so nothing overflows",
           "correct": false,
           "why": "bf16's max ($3.39 \\times 10^{38}$) is about equal to (slightly below) fp32's ($3.40 \\times 10^{38}$) because they share the exponent width."
         }
@@ -402,9 +402,9 @@
       "prompt": "A well-tuned pretraining run's loss flattens around 1.9 nats/token and will not go lower however long you train. What is the best explanation?",
       "options": [
         {
-          "text": "The loss is $H(p_{\\text{data}}) + \\mathrm{KL}(p_{\\text{data}}\\|q_\\theta)$; the entropy of real text is a floor no model can beat",
+          "text": "Loss = data entropy + KL, and the entropy of real text is a floor",
           "correct": true,
-          "why": "Correct. Even a perfect model pays the data's own uncertainty. Only the KL part can shrink."
+          "why": "Correct. The loss is $H(p_{\\text{data}}) + \\mathrm{KL}(p_{\\text{data}}\\|q_\\theta)$. Even a perfect model pays the data's own uncertainty; no model can beat that floor. Only the KL part can shrink."
         },
         {
           "text": "The optimizer is stuck in a local minimum; a better optimizer would reach 0",
@@ -412,12 +412,12 @@
           "why": "Zero loss would mean predicting every next token with certainty, which is impossible for text that is genuinely unpredictable. The floor is information-theoretic, not an optimization failure."
         },
         {
-          "text": "Cross-entropy is bounded below by 1 nat",
+          "text": "Cross-entropy over a large vocabulary is bounded below by 1 nat",
           "correct": false,
           "why": "Cross-entropy can be anywhere $\\ge 0$; its floor is the data entropy, which depends on the data, not a universal constant."
         },
         {
-          "text": "bf16 cannot represent losses below about 1.9",
+          "text": "bf16 cannot represent losses below about 1.9, so the logged loss stalls",
           "correct": false,
           "why": "bf16 represents small numbers fine (range down to $10^{-38}$); losses are also reduced in fp32. The plateau is not a precision artifact."
         }
@@ -465,22 +465,22 @@
       "prompt": "You sample next tokens from $\\mathrm{softmax}(z/\\tau)$. What happens as the temperature $\\tau \\to 0$?",
       "options": [
         {
-          "text": "Sampling approaches greedy decoding: almost all mass goes to the highest logit",
+          "text": "It approaches greedy decoding: the top logit gets almost all the mass",
           "correct": true,
           "why": "Correct. Dividing by a tiny $\\tau$ magnifies logit gaps, so the max logit's probability approaches 1."
         },
         {
-          "text": "The distribution approaches uniform over the vocabulary",
+          "text": "The distribution approaches uniform, so every token is about equally likely",
           "correct": false,
           "why": "That is $\\tau \\to \\infty$: dividing by a huge $\\tau$ squashes all logits toward 0, making them equal."
         },
         {
-          "text": "Nothing changes: softmax is invariant to scaling the logits",
+          "text": "Nothing changes, because softmax is invariant to scaling all logits",
           "correct": false,
           "why": "Softmax is invariant to adding a constant to the logits, not to multiplying them. Scaling changes the sharpness."
         },
         {
-          "text": "The probabilities stop summing to 1",
+          "text": "The probabilities stop summing to 1 and must be renormalized",
           "correct": false,
           "why": "Softmax always normalizes, whatever the temperature. Only the shape of the distribution changes."
         }

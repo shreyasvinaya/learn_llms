@@ -1,0 +1,443 @@
+{
+  "lesson": "M22",
+  "questions": [
+    {
+      "id": "M22-q01",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "Goodput: the formula",
+      "prompt": "Your ablations give MFU 0.37 for the 32B model, so $6ND/(P \\cdot \\text{MFU})$ says 2.19M H100-hours. You plan goodput 0.80. How many GPU-hours should the budget say you will pay for?",
+      "options": [
+        {
+          "text": "2.19M: MFU already includes every loss",
+          "correct": false,
+          "why": "This is the misconception that MFU covers failures and idle time. MFU only measures how well a healthy step uses the hardware; restarts, hangs, stalls and idle reserved days come on top and are counted by goodput."
+        },
+        {
+          "text": "1.75M: multiply by 0.80",
+          "correct": false,
+          "why": "Multiplying by goodput shrinks the bill, but losses make the bill bigger. Goodput is useful / paid, so paid = useful / goodput."
+        },
+        {
+          "text": "2.74M: divide by 0.80",
+          "correct": true,
+          "why": "Right. Paid GPU-hours = useful GPU-hours / goodput = 2.19M / 0.80 ≈ 2.74M."
+        },
+        {
+          "text": "2.41M: add the 10% restart budget",
+          "correct": false,
+          "why": "Adding only the restart budget (M13's 5-10%) treats failures as the whole loss. Checkpoint stalls, hangs, stragglers, evals, rewinds and idle reserved days also cost goodput; the course plans 0.80 overall."
+        }
+      ],
+      "explanation": "Goodput = useful training GPU-hours / paid GPU-hours, so paid = useful / goodput = 2.19M / 0.80 ≈ 2.74M (2.73M with unrounded inputs). MFU and goodput are separate factors: MFU is the efficiency of a healthy step, goodput is the share of paid hours that are healthy steps."
+    },
+    {
+      "id": "M22-q02",
+      "type": "numeric",
+      "difficulty": 2,
+      "ref": "Reservation math: a worked 32B example",
+      "prompt": "A 32B dense model ($N = 32 \\times 10^9$) trains on $D = 15 \\times 10^{12}$ tokens on H100s (peak 989 TFLOP/s dense BF16) at MFU 0.37 and planned goodput 0.80. How many **paid** GPU-hours does it need? Answer in millions of GPU-hours.",
+      "answer": 2.73,
+      "tolerance": 0.02,
+      "unit": "M GPU-hours",
+      "common_errors": [
+        {
+          "value": 2.19,
+          "why": "That is the useful GPU-hours, $6ND/(P \\cdot \\text{MFU})$. You forgot to divide by goodput 0.80."
+        },
+        {
+          "value": 1.75,
+          "why": "You multiplied by goodput instead of dividing. Losses make the bill larger: paid = useful / goodput."
+        },
+        {
+          "value": 2.53,
+          "why": "You used MFU 0.40 (the older M12 example). The course now plans MFU 0.35-0.38; with 0.37 the useful hours are 2.19M."
+        },
+        {
+          "value": 5.47,
+          "why": "That is the cost in millions of dollars at \\$2 per GPU-hour, not the GPU-hours."
+        }
+      ],
+      "explanation": "$6ND = 6 \\times 32\\times10^9 \\times 15\\times10^{12} = 2.88\\times10^{24}$ FLOPs. Useful GPU-hours $= 2.88\\times10^{24} / (989\\times10^{12} \\times 0.37 \\times 3600) = 2.19$M. Paid $= 2.19\\text{M} / 0.80 = 2.73$M GPU-hours, about \\$5.5M at \\$2."
+    },
+    {
+      "id": "M22-q03",
+      "type": "numeric",
+      "difficulty": 2,
+      "ref": "Idle cost: late or blocked runs",
+      "prompt": "You signed a take-or-pay reservation for 1,024 H100s at \\$2.50 per GPU-hour. At handover the data pipeline is not ready, and the cluster sits idle for 10 days. How much does the idle time cost, in US dollars?",
+      "answer": 614400,
+      "tolerance": 0.02,
+      "unit": "USD",
+      "common_errors": [
+        {
+          "value": 25600,
+          "why": "You forgot the 24 hours in a day: the price is per GPU-hour, so idle cost = GPUs × hours × price."
+        },
+        {
+          "value": 76800,
+          "why": "You counted 128 nodes instead of 1,024 GPUs. The price is per GPU-hour, and each node has 8 GPUs."
+        },
+        {
+          "value": 61440,
+          "why": "That is one day of idle time. Multiply by the 10 days."
+        },
+        {
+          "value": 491520,
+          "why": "That uses the course's \\$2 baseline. This contract is \\$2.50 per GPU-hour."
+        }
+      ],
+      "explanation": "Idle GPU-hours = 1,024 GPUs × 24 h × 10 days = 245,760. At \\$2.50 that is \\$614,400. The reservation clock starts at handover, not when you are ready, which is why launch gates are checked on the rehearsal cluster before the main reservation starts."
+    },
+    {
+      "id": "M22-q04",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "Idle cost: late or blocked runs",
+      "prompt": "Your 112-day reservation for the 32B run starts in six weeks, and the training team expects the launch code to be ready about 10 days after handover. Which action best protects the **main run's** goodput?",
+      "options": [
+        {
+          "text": "Fill the 10 idle days with extra 1B ablations and evals",
+          "correct": false,
+          "why": "Those hours are useful work, but not main-run training. The main run's useful hours stay the same while paid hours include the 10 days, so its goodput does not improve. It only softens the waste."
+        },
+        {
+          "text": "Pass the launch gates on the 7B rehearsal cluster before handover",
+          "correct": true,
+          "why": "Right. Moving the gates (correctness, checkpoint restore, data manifest, alerts) before handover lets the 32B start training soon after acceptance, so the paid days turn into useful hours."
+        },
+        {
+          "text": "Raise MFU from 0.37 to 0.40 with better kernels",
+          "correct": false,
+          "why": "This mixes up MFU and goodput. Higher MFU shortens training, but the 10 blocked days are still paid with no main-run progress. Goodput counts the idle time; MFU does not."
+        },
+        {
+          "text": "Checkpoint every 5 minutes so less work is lost later",
+          "correct": false,
+          "why": "Frequent checkpoints help only if saves are asynchronous and failures are frequent; they do nothing about the blocked days. Without async saves they add stalls and lower goodput."
+        }
+      ],
+      "explanation": "The blocked days cost 1,024 × 24 = 24,576 GPU-hours each (about \\$49K at \\$2) with zero main-run progress. Only starting the real training earlier recovers them. Running other work on the idle cluster is better than nothing, but it does not raise the main run's goodput."
+    },
+    {
+      "id": "M22-q05",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "DCGM diagnostics",
+      "prompt": "Your auto-restart loop should run a GPU check on every node before each job start, without adding much restart time. Which check fits?",
+      "options": [
+        {
+          "text": "`dcgmi diag -r 1`",
+          "correct": true,
+          "why": "Right. Level 1 runs software and driver checks in seconds (< 2.5 s on Hopper), cheap enough for every start."
+        },
+        {
+          "text": "`dcgmi diag -r 3`",
+          "correct": false,
+          "why": "Level 3 adds stress, power and NCCL tests and takes up to ~35 min on an 8-GPU node. It belongs in acceptance and after repairs, not in every restart."
+        },
+        {
+          "text": "`dcgmi diag -r 4`",
+          "correct": false,
+          "why": "Level 4 adds memtest and the pulse test and can take over 2 hours per node. Use it on suspect nodes, for example after a suspected SDC."
+        },
+        {
+          "text": "A full-cluster `all_reduce_perf`",
+          "correct": false,
+          "why": "A full-cluster bandwidth test needs all nodes for many minutes and repeats acceptance work. It is not a quick per-node health check."
+        }
+      ],
+      "explanation": "DCGM levels trade time for coverage: -r 1 (< 2.5 s) before every job, -r 3 (< 35 min on 8 GPUs) at acceptance and after repair, -r 4 (< 2.25 h) on suspect nodes."
+    },
+    {
+      "id": "M22-q06",
+      "type": "numeric",
+      "difficulty": 2,
+      "ref": "nccl-tests bus bandwidth",
+      "prompt": "`all_reduce_perf` on 4 nodes × 8 GPUs (32 ranks) reports that a 4 GB ($4 \\times 10^9$ bytes) all-reduce took 20 ms. What bus bandwidth (busbw) should it print, in GB/s?",
+      "answer": 387.5,
+      "tolerance": 0.02,
+      "unit": "GB/s",
+      "common_errors": [
+        {
+          "value": 200,
+          "why": "That is the algorithm bandwidth $S/t$. Bus bandwidth multiplies it by $2(n-1)/n$ so it can be compared with the link peak."
+        },
+        {
+          "value": 400,
+          "why": "You used a factor of exactly 2. The ring all-reduce factor is $2(n-1)/n = 2 \\times 31/32 = 1.9375$."
+        },
+        {
+          "value": 193.75,
+          "why": "You used $(n-1)/n$ without the 2. All-reduce is a reduce-scatter plus an all-gather, so each rank moves $2(n-1)/n$ of the data."
+        }
+      ],
+      "explanation": "algbw $= S/t = 4\\times10^9 / 0.020 = 200$ GB/s. busbw $= 200 \\times 2 \\times 31/32 = 387.5$ GB/s. With 8 × 400 Gb/s NICs per node the network ceiling is about 400 GB/s, so this is a healthy multi-node result."
+    },
+    {
+      "id": "M22-q07",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "nccl-tests bus bandwidth",
+      "prompt": "You run two-node `all_reduce_perf` (Ring) on all pairs of four new nodes. Large-message busbw: A-B 371, A-C 368, B-C 372, A-D 246, B-D 251, C-D 249 GB/s. What do you do?",
+      "options": [
+        {
+          "text": "Drain C and test it",
+          "correct": false,
+          "why": "C's pairs with A and B are normal; only C-D is slow. A node that is fine with every partner except one is not the problem."
+        },
+        {
+          "text": "Nothing: two-node results vary",
+          "correct": false,
+          "why": "Two-node runs can read *high* (tree algorithm), but a steady 33% drop on every pair with one node is not noise. It is the signature of a degraded node or link."
+        },
+        {
+          "text": "Drain D and check its NICs",
+          "correct": true,
+          "why": "Right. D is the only node in every slow pair. Drain it, then check its NICs and cables (`ib_write_bw`, switch counters) before it returns."
+        },
+        {
+          "text": "Tune NCCL settings for all nodes",
+          "correct": false,
+          "why": "Tuning shifts every pair together. Here three pairs are fine and every slow pair includes D, so the cause is hardware on D, not NCCL settings."
+        }
+      ],
+      "explanation": "Pairwise testing localizes faults: the bad node appears in every slow pair. D's pairs are about 250 GB/s against about 370 for the rest, so D is drained and its NICs and cables are tested."
+    },
+    {
+      "id": "M22-q08",
+      "type": "multi",
+      "difficulty": 2,
+      "ref": "Common Xid errors",
+      "prompt": "Your health checker sees each of these Xids once. Which should make automation **drain the node immediately** (remove it from scheduling until fixed)? Select all that apply.",
+      "options": [
+        {
+          "text": "Xid 48: uncorrectable (double-bit) ECC error",
+          "correct": true,
+          "why": "Correct. An uncorrectable memory error is a hardware fault; drain, reset, and contact the vendor if it recurs."
+        },
+        {
+          "text": "Xid 74: NVLink error",
+          "correct": true,
+          "why": "Correct. NVLink errors point to the link or the GPU at either end; drain the node and test NVLink. Remember the peer GPU may be the real culprit."
+        },
+        {
+          "text": "Xid 95: uncontained uncorrectable ECC error",
+          "correct": true,
+          "why": "Correct. NVIDIA says the GPU must be reset before applications can restart; drain until that is done."
+        },
+        {
+          "text": "Xid 43: GPU stopped processing after an application fault",
+          "correct": false,
+          "why": "NVIDIA classes Xid 43 as a user-application fault that leaves the GPU healthy. Draining here confuses software errors with hardware ones; restart the job."
+        },
+        {
+          "text": "Xid 63: ECC row-remapping event",
+          "correct": false,
+          "why": "Row remapping is the GPU repairing itself; the remap applies after the next reset. Schedule a reset at the next restart instead of draining now."
+        },
+        {
+          "text": "Xid 13: graphics engine exception, first time",
+          "correct": false,
+          "why": "Xid 13 is usually an application fault such as an out-of-bounds access. Draining on one occurrence treats a code bug as a hardware fault; test the GPU only if it repeats there with known-good code."
+        }
+      ],
+      "explanation": "Drain on hardware faults that make the GPU unsafe to use: 48 (uncorrectable ECC), 74 (NVLink), 95 (uncontained ECC, reset required); also 64 and 79. Xid 13, 31 and 43 are usually application faults: restart. Xid 63 and 94 call for a GPU reset at a convenient time."
+    },
+    {
+      "id": "M22-q09",
+      "type": "mcq",
+      "difficulty": 3,
+      "ref": "Hangs",
+      "prompt": "A 1,024-GPU job stops making progress with no Python error. After 10 minutes, ranks 0-1023 except 517 hit the NCCL watchdog timeout. Flight-recorder dumps show every rank except 517 entered all-reduce #88,123; rank 517's last entry is #88,122. Which node do you drain?",
+      "options": [
+        {
+          "text": "The node of the first rank to time out",
+          "correct": false,
+          "why": "This is the classic misconception: the ranks that time out are usually healthy and waiting. Meta's reliability study notes the rank that times out is often fully functional."
+        },
+        {
+          "text": "The node hosting rank 517",
+          "correct": true,
+          "why": "Right. Rank 517 never entered the collective everyone else is waiting in, so it (or its GPU, NVLink or NIC) is the stuck one. Drain its node and restart with a spare."
+        },
+        {
+          "text": "Rank 0's node, since it coordinates",
+          "correct": false,
+          "why": "In NCCL collectives there is no special coordinator rank whose failure shows up this way; rank 0 is waiting like the others. Its log is just the one people read first."
+        },
+        {
+          "text": "None: raise the timeout and resume",
+          "correct": false,
+          "why": "A longer timeout only wastes more time when a rank is truly stuck. Timeouts should be raised only to survive short link flaps, and the stuck rank's node still needs testing."
+        }
+      ],
+      "explanation": "In a hang, every healthy rank waits inside the collective and eventually times out. The flight recorder shows which rank never entered it; that rank's node is the suspect. Drain it, restart from the latest checkpoint on a hot spare, and test the node (DCGM, NVLink, NIC)."
+    },
+    {
+      "id": "M22-q10",
+      "type": "mcq",
+      "difficulty": 3,
+      "ref": "The four suspects",
+      "prompt": "Loss and grad norm spike at step 41,200 and do not recover. You rewind to step 40,800 and re-run the same batches on 16 fresh nodes. No spike this time. One rank's local gradient norm in the original run was 40× its peers. What is the most likely cause?",
+      "options": [
+        {
+          "text": "Bad data in the batches near step 41,200",
+          "correct": false,
+          "why": "If the batches were bad, the spike would come back when the same batches are replayed from the same checkpoint, on any hardware. It did not."
+        },
+        {
+          "text": "Hardware fault or silent data corruption on the original nodes",
+          "correct": true,
+          "why": "Right. Same checkpoint, same data, different nodes, no spike, plus one outlier rank: the computation was wrong on one GPU. Drain and deep-test those nodes."
+        },
+        {
+          "text": "State-dependent instability as in PaLM: the data and model state together",
+          "correct": false,
+          "why": "PaLM's state-dependent spikes repeat when you replay the same batches from the same checkpoint; they vanish only from an earlier checkpoint. Here the same checkpoint did not spike."
+        },
+        {
+          "text": "An unstable recipe: lower the LR and add z-loss",
+          "correct": false,
+          "why": "Recipe problems repeat on any hardware and keep coming back on different data. Changing the recipe here would treat a hardware fault as an optimization problem."
+        }
+      ],
+      "explanation": "The fresh-node re-run is the hardware test. If identical inputs from an identical checkpoint give a different result on other nodes, the original hardware computed something wrong. A per-rank gradient-norm outlier points to the GPU. Next: drain, `dcgmi diag -r 4`, burn-in with result checks, vendor ticket."
+    },
+    {
+      "id": "M22-q11",
+      "type": "mcq",
+      "difficulty": 3,
+      "ref": "The four suspects",
+      "prompt": "A spike at step 90,000 **does** repeat when you replay the same batches from the step-89,700 checkpoint on fresh nodes. It does **not** happen when you feed those same batches to the step-85,000 checkpoint. The documents look normal and per-document losses are ordinary. What is the best next step?",
+      "options": [
+        {
+          "text": "Delete the shards behind those batches from the corpus",
+          "correct": false,
+          "why": "This assumes 'spike = bad data'. The same batches were harmless from an earlier state, and the text is normal, so the data is not the problem by itself."
+        },
+        {
+          "text": "Drain the nodes that ran step 90,000",
+          "correct": false,
+          "why": "Fresh nodes reproduced the spike, which rules out a hardware fault on the original nodes."
+        },
+        {
+          "text": "Skip that window of batches and watch for recurrence",
+          "correct": true,
+          "why": "Right. This is PaLM's state-dependent pattern: data plus model state together. Rewind, skip a few hundred batches, continue, and watch whether spikes return on other data."
+        },
+        {
+          "text": "Restart the run from step 0 with QK-norm added",
+          "correct": false,
+          "why": "Changing the architecture is the answer when spikes keep returning on different data. One state-dependent spike that skip-and-restart can clear does not justify restarting a run that is 90,000 steps in."
+        }
+      ],
+      "explanation": "Repeats on fresh nodes: not hardware. Repeats from the same checkpoint but not from an earlier one, with normal data: state-dependent instability, which PaLM cleared by restarting ~100 steps back and skipping 200-500 batches. If spikes then recur on different data, it is the recipe: lower LR, z-loss, QK-norm, precision and epsilon checks."
+    },
+    {
+      "id": "M22-q12",
+      "type": "order",
+      "difficulty": 2,
+      "ref": "The spike decision tree",
+      "prompt": "Put the steps of the spike decision tree in order, for a spike that does not recover by itself and turns out to be caused by data.",
+      "items": [
+        "Alert fires: loss or grad norm above the threshold against the rolling window",
+        "Wait a short window (~200 steps) to see whether it recovers by itself",
+        "Stop and rewind to the last good checkpoint, some hundreds of steps back",
+        "Re-run the same steps with the same batches on fresh nodes",
+        "Inspect the batches through the data manifest",
+        "Skip the bad batches, fix the filter and record the skip in the manifest",
+        "Watch whether spikes recur later on different data"
+      ],
+      "explanation": "Detect, give it a short chance to recover, then rewind. The fresh-node re-run comes before any data work because it separates hardware from everything else. Only if the spike repeats do you pull the batches through the manifest; bad data is skipped and its filter fixed. Finally, spikes that return on different data mean the recipe is unstable and skipping is not enough."
+    },
+    {
+      "id": "M22-q13",
+      "type": "free",
+      "difficulty": 3,
+      "ref": "Where goodput goes",
+      "prompt": "Your team planned goodput 0.80 for the 32B run, but after the first 30 days the measured goodput is 0.72. Explain how you would find out where the missing goodput went and name the most likely fixes for each kind of loss.",
+      "reference_answer": "Goodput is useful GPU-hours (at the planned MFU) over paid GPU-hours, so I would split the paid hours into buckets from the event log and metrics. (1) Failures and restarts: count interruptions and, for each, the lost work since the last checkpoint plus detection and restart time; if restarts take 45 minutes instead of 15-20, fix container caching, checkpoint loading (one reader per data-parallel group) and add hot spares; if failure count is high, find lemon nodes and drain them. (2) Checkpoint stalls: measure stall per save and the interval; move to asynchronous saves and set the interval with Young's formula. (3) Hangs: time between last progress and timeout; tune the NCCL timeout and add a heartbeat watcher, and use flight-recorder dumps to drain the stuck node quickly. (4) Throughput below plan: compare per-rank compute time to find stragglers or degraded links (tokens/s vs rolling median, nccl-tests on suspect pairs), fix GC alignment. (5) Evals and maintenance: move evals off the training nodes. (6) Rewinds and diagnosis: count hours stopped for spikes; automate the spike tree. (7) Idle or bring-up days: if the run started late, that loss is already sunk; protect the end of the reservation with extension terms. Then re-forecast: with 0.72 the run needs about 11% more paid hours than planned, so check the reservation end date.",
+      "rubric": [
+        "Defines goodput as useful (planned-MFU) GPU-hours over paid GPU-hours and proposes splitting paid hours into loss buckets using logs/metrics",
+        "Covers failures/restarts with a concrete fix (faster restart, hot spares, lemon-node draining or auto-restart improvements)",
+        "Covers checkpoint stalls and hangs with concrete fixes (async checkpoints / Young interval; NCCL timeout, heartbeat, flight recorder)",
+        "Covers throughput losses below plan (stragglers, degraded links) with a detection method such as per-rank timing or nccl-tests",
+        "Mentions evals, rewinds or idle/bring-up time as goodput losses distinct from failures",
+        "Notes the budget consequence (more paid hours needed; check the reservation end date or extension)"
+      ],
+      "explanation": "The key idea is accounting: every paid hour is either useful training at planned MFU or a loss in a named bucket. Restarts are only one bucket; stalls, hangs, stragglers, evals, rewinds and idle days often add up to more. Measure each, fix the biggest first, and re-forecast the reservation."
+    },
+    {
+      "id": "M22-q14",
+      "type": "free",
+      "difficulty": 2,
+      "ref": "Launch gates: the go/no-go checklist",
+      "prompt": "Explain why a go/no-go checklist for the 32B run should include (a) a **correctness** gate where the exact launch code is configured as the 1B model, and (b) a **checkpoint-restore** gate. Give a numeric pass criterion for each.",
+      "reference_answer": "(a) No reference curve exists for the new 32B model, so its loss cannot prove the code is right. But the same code, configured as the 1B model already trained in ablations, must reproduce that 1B loss curve; bugs in data loading, masking, the LR schedule, the loss or parallel layout show up there for the cost of a 1B run instead of weeks of 32B compute. Pass: loss within about 0.02 nats of the 1B reference curve at the same token count, with no spikes. (b) The run will be interrupted dozens of times (0.5-0.8 failures per day on 1,024 GPUs), and every restart relies on the checkpoint holding model, optimizer, LR schedule, RNG and data-loader state. If restore is wrong, the run silently changes (repeated or skipped data, schedule jumps) after each failure. Pass: kill the job at a random step, auto-restart completes in 20 minutes or less, and the next 100 step losses match an uninterrupted run (bit-identical if deterministic, otherwise within about 1e-3); save stall 30 s or less.",
+      "rubric": [
+        "Explains that the 32B has no reference curve, so correctness is checked by matching the 1B reference with the same code",
+        "Names at least one class of bug the correctness gate catches (data loading, masking, schedule, loss, parallelism)",
+        "Gives a numeric threshold for the correctness gate (e.g. within ~0.02 nats at equal tokens)",
+        "Explains that frequent failures make restore correctness critical and that restore must cover optimizer, schedule, RNG and loader state",
+        "Gives a numeric restore criterion (restart time and matching losses after resume)"
+      ],
+      "explanation": "Both gates test things that are cheap to check before launch and very expensive to discover mid-run. The correctness gate validates the code path on a known curve; the restore gate validates the mechanism every one of the run's 50-80 restarts will depend on. Lab L18 builds exact resume at small scale."
+    },
+    {
+      "id": "M22-q15",
+      "type": "mcq",
+      "difficulty": 1,
+      "ref": "Alert thresholds",
+      "prompt": "Why does the lesson set the tokens/s alert at a drop of more than 5% below the 1-hour median (for 10 minutes), rather than at any drop above 1%?",
+      "options": [
+        {
+          "text": "Drops under 5% never cost any goodput, so they can be ignored",
+          "correct": false,
+          "why": "Small drops do cost goodput: 2-3% from stragglers and heat is a real budget line. The threshold is about alert noise, not about small losses being free."
+        },
+        {
+          "text": "Normal 1-2% swings, like Llama 3's daily heat effect, would cause false pages",
+          "correct": true,
+          "why": "Right. Llama 3 saw 1-2% throughput variation with time of day. A 1% threshold would fire constantly; 5% sits above normal noise."
+        },
+        {
+          "text": "Tokens/s cannot be measured more precisely than about 5% per step",
+          "correct": false,
+          "why": "Tokens/s is measured precisely every step. The limit is natural variation in the cluster, not measurement error."
+        },
+        {
+          "text": "MFU alerts already catch every throughput drop smaller than 5% of the median",
+          "correct": false,
+          "why": "MFU and tokens/s are the same signal scaled by a constant, so an MFU alert cannot catch what tokens/s misses. Small persistent drops are found by per-rank timing, not a second alert."
+        }
+      ],
+      "explanation": "Alerts must be rare enough that people act on them. Throughput naturally swings 1-2% (Llama 3: mid-day heat lowers GPU clocks), so a ticket at about 5% below the median for 10 minutes, plus a page for a sudden drop of about 20%, catches real stragglers and bad links without constant false alerts."
+    },
+    {
+      "id": "M22-q16",
+      "type": "numeric",
+      "difficulty": 1,
+      "ref": "Your run's failure rate",
+      "prompt": "Llama 3 405B had 419 unexpected interruptions in 54 days on 16,384 H100s. Assuming the failure rate per GPU-day is constant, how many unexpected failures per day should you expect on 1,536 GPUs?",
+      "answer": 0.727,
+      "tolerance": 0.03,
+      "unit": "failures/day",
+      "common_errors": [
+        {
+          "value": 7.76,
+          "why": "That is Llama 3's own rate (419 / 54) without scaling to your GPU count. Divide by 16,384 GPUs and multiply by 1,536."
+        },
+        {
+          "value": 0.809,
+          "why": "You used all 466 interruptions. The 47 planned ones (firmware, config changes) depend on your maintenance policy, not your GPU count; use the 419 unexpected ones."
+        },
+        {
+          "value": 0.485,
+          "why": "That is the rate for 1,024 GPUs. Scale to 1,536."
+        }
+      ],
+      "explanation": "Per GPU-day: $419 / 54 / 16{,}384 = 4.74 \\times 10^{-4}$. On 1,536 GPUs: $4.74 \\times 10^{-4} \\times 1{,}536 \\approx 0.73$ failures per day, one every ~33 hours. Meta's research-cluster rate (6.50 per 1,000 node-days) would give about 1.25 per day for 192 nodes, so plan a range."
+    }
+  ]
+}

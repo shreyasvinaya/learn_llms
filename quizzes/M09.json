@@ -174,7 +174,7 @@
           "why": "Tiling is exactly what lets FlashAttention handle any length exactly: it streams K/V blocks through SRAM and combines them with the online-softmax update. No low-rank step is involved."
         },
         {
-          "text": "It is exact: the online-softmax rescaling is an algebraic identity, so only rounding differs.",
+          "text": "It is exact: the online-softmax rescaling is an algebraic identity, so only floating-point rounding differs.",
           "correct": true,
           "why": "Correct. It changes how attention is computed (tiling, no $N \\times N$ matrix in HBM, recomputation in backward), not what is computed."
         }
@@ -312,7 +312,7 @@
           "why": "Causality comes from the recurrence itself: $S_t$ only contains tokens up to $t$. No mask is needed."
         },
         {
-          "text": "It erases a fraction $\\beta_t$ of the value currently stored at key $k_t$.",
+          "text": "It erases a fraction $\\beta_t$ of the value stored at key $k_t$, making room for the new value $\\beta_t v_t$.",
           "correct": true,
           "why": "Correct. $S_{t-1} k_t$ is the current read-out for $k_t$; subtracting $\\beta_t$ times it along $k_t$ and adding $\\beta_t v_t$ is one SGD step on $\\tfrac12\\lVert S k_t - v_t \\rVert^2$."
         },
@@ -407,7 +407,7 @@
           "why": "NSA is already a different (sparse) attention function regardless; this choice is about kernel efficiency, not exactness."
         },
         {
-          "text": "Each selected KV block is then loaded once, contiguously, for the whole group.",
+          "text": "Each selected KV block is then loaded from HBM once, as one contiguous chunk, for all query heads in the group.",
           "correct": true,
           "why": "Correct. NSA's point is that sparsity must be hardware-aligned: blockwise and shared within a group, or the theoretical FLOP savings do not become real speedups."
         }

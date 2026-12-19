@@ -13,9 +13,9 @@
 
 ## Watch first
 
+- **Core:** [Smol Training Playbook](https://www.youtube.com/watch?v=y9zOZHXo0eE) — Loubna Ben Allal at GPU MODE, ~86 min. Watch for how SmolLM3's web / code / math / multilingual shares were chosen with ablations and changed across training stages.
 - [Stanford CS25: V4 I Behind the Scenes of LLM Pre-training: StarCoder Use Case](https://www.youtube.com/watch?v=jm2hyJLFfN8) — Loubna Ben Allal (Hugging Face), Stanford Online, ~62 min. Watch the StarCoder part: how The Stack was sourced, license and opt-out handling, PII redaction and how a code model's data differs from a general model's.
 - [[GRPO Explained] DeepSeekMath: Pushing the Limits of Mathematical Reasoning in Open Language Models](https://www.youtube.com/watch?v=bAWV_yrqx4w) — Yannic Kilcher, ~69 min. Watch the first part on the iterative fastText recall loop that built the 120B-token DeepSeekMath Corpus from Common Crawl; skip GRPO for now (see M17).
-- [Smol Training Playbook](https://www.youtube.com/watch?v=y9zOZHXo0eE) — Loubna Ben Allal at GPU MODE, ~86 min. Watch for how SmolLM3's web / code / math / multilingual shares were chosen with ablations and changed across training stages.
 - [Stanford CS336 Language Modeling from Scratch | Spring 2025 | Lecture 13: Data 1](https://www.youtube.com/watch?v=WePxmeXU1xg) — Stanford Online (Percy Liang), ~79 min. Watch the tour of data sources: GitHub and The Stack, arXiv, Stack Exchange and books, with their licensing issues.
 
 ## Why these domains need their own pipelines

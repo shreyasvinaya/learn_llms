@@ -294,7 +294,12 @@ function station(lesson, quiz) {
     h("div", { class: "station-meta" }, meta),
     h(
       "div",
-      { class: "mastery", role: "img", "aria-label": `Mastery ${pct(mastery)}`, title: `Mastery ${pct(mastery)} of ${ids.length} questions` },
+      {
+        class: "mastery",
+        role: "img",
+        "aria-label": `Mastery ${pct(mastery)}`,
+        title: `Mastery ${pct(mastery)} of ${ids.length} questions. A question counts when you got it right and its review is not long overdue.`,
+      },
       h("span", { style: `width:${pct(mastery)}` }),
     ),
     lesson.labs.length || lesson.prereqs.length
@@ -310,6 +315,21 @@ function station(lesson, quiz) {
   );
 }
 
+const phaseOf = (lesson) => (state.curriculum.phases ?? []).find((ph) => ph.id === lesson.phase);
+const phaseName = (ph) => `Phase ${ph.id}: ${ph.title}`;
+
+/** Stations of one track in study order, with a small phase heading where the phase changes. */
+function phasedStations(lessons, quizzes) {
+  let last = null;
+  return lessons.flatMap((l) => {
+    const ph = phaseOf(l);
+    const head =
+      ph && ph.id !== last ? h("li", { class: "phase-head" }, h("span", {}, phaseName(ph)), ph.weeks ? h("span", { class: "muted" }, ` · ${ph.weeks} weeks`) : null) : null;
+    if (ph) last = ph.id;
+    return [head, station(l, quizzes.get(l.id))];
+  });
+}
+
 async function viewHome() {
   const c = state.curriculum;
   const quizzes = await allQuizzes();
@@ -319,8 +339,8 @@ async function viewHome() {
   const due = L.dueCards(p).length;
   const nd = L.nextDue(p);
 
-  const core = c.lessons.filter((l) => l.stream === "core").sort((a, b) => a.order - b.order);
-  const [start, ...finish] = core;
+  const ordered = L.studyOrder(c.lessons);
+  const [start, ...finish] = ordered.filter((l) => l.stream === "core");
   const tracks = c.streams.filter((s) => s.id !== "core");
 
   show(
@@ -364,16 +384,16 @@ async function viewHome() {
               h(
                 "ol",
                 { class: "track" },
-                c.lessons
-                  .filter((l) => l.stream === s.id)
-                  .sort((a, b) => a.order - b.order)
-                  .map((l) => station(l, quizzes.get(l.id))),
+                phasedStations(
+                  ordered.filter((l) => l.stream === s.id),
+                  quizzes,
+                ),
               ),
             ),
           ),
         ),
         finish.length
-          ? h("ol", { class: "track track-finish", "aria-label": "Finish" }, finish.map((l) => station(l, quizzes.get(l.id))))
+          ? h("ol", { class: "track track-finish", "aria-label": "Finish" }, phasedStations(finish, quizzes))
           : null,
       ),
       progressTools(),
@@ -483,10 +503,8 @@ function readToggle(id) {
 async function viewLesson(id, section) {
   const lesson = state.lessons.get(id);
   if (!lesson) return show(h("section", { class: "page" }, h("h1", {}, `No lesson ${id}`), h("p", {}, h("a", { href: "#/" }, "Go to the map"))));
-  const order = state.curriculum.lessons;
-  const i = order.findIndex((l) => l.id === id);
-  const prev = order[i - 1];
-  const next = order[i + 1];
+  const { prev, next } = L.neighbours(state.curriculum.lessons, id);
+  const phase = phaseOf(lesson);
   const stream = state.curriculum.streams.find((s) => s.id === lesson.stream);
   const [src, quiz] = await Promise.all([fetchText(lesson.file).catch(() => null), getQuiz(id)]);
 
@@ -548,7 +566,7 @@ async function viewLesson(id, section) {
           "div",
           { class: "lesson-bar" },
           h("a", { href: "#/" }, "Map"),
-          h("span", { class: "muted" }, ` / ${stream?.title ?? lesson.stream}, lesson ${lesson.order}`),
+          h("span", { class: "muted" }, ` / ${stream?.title ?? lesson.stream}, lesson ${lesson.order}${phase ? `. ${phaseName(phase)}` : ""}`),
           lesson.prereqs.length ? h("span", { class: "muted" }, ". Builds on ", lesson.prereqs.map((p, k) => [k ? ", " : "", h("a", { href: lessonHref(p) }, p)])) : null,
         ),
         article,
@@ -876,7 +894,7 @@ function runSession(items, opts) {
             "section",
             { class: "missed" },
             h("h2", {}, "Questions to revisit"),
-            h("p", { class: "hint" }, "Each one is now in your review deck. It comes back tomorrow, then at growing gaps when you get it right."),
+            h("p", { class: "hint" }, "Each one is in your review deck. It comes back tomorrow, then at growing gaps when you get it right."),
             h(
               "ol",
               {},
@@ -899,7 +917,7 @@ function runSession(items, opts) {
 
     const done = (correct, nodes, answerText) => {
       results.push({ lesson, q, correct });
-      L.recordAnswer(state.progress, q.id, correct);
+      L.recordAnswer(state.progress, q.id, correct, Date.now(), q.difficulty);
       saveProgress();
       ticks.children[idx].className = correct ? "good" : "bad";
       const last = idx === items.length - 1;
@@ -1055,7 +1073,8 @@ async function viewReview() {
         "section",
         { class: "page" },
         h("h1", {}, "Review"),
-        h("p", { class: "lede" }, nd ? `Nothing is due. Your next review is on ${fmtDate(nd)}.` : "Your review deck is empty. Every question you miss lands here and comes back at growing gaps: 1, 2, 4, 8 and 16 days."),
+        h("p", { class: "lede" }, nd ? `Nothing is due. Your next review is on ${fmtDate(nd)}.` : "Your review deck is empty. Every question you answer lands here."),
+        reviewHelp(),
         boxTable(counts),
         h("a", { class: "btn", href: "#/" }, "Back to the map"),
       ),
@@ -1068,10 +1087,20 @@ async function viewReview() {
   show(
     runSession(items, {
       title: "Review",
-      subtitle: `${items.length} question${items.length === 1 ? "" : "s"} due. A right answer moves a card up one box; a miss sends it back to box 1.`,
+      subtitle: `${items.length} question${items.length === 1 ? "" : "s"} due. A right answer moves a card up one box; a miss sends it back to box 1. Mastery fades for cards you leave overdue too long.`,
       mode: "review",
       onDone: () => [boxTable(L.boxCounts(state.progress)), h("div", { class: "actions" }, h("a", { class: "btn", href: "#/" }, "Back to the map"))],
     }),
+  );
+}
+
+function reviewHelp() {
+  return h(
+    "p",
+    { class: "hint" },
+    "A miss goes to box 1 and comes back tomorrow. A first right answer starts in box 2 (hard question), 3 (medium) or 4 (easy). " +
+      "Each right review moves a card up one box, and the gaps grow: 1, 2, 4, 8 and 16 days. " +
+      "A question counts toward a lesson's mastery while it is above box 1 and its review is not overdue by more than its gap.",
   );
 }
 
@@ -1088,8 +1117,9 @@ async function viewExam() {
   const c = state.curriculum;
   const count = h("input", { type: "number", id: "exam-n", min: "1", max: "200", value: "20" });
   const error = h("p", { class: "form-error", role: "alert" });
+  const ordered = L.studyOrder(c.lessons);
   const groups = c.streams.map((s) => {
-    const lessons = c.lessons.filter((l) => l.stream === s.id);
+    const lessons = ordered.filter((l) => l.stream === s.id);
     const boxes = lessons.map((l) => {
       const n = quizzes.get(l.id)?.questions?.length ?? 0;
       return h("label", { class: "pick" }, h("input", { type: "checkbox", value: l.id, disabled: !n }), h("span", {}, `${l.id}: ${l.title}`), h("span", { class: "muted" }, n ? `${n}` : "not ready"));

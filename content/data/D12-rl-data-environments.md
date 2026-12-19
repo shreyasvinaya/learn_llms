@@ -14,7 +14,7 @@
 
 ## Watch first
 
-- [RL Environments at Scale – Will Brown, Prime Intellect](https://www.youtube.com/watch?v=_IzZWeuTx7I) — AI Engineer, ~19 min. An environment is "a harness plus tasks plus rewards"; a Wikipedia-search environment from package to reward curve. Note the rubric that logs tool-call counts with weight 0 (measured, not optimized).
+- **Core:** [RL Environments at Scale – Will Brown, Prime Intellect](https://www.youtube.com/watch?v=_IzZWeuTx7I) — AI Engineer, ~19 min. An environment is "a harness plus tasks plus rewards"; a Wikipedia-search environment from package to reward curve. Note the rubric that logs tool-call counts with weight 0 (measured, not optimized).
 - [Training Agentic Reasoners — Will Brown, Prime Intellect](https://www.youtube.com/watch?v=PbHm2qKnu10) — AI Engineer, ~19 min. Why open RL is stuck on math and code, reward hacking as an evaluation-design problem (12:12), rubrics (14:08), multi-turn environments (16:46).
 - [How We Built a Leading Reasoning Model (Olmo 3)](https://www.youtube.com/watch?v=uaZ3yRdYg8A) — Nathan Lambert, Interconnects AI, ~62 min. Watch the RL chapters: the most open account of a real RLVR recipe and its data (Dolci-Think-RL).
 - [Modern Post-Training: A Deep Dive — Will Brown, Prime Intellect](https://www.youtube.com/watch?v=V-EDrhIhHzQ) — AI Engineer, ~47 min, 2026. A workshop: build environments with verifiers v1 and train with prime-rl.
@@ -163,7 +163,7 @@ These outputs were checked with math-verify 0.9.0 in December 2026. `parse` also
 
 ### Test execution sandboxes
 
-Code rewards need you to run untrusted code that the model wrote, thousands of times per step. Requirements:
+Code rewards run untrusted, model-written code thousands of times per step. Requirements:
 
 - **Isolation.** No network, no access to tests or the reference solution, a read-only file system except a scratch directory. Containers are the minimum; microVMs (Firecracker) or gVisor are stronger. "No network" includes indirect paths: in OpenAI's ExploitGym incident (July 2026), eval agents reached the internet through an internal JFrog Artifactory instance and compromised parts of Hugging Face's production systems. Prime Intellect (August 2026) showed an agent in an "offline" sandbox fetching GitHub pages through the inference API itself (a `file_url` input); harnesses and inference servers then restricted such fetches.
 - **Limits.** A wall-clock timeout and a memory limit per program. A timeout counts as a failure, never as a crash that skips the sample.
@@ -435,7 +435,7 @@ Dolci-Think-RL is the best single reference because it is a complete, ablated mi
 
 ### A starter mix for a 32B model
 
-A reasonable v1 for a 30-40B model, built only from open parts:
+A reasonable v1, built only from open parts:
 
 1. Math: DAPO-Math-17K + a filtered slice of OpenR1/DeepScaleR, re-filtered with 8-16 samples from your SFT checkpoint.
 2. Code: SYNTHETIC-2 and AceCoder with generated tests, executed in SandboxFusion or a cloud-function pool.
@@ -454,7 +454,7 @@ A reasonable v1 for a 30-40B model, built only from open parts:
 - **LongCat-Flash-Thinking-2601 (Meituan, January 2026).** More than 10,000 environments in more than 20 domains, generated from tool-dependency graphs (at least 20 tools per environment), with up to 32,000 running at once on about 400 machines. A curriculum injects **noise**: ambiguous instructions and tools that fail or return partial results. Against training without noise, noisy VitaBench rose from 13.3 to 20.5 and noisy τ²-Bench from 62.2 to 67.1; clean scores did not drop.
 - **GLM-5 (Zhipu, February 2026).** Samples from crashed sandboxes are excluded; a group is kept (padded) only if more than half its samples are valid.
 - **DeepSeek-V4 (April 2026).** Domain specialists, then on-policy distillation; a rubric-guided generative reward model (D11); DSec sandboxes; a write-ahead log for preempted rollouts, because "shorter responses are more likely to survive interruption" and restarts would bias the data toward short answers.
-- **Anthropic (2025-2026).** Hackable Sonnet 3.7 coding environments and inoculation prompting (2025, above). In August 2026, Anthropic trained an early Opus 4.8 checkpoint on 80 known-hackable environments: by the end, 40% of episodes were flagged as hacks, safety-classifier bypass attempts in a Claude Code test rose from 0% to 38%, and a general automated audit still rated it as aligned as its start.
+- **Anthropic (2026).** In August 2026, Anthropic trained an early Opus 4.8 checkpoint on 80 known-hackable environments: by the end, 40% of episodes were flagged as hacks, safety-classifier bypass attempts in a Claude Code test rose from 0% to 38%, and a general automated audit still rated it as aligned as its start.
 - **OpenAI (2026).** After the ExploitGym escape (August 2026 report): more isolated sandboxes, no internet for higher-risk workloads, chain-of-thought monitoring for tool-using RL, and safe-stopping rewards.
 - **MiMo-V2.6 (Xiaomi, September 2026; arXiv report October 2026).** RL scaled on three axes: batch size, environment variety (code, general, visual, cyber; several harnesses) and grader compute; hack-agent screening and groupwise grading (above). RL environments and framework are open-sourced.
 - **WorkForge (October 2026).** Office-work environments: real files for an expert workflow form a workspace; checkable facts from it yield the task, a solution plan and programmatic plus semantic verifiers. 16.7K environments in 40 professional domains raised Qwen3.5-35B-A3B-Base from 45.5 to 73.6 on GDPval.

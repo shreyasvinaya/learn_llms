@@ -9,22 +9,22 @@
       "prompt": "DCLM's best fastText quality classifier used OpenHermes-2.5 instruction data and r/ExplainLikeImFive posts as positives. Why does chat-style text make a good target for selecting *pretraining* web pages?",
       "options": [
         {
-          "text": "Both sources are dense, direct explanations that answer a question; web pages that resemble them carry a lot of knowledge per token, and that predicted downstream scores better than Wikipedia-like or OpenWebText-like targets.",
+          "text": "Both are dense, direct answers to questions; pages like them carry a lot of knowledge per token, and this target beat Wikipedia in DCLM's tests.",
           "correct": true,
           "why": "Correct. At 7B, OH-2.5 + ELI5 at 10% scored 41.0 CORE vs 35.7 with Wikipedia positives and 34.7 with OpenWebText2. The target defines what 'quality' means."
         },
         {
-          "text": "The classifier keeps only pages that are already chat transcripts, so pretraining becomes a form of early instruction tuning.",
+          "text": "The classifier keeps only pages that are already chat transcripts, so pretraining on them becomes an early form of instruction tuning at web scale.",
           "correct": false,
           "why": "This confuses the positive set with the kept set. The classifier scores ordinary web pages by how much they resemble the positives; almost no kept page is a chat transcript."
         },
         {
-          "text": "Chat data is the only labeled text available at web scale, so there was no other option.",
+          "text": "Chat data is the only labeled text that exists at web scale, so DCLM had no other reference set it could use as the positive class.",
           "correct": false,
           "why": "DCLM tested several reference sets (Wikipedia, OpenWebText2, a GPT-3-style mix). Chat data won an empirical comparison; it was not the only choice."
         },
         {
-          "text": "Instruction data has low perplexity under a Wikipedia KenLM, so the two filters agree and the classifier inherits CCNet's guarantees.",
+          "text": "Instruction data also has low perplexity under a Wikipedia KenLM, so the two filters agree and the classifier inherits CCNet's per-language guarantees.",
           "correct": false,
           "why": "This mixes up two separate filters. The fastText classifier does not use KenLM perplexity, and DCLM found the classifier beat perplexity filtering (30.2 vs 29.0 CORE at 1B)."
         }
@@ -63,22 +63,22 @@
       "prompt": "CCNet splits each language into head/middle/tail with thresholds set separately per language (terciles), instead of one global perplexity cutoff. Why?",
       "options": [
         {
-          "text": "Perplexity is computed in characters for some languages and in words for others, so the units differ.",
+          "text": "Perplexity is computed per character for some languages and per word for others, so the units, and with them the numeric scales, differ.",
           "correct": false,
           "why": "CCNet tokenizes every language with its own SentencePiece model and computes per-token perplexity the same way. The issue is the reference model, not the unit."
         },
         {
-          "text": "Each language's KenLM model is trained on a different-size Wikipedia (534M of text for English vs 12M for Gujarati), so perplexity scales are not comparable across languages.",
+          "text": "Each language's KenLM is trained on a different-size Wikipedia (534M for English vs 12M for Gujarati), so perplexity scales differ.",
           "correct": true,
           "why": "Correct. A small reference corpus gives a model that finds everything surprising; the CCNet authors attribute the differing distributions to Wikipedia size, not to the languages having less quality text."
         },
         {
-          "text": "Low-resource languages have less high-quality text, so they should keep a larger fraction to reach a token target.",
+          "text": "Low-resource languages have less high-quality text, so they need looser cutoffs that keep a larger share of pages to reach a token target.",
           "correct": false,
           "why": "Tercile cuts keep the same fraction in every language, so this is not what per-language thresholds do. CCNet explicitly attributes the different distributions to reference model size."
         },
         {
-          "text": "KenLM cannot load models for more than one language at a time, so thresholds have to be computed separately.",
+          "text": "KenLM cannot load models for more than one language at a time, so each language's threshold has to be computed in a separate pass.",
           "correct": false,
           "why": "An engineering constraint would not justify different numeric thresholds. Separate models are trained per language, but the reason for per-language cutoffs is that their perplexity scales differ."
         }
@@ -93,22 +93,22 @@
       "prompt": "You filter a crawl by perplexity under a Wikipedia-trained 5-gram model and keep the lowest-perplexity third. Which kind of useful text is your filter most likely to throw away?",
       "options": [
         {
-          "text": "Keyword-stuffed spam pages.",
+          "text": "Keyword-stuffed spam pages that repeat product names and popular search terms many times.",
           "correct": false,
           "why": "Spam keyword lists usually get *high* perplexity and are removed, which is the filter working as intended. CCNet observed this."
         },
         {
-          "text": "Templated boilerplate pages, such as near-identical product listings.",
+          "text": "Templated boilerplate pages, such as near-identical product listings that differ in only a few fields.",
           "correct": false,
           "why": "Templated, repetitive text often gets very *low* perplexity, so it tends to be kept, not removed. That is a different failure of perplexity filtering."
         },
         {
-          "text": "Correct conversational explanations, code, and specialist forum posts whose vocabulary differs from Wikipedia.",
+          "text": "Correct conversational explanations, code and specialist forum posts with non-Wikipedia vocabulary.",
           "correct": true,
           "why": "Correct. Perplexity measures similarity to the reference register, so valid but non-encyclopedic text lands in the tail."
         },
         {
-          "text": "Wikipedia mirrors and copies of Wikipedia articles.",
+          "text": "Wikipedia mirrors and scraped copies of Wikipedia articles that are hosted on other domains.",
           "correct": false,
           "why": "Copies of the reference corpus get the *lowest* perplexity and are kept. Removing them is the job of deduplication and decontamination, not perplexity filtering."
         }
@@ -123,22 +123,22 @@
       "prompt": "How does a fastText classifier turn a document into a prediction?",
       "options": [
         {
-          "text": "It runs a small transformer over the tokens and classifies the final hidden state.",
+          "text": "It runs a small transformer over the tokens and classifies the final hidden state with a linear layer and softmax.",
           "correct": false,
           "why": "fastText has no attention and no depth. Its speed comes from being a linear model over averaged embeddings."
         },
         {
-          "text": "It counts how often each word in the document appears in the positive set and thresholds the total.",
+          "text": "It counts how often each word in the document appears in the positive set, sums the counts and thresholds the total.",
           "correct": false,
           "why": "That is a lookup heuristic, not fastText. fastText learns embeddings and a linear layer by gradient descent on the labeled data."
         },
         {
-          "text": "It computes the document's perplexity under a model trained on the positives.",
+          "text": "It computes the document's perplexity under an n-gram model trained on the positives and keeps pages below a cutoff.",
           "correct": false,
           "why": "That is CCNet-style perplexity filtering. fastText is a discriminative classifier trained on positives *and* negatives."
         },
         {
-          "text": "It hashes words and word n-grams into buckets, averages their learned embeddings, and applies a linear layer with softmax.",
+          "text": "It hashes words and word n-grams into buckets, averages their embeddings, and applies a linear layer with softmax.",
           "correct": true,
           "why": "Correct. A bag of hashed n-gram embeddings plus a linear layer: trains in minutes and scores thousands of documents per second per CPU core."
         }
@@ -153,22 +153,22 @@
       "prompt": "FineWeb-Edu used Llama-3-70B-Instruct to grade 460k pages, then trained a linear head on a frozen ~110M-parameter embedding model to score all of FineWeb. What is the main reason for this two-step design?",
       "options": [
         {
-          "text": "The 70B model's grades are too noisy to use directly; the small model averages out the noise.",
+          "text": "The 70B model's grades are too noisy to use page by page; training the small model on many grades averages the noise out and gives better labels.",
           "correct": false,
           "why": "Some smoothing happens, but that is not the reason. The small model reaches only 82% F1 against the LLM labels; it is an approximation of the LLM, not an improvement on it."
         },
         {
-          "text": "Grading all 15T tokens with a 70B model would cost about $2 \\times 10^{24}$ FLOPs, close to the cost of training a 32B model; the distilled classifier costs about 640x less.",
+          "text": "Grading all 15T tokens with the 70B model would cost about $2 \\times 10^{24}$ FLOPs, close to training a 32B model; the small classifier is ~640x cheaper.",
           "correct": true,
-          "why": "Correct. Distillation moves the expensive judgment to a small sample and the cheap approximation to the whole corpus."
+          "why": "Correct. $2 \\times 70\\text{B} \\times 15\\text{T} = 2.1 \\times 10^{24}$ FLOPs versus $3.3 \\times 10^{21}$ for the 110M classifier. Distillation moves the expensive judgment to a small sample and the cheap approximation to the whole corpus."
         },
         {
-          "text": "The license of Llama 3 forbids running it on more than a sample of documents.",
+          "text": "The Llama 3 license forbids running the model on more than a sample of documents, so the rest of the corpus had to be scored by another model.",
           "correct": false,
           "why": "License terms affect who may use the *outputs* to train other models (Nemotron-CC avoided the FineWeb-Edu classifier for that reason), but they do not cap how many documents you can grade."
         },
         {
-          "text": "Embedding models understand educational value better than LLMs, so the LLM is only used to bootstrap.",
+          "text": "Embedding models understand educational value better than LLMs do, so the LLM is only used to bootstrap a first set of labels for the encoder.",
           "correct": false,
           "why": "It is the reverse: the LLM applies the rubric; the embedding model only learns to imitate its grades."
         }
@@ -258,22 +258,22 @@
       "prompt": "Proxy runs at 1T tokens say 'keep the top 10% by classifier score'. You now plan a 15T-token run. What should you expect about the best threshold, and why?",
       "options": [
         {
-          "text": "It stays at 10%, because a classifier's ranking of documents does not depend on the training budget.",
+          "text": "It stays at 10%, because a classifier's ranking of documents does not depend on the training budget or on the model size.",
           "correct": false,
           "why": "The ranking does not change, but the cost of repeating the top slice does. The optimum depends on how many times you must see each kept token."
         },
         {
-          "text": "It moves higher (keep fewer than 10%), because larger models benefit more from the cleanest data.",
+          "text": "It moves higher (keep fewer than 10%), because larger models trained for longer benefit most from only the very cleanest data.",
           "correct": false,
           "why": "This ignores unique-token supply. Keeping less with a bigger budget means even more epochs over the same data, and the marginal value of repeats keeps falling."
         },
         {
-          "text": "It does not matter, because at 15T tokens the model will have seen everything enough times.",
+          "text": "It barely matters, because at 15T tokens the model sees every kept document enough times whatever threshold you choose.",
           "correct": false,
           "why": "Composition matters at every scale; frontier labs still spend large effort on mixtures for long runs. What changes is the trade-off between quality and repetition."
         },
         {
-          "text": "It falls (keep more), because after a few epochs over the top slice, fresh slightly-lower-quality tokens are worth more than another repeat.",
+          "text": "It falls (keep more), because after a few epochs over the top slice, fresh slightly lower-quality tokens beat another repeat.",
           "correct": true,
           "why": "Correct. This is the long-horizon argument behind Nemotron-CC and OLMo 3's quality-aware upsampling: keep the middle, repeat the top a limited number of times."
         }
@@ -298,7 +298,7 @@
           "why": "Correct. This is Dolma's rule (mask when 5 or fewer spans, remove otherwise); placeholders keep sentences grammatical."
         },
         {
-          "text": "Run a large NER model over every web document to find all personal names.",
+          "text": "Run a large NER model over every web document in the corpus, so that all personal names are caught, not only emails.",
           "correct": false,
           "why": "At trillion-token scale this is far too slow and name detection has low precision on the open web. Model-based detection is used on smaller, higher-risk sources (StarPII on code, issues and PRs)."
         },
@@ -308,12 +308,12 @@
           "why": "Correct. Code has its own PII types (keys, tokens, passwords); Dolma used detect-secrets; StarCoder trained StarPII and StarCoder2 reused it."
         },
         {
-          "text": "For smaller high-risk sources (forums, SFT data), run a small token-classification model such as OpenAI Privacy Filter to catch names and addresses, and tune its precision/recall operating point.",
+          "text": "For smaller high-risk sources (forums, SFT data), run a small tagger such as OpenAI Privacy Filter for names and addresses.",
           "correct": true,
-          "why": "Correct. Names and addresses have no reliable regex. A small open tagger (50M active parameters; its Viterbi decoder has tunable transition biases) is affordable on smaller sources, and you set the precision/recall trade-off at run time."
+          "why": "Correct. Names and addresses have no reliable regex. A small open tagger (50M active parameters) is affordable on smaller sources, and its Viterbi decoder has tunable transition biases, so you set the precision/recall trade-off at run time."
         },
         {
-          "text": "Skip PII handling, because deduplication already removes any string that could be memorized.",
+          "text": "Skip PII handling, because deduplication already removes any string repeated often enough to be memorized by the model.",
           "correct": false,
           "why": "Deduplication removes repeated documents, not unique personal data inside them. A phone number that appears once per page on many different pages survives dedup and can be memorized."
         }
@@ -328,22 +328,22 @@
       "prompt": "Your safety team wants Dolma's aggressive toxicity threshold ($\\tau = 0.0004$), which removes about 30% of web content, \"to be safe\". Your run is data-constrained, and the model will later be post-trained to refuse harmful requests and to moderate content. What is the best response?",
       "options": [
         {
-          "text": "Use the aggressive threshold: removing more toxic text always makes the final model safer, at no cost.",
+          "text": "Use the aggressive threshold: it scored better in Dolma's ablations, and removing more toxic text always makes the final model safer.",
           "correct": false,
-          "why": "Removal has costs. Longpre et al. (2023) found it lowers toxic generations but hurts the model's ability to recognize toxicity and some general performance, and 30% of your tokens is a large loss in a data-constrained run."
+          "why": "Dolma's aggressive threshold did score better downstream, but Dolma itself chose the permissive one to keep enough tokens. Removal also has costs: Longpre et al. (2023) found it lowers toxic generations but hurts the model's ability to recognize toxicity and some general performance, and losing about 30% of your tokens is a large cost in a data-constrained run."
         },
         {
-          "text": "Remove no toxic content at all, because models that see toxic text are easier to detoxify.",
+          "text": "Remove no toxic content at all, because Li et al. found that models that saw more toxic text were easier to detoxify later.",
           "correct": false,
           "why": "This over-reads Li et al. (ICML 2025). Seeing some toxic text helps the model form a steerable concept of toxicity, but the consensus still removes the worst content (CSAM, explicit sexual content, extreme hate)."
         },
         {
-          "text": "Use a permissive threshold that removes only the worst content (Dolma's $\\tau = 0.4$ removed 5.5-7.3%) and control behavior in post-training.",
+          "text": "Use a permissive threshold that removes only the worst content (like Dolma's $\\tau = 0.4$), and control behavior in post-training.",
           "correct": true,
-          "why": "Correct. This keeps tokens, keeps enough toxic text for the model to recognize and moderate it, and leaves behavior to post-training, where Li et al. found models with more toxic pretraining data were easier to steer."
+          "why": "Correct. Dolma's $\\tau = 0.4$ removed only 5.5-7.3% of content. This keeps tokens, keeps enough toxic text for the model to recognize and moderate it, and leaves behavior to post-training, where Li et al. found models with more toxic pretraining data were easier to steer."
         },
         {
-          "text": "Replace the classifier with a list of bad words, which is cheaper and more precise.",
+          "text": "Replace the classifier with a list of bad words, which is cheaper to run and more precise on trillion-token web data.",
           "correct": false,
           "why": "Word lists are cheap but low-precision and biased: C4's list removed African American English documents at 42% versus 6.2% for White-aligned English."
         }
@@ -358,22 +358,22 @@
       "prompt": "Souly et al. (2025) found that about 250 poisoned documents implanted a backdoor in models from 600M to 13B parameters, even though the largest saw over 20x more clean data. What is the most important implication for a 32B model trained on 15T tokens?",
       "options": [
         {
-          "text": "Scaling the dataset dilutes poison, so a 15T-token run is effectively immune.",
+          "text": "Scaling the dataset dilutes the poison, so a 15T-token run, about 60x more data than the paper's largest run, is effectively immune.",
           "correct": false,
           "why": "This is the 'fixed fraction' intuition the paper refutes. The needed number of poison documents stayed roughly constant as clean data grew."
         },
         {
-          "text": "Post-training will remove the backdoor, so pretraining defenses are unnecessary.",
+          "text": "Post-training with SFT and DPO will overwrite any backdoor planted during pretraining, so pretraining-time defenses are not needed.",
           "correct": false,
           "why": "Zhang et al. (2024) showed pretraining poison persists through SFT and DPO, and Sleeper Agents showed backdoors can survive safety training."
         },
         {
-          "text": "An attacker might need only a few hundred documents, about $10^{-8}$ of the data, so fraction-based quality filters will not catch them; you need provenance, dedup, anomaly detection and behavioral tests.",
+          "text": "A few hundred documents (about $10^{-8}$ of the data) may suffice, so fraction-based filters miss them; add provenance, dedup, anomaly checks and behavioral tests.",
           "correct": true,
           "why": "Correct. 250 documents of ~1,680 tokens (the paper's average) are about $2.8 \\times 10^{-8}$ of 15T tokens, far below any noise level a quality filter is tuned for."
         },
         {
-          "text": "Only models above 13B are vulnerable, because smaller models cannot memorize triggers.",
+          "text": "Only models of 13B parameters and above are at risk, because smaller models lack the capacity to memorize rare trigger phrases.",
           "correct": false,
           "why": "The study found every size from 600M to 13B vulnerable to the same count. Nothing suggests that larger models become safe."
         }
@@ -435,12 +435,12 @@
       "prompt": "A dataset is distributed as a list of URLs that users download themselves. Which defense directly stops split-view poisoning, where an attacker buys an expired domain and changes what a listed URL serves?",
       "options": [
         {
-          "text": "Run a toxicity classifier on downloaded pages.",
+          "text": "Run a toxicity classifier on every downloaded page and drop the pages that score above the usual threshold.",
           "correct": false,
           "why": "Poisoned content need not be toxic; it can be a subtle backdoor or a false fact. The attack works by changing content after curation, which a toxicity score does not detect."
         },
         {
-          "text": "Near-deduplicate the downloaded pages.",
+          "text": "Near-deduplicate the downloaded pages against each other, so that replaced or injected content is removed.",
           "correct": false,
           "why": "Dedup removes copies, but a single replaced page is unique and passes. It does not detect that content changed."
         },
@@ -450,7 +450,7 @@
           "why": "Correct. The hash ties the URL to the exact content the curators saw; any later change is detected. This was Carlini et al.'s main recommendation."
         },
         {
-          "text": "Raise the quality-classifier threshold so fewer pages are kept.",
+          "text": "Raise the quality-classifier threshold, so that fewer and cleaner pages are kept and planted text is dropped.",
           "correct": false,
           "why": "An attacker can write fluent, high-scoring text. Stricter thresholds reduce token supply but do not detect swapped content."
         }
@@ -462,30 +462,30 @@
       "type": "mcq",
       "difficulty": 2,
       "ref": "AI-generated and templated web text",
-      "prompt": "Russell et al. (2026) found that about 30% of 2026 web tokens that pass FineWeb filtering are AI-generated. You train a 32B model on 15T tokens, your target is human-written text, and you are short of fresh human tokens. Which plan follows their evidence?",
+      "prompt": "To get more English tokens, you translate a large non-English web corpus into English with a 27B open LLM. You plan to keep only translated pages that the FineWeb-Edu classifier scores 3 or higher, as you do for human web text. What does the lesson's evidence suggest?",
       "options": [
         {
-          "text": "Keep the AI-written pages: they are fresh unique tokens, and more unique tokens always beat repeating data.",
+          "text": "It works as usual: translation keeps each page's content, so the educational-value score carries over to the English version.",
           "correct": false,
-          "why": "This is the Chinchilla-style 'all tokens are equal' intuition. In the paper's 800 models (up to 973M parameters), AI web text helped only data-starved models (below about 10 human tokens per parameter) and raised loss almost at once for models with plenty of human text. Even a few trillion human tokens is far above 10 per parameter for a 32B model, and Chinchilla-style laws do not predict the harm."
+          "why": "This assumes the classifier scores content only. It was trained on human web text and also reacts to style. Hugging Face's FineTranslations (FineWeb2 translated by Gemma3 27B) found FineWeb-Edu classifier filtering did not help on the translations."
         },
         {
-          "text": "Rely on the DCLM-style fastText quality classifier to remove them, because it was trained to prefer high-quality text.",
+          "text": "Skip quality filtering: LLM-translated text is synthetic and fluent, so every translated page is already clean enough to keep.",
           "correct": false,
-          "why": "The classifier rewards fluent, explanatory style, which is exactly what generated text has. The AI share was measured *after* FineWeb filtering, and FineTranslations found FineWeb-Edu classifier filtering did not help on Gemma-translated text."
+          "why": "Fluent is not the same as useful. A translation keeps the source page's spam, thin content and errors. FineTranslations still filtered; it trained a new classifier for the translated text."
         },
         {
-          "text": "Filter AI-written web text with a dedicated detector, repeat human text (within the usual epoch limits) before adding AI web text, and report validation loss on human and AI text separately.",
+          "text": "Do not trust the classifier on this text; train and check a new quality classifier on the translated pages themselves.",
           "correct": true,
-          "why": "Correct. These are the paper's three recommendations: filter when the target is human text, prefer repetition of human text over unfiltered AI text, and track the two losses apart so the harm is visible."
+          "why": "Correct. Quality classifiers may not transfer to generated text. FineTranslations found the FineWeb-Edu classifier did not help on its Gemma-translated pages, so it trained a new one."
         },
         {
-          "text": "Remove every synthetic token, including the verified rephrasings and generated math you made on purpose.",
+          "text": "Run the AI-text detector instead, and drop every translated page that it flags as written by a model.",
           "correct": false,
-          "why": "This confuses uncontrolled AI web text with deliberate, verified synthetic data (D08), which is a separate, controlled source. The filter targets AI text in the crawl, not your own curated synthetic sets."
+          "why": "This confuses deliberate synthetic data with uncontrolled AI web text. You made the translations on purpose and know their source; the AI-text filter targets model-written pages in the crawl. A detector would flag nearly all of your translations."
         }
       ],
-      "explanation": "AI-generated web text is now a large share of filtered crawls (27.5% in June 2026, 31.1% by August, per Pangram labels). Style-based quality classifiers let it through. Russell et al. fit a benefit-and-harm scaling law: for data-starved models AI text helps and then hurts; for models with plenty of human text it hurts almost at once. So filter it with a dedicated detector (plus DeepSeek-V4-style template filters), repeat human text first (D07), and report human and AI validation loss separately."
+      "explanation": "A quality classifier learns the cues that separate good from bad *human* web pages. Model-generated text, including translations, has a different style, so those cues may not hold. Hugging Face's FineTranslations (January 2026, FineWeb2 translated into English by Gemma3 27B) found that FineWeb-Edu classifier filtering did not help on the translations, so it trained a new classifier. Deliberate synthetic data (D08) is a controlled source; check every filter on it again instead of reusing filters built for human text."
     }
   ]
 }

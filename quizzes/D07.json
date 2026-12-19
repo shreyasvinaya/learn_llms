@@ -69,17 +69,17 @@
      "why": "The reference model never touches the proxy's weights; it only provides per-token losses for comparison. Its role is in choosing domain weights, not in regularizing parameters."
     },
     {
-     "text": "It prevents small domains from being upweighted, because their reference loss is always higher.",
+     "text": "It prevents small domains from being upweighted, because their reference loss is always higher than the proxy's.",
      "correct": false,
      "why": "Domain size does not enter the excess loss. Small domains can gain or lose weight depending on whether the proxy lags the reference on them."
     },
     {
-     "text": "It prevents high-entropy, unlearnable domains (noise, random strings) from soaking up weight just because their loss is high.",
+     "text": "It stops high-entropy domains (noise, random strings) from gaining weight just because their loss is high.",
      "correct": true,
-     "why": "Correct. A noisy domain has high loss for both models, so its excess loss is near zero. Weight goes where the proxy is behind what a model of that size can achieve."
+     "why": "Correct. A noisy domain has high loss for both models, so its excess loss is near zero, even though its raw loss is high. Weight goes where the proxy is behind what a model of that size can achieve."
     },
     {
-     "text": "It prevents the weights from collapsing to one domain, because the subtraction keeps all excess losses equal.",
+     "text": "It stops the weights from collapsing onto one domain, because the subtraction keeps all excess losses equal.",
      "correct": false,
      "why": "Excess losses are not equal; that is the whole signal. Collapse is prevented by smoothing toward uniform ($c = 10^{-3}$) and averaging over steps, not by the subtraction."
     }
@@ -94,22 +94,22 @@
    "prompt": "LinMix (2026) changes one step of RegMix-style proxy mixing: instead of sampling proxy mixtures from a Dirichlet, it samples vertices of the capped simplex, where every domain is either at its cap or absent. Why does this help when you have hundreds of topic x quality buckets?",
    "options": [
     {
-     "text": "Each proxy run is cheaper, because a vertex mixture contains fewer domains and so needs fewer training tokens.",
+     "text": "Each proxy run is cheaper, because a vertex mixture contains only a few domains and so needs far fewer training tokens.",
      "correct": false,
      "why": "The proxy's token budget does not depend on how many domains are in its mix. The gain is statistical (how well you can fit and read the regression), not a cheaper proxy run."
     },
     {
-     "text": "Domain effects become decorrelated across runs, so a simple linear fit's coefficients act as per-domain attributions, and the mix keeps the domains with positive attribution.",
+     "text": "Domain effects become decorrelated, so a linear fit's coefficients act as per-domain attributions; keep the positive ones.",
      "correct": true,
-     "why": "Correct. With Dirichlet samples, hundreds of small weights move together and a linear fit cannot separate their effects. On/off-at-cap designs make each domain's effect identifiable."
+     "why": "Correct. With Dirichlet samples, hundreds of small weights move together and a linear fit cannot separate their effects. On/off-at-cap designs make each domain's effect identifiable, and LinMix keeps the domains with positive attribution."
     },
     {
-     "text": "Vertex mixtures repeat each domain exactly once, so the proxy finally sees the repetition damage of the full-scale run.",
+     "text": "Vertex mixtures hold every present domain at its epoch cap, so the proxies finally feel the repetition damage of the full run.",
      "correct": false,
-     "why": "Proxies still train on a few billion tokens and see little repetition. The cap bounds a domain's weight; it does not simulate a 12T-token run's epochs."
+     "why": "Proxies still train on a few billion tokens and see little repetition. The cap bounds a domain's weight in the final mix; a vertex proxy does not simulate a 12T-token run's epochs."
     },
     {
-     "text": "Dirichlet samples do not sum to 1, so their regression targets are biased; vertices fix the normalization.",
+     "text": "Dirichlet samples do not sum exactly to 1, so the regression targets are biased; vertex mixtures fix the normalization.",
      "correct": false,
      "why": "Dirichlet samples always lie on the simplex and sum to 1. The problem with them is correlated, low-contrast designs at high dimension, not normalization."
     }
@@ -124,22 +124,22 @@
    "prompt": "You run an unconstrained RegMix-style search with 30M-parameter proxies on 3B tokens each. The optimizer recommends 45% weight on a math corpus of 150B unique tokens for your 12T-token, 32B run. What is the main flaw?",
    "options": [
     {
-     "text": "The proxies are too small to learn math, so the weight should be lower; there is no other issue.",
+     "text": "The 30M proxies are too small to learn math at all, so the math weight is noise; rerun the swarm with 1B proxies and use that.",
      "correct": false,
-     "why": "Small proxies can under-value hard domains, but here the optimizer over-weights math. The concrete failure is elsewhere: the proxy never sees repetition."
+     "why": "Small proxies can under-value hard domains, but here the optimizer over-weights math, and bigger proxies on a few billion tokens would still never repeat it. The concrete failure is that the proxy never sees repetition."
     },
     {
-     "text": "Nothing: if the regression is accurate, the recommended mixture is optimal at any scale.",
+     "text": "Nothing: if the regression is accurate, the mixture is optimal at any scale, since transfer between domains does not depend on size.",
      "correct": false,
      "why": "Regression accuracy at the proxy scale does not account for what changes at 12T tokens, in particular repetition, and optimal weights also shift with scale."
     },
     {
-     "text": "The recommendation implies 36 epochs of math. Each 3B-token proxy saw math at most once, so it could not feel repetition damage; add per-domain epoch caps to the optimization.",
+     "text": "It implies 36 epochs of math. A 3B-token proxy saw math at most once, so it never felt repetition damage; add per-domain epoch caps.",
      "correct": true,
      "why": "Correct. $0.45 \\times 12\\text{T} / 150\\text{B} = 36$ epochs, where a token is worth well under half a fresh one. OLMo 3 adds repetition caps (about 4-7) to the optimizer for exactly this reason."
     },
     {
-     "text": "Math should never exceed 10% of a mixture, so the result is invalid on principle.",
+     "text": "Math should never exceed about 10% of a mixture, as published recipes show, so the result is invalid on principle.",
      "correct": false,
      "why": "There is no universal percentage rule; Llama 3's final mix had about 25% math and reasoning tokens. The problem here is not the percentage but the epoch count it implies for a 150B-token source."
     }
@@ -169,7 +169,7 @@
      "why": "Correct. Repetition damage appears only at the real token horizon."
     },
     {
-     "text": "Small models use a different loss function from large ones.",
+     "text": "Small models use a different loss function from large ones, so their losses cannot be compared.",
      "correct": false,
      "why": "Both use next-token cross-entropy. The loss is the same; what differs is capacity and token horizon."
     },
@@ -179,7 +179,7 @@
      "why": "Correct. Decontaminate before ablating (D13), or the search optimizes for leakage."
     },
     {
-     "text": "Small models cannot be trained on mixtures; they need a single domain.",
+     "text": "Small models cannot be trained on mixtures; each proxy needs a single domain for a clean signal.",
      "correct": false,
      "why": "Small models train on mixtures just fine; RegMix trains 512 of them on random mixtures."
     }
@@ -254,7 +254,7 @@
      "why": "The report says the opposite: no overfitting across 12 epochs on the synthetic data, and the 13.8-epoch mix is the one they used."
     },
     {
-     "text": "More epochs over the synthetic data beat adding fresh web tokens.",
+     "text": "More epochs over the synthetic data beat adding fresh web tokens instead.",
      "correct": true,
      "why": "Correct. They found prioritizing more synthetic epochs over new web tokens gave better performance, showing the ~4-epoch rule is a default for web data, not a law for all data."
     },
@@ -279,24 +279,24 @@
    "prompt": "Why does data seen during the learning-rate decay phase have an outsized effect on the final model?",
    "options": [
     {
-     "text": "Because the optimizer resets its momentum at the start of decay, so earlier data is forgotten.",
+     "text": "Because the optimizer resets its momentum at the start of decay, so the data seen before the decay is largely forgotten.",
      "correct": false,
      "why": "Momentum is not reset in standard WSD or cosine schedules. The effect comes from the shrinking step size, not from a reset."
     },
     {
-     "text": "Because tokens seen late have larger gradients than early tokens.",
+     "text": "Because tokens seen late in training produce larger gradients than early tokens, so each one moves the weights more.",
      "correct": false,
      "why": "Gradient size does not grow late in training; the loss is lower, so gradients tend to be smaller. The step size is what changes."
     },
     {
-     "text": "Because as the LR falls, gradient noise falls and the weights settle into the loss basin shaped by the data currently being seen.",
+     "text": "Because as the LR falls, gradient noise falls and the weights settle into the basin shaped by the data seen then.",
      "correct": true,
      "why": "Correct. At a high LR the weights bounce around at a height set by noise; decaying the LR lets them descend, and the data in that phase decides where they settle."
     },
     {
-     "text": "Because evaluation happens only on data from the last stage.",
+     "text": "Because the final evaluation uses held-out data drawn only from the last stage's mixture.",
      "correct": false,
-     "why": "Evaluation uses held-out benchmarks unrelated to the stage. The effect is a property of optimization, not of where you evaluate."
+     "why": "Evaluation uses held-out benchmarks unrelated to the training stage. The effect is a property of optimization, not of where you evaluate."
     }
    ],
    "explanation": "During the stable phase the model learns broadly but its loss is held up by gradient noise. During decay, it fits the current distribution precisely. That is why labs put their best data in the anneal (Llama 3, OLMo 2, SmolLM3) and why Blakeney et al. found 10-20% end-of-training upsampling gave up to +6.9 MMLU on a 7B model."
@@ -349,22 +349,22 @@
    "prompt": "Luo et al. (2025) sorted pretraining data by ascending quality. The curriculum clearly beat random shuffling under a constant LR, but the advantage mostly disappeared under standard LR decay. What is the explanation they give?",
    "options": [
     {
-     "text": "High-quality data arrives when the LR is smallest, so each of those tokens moves the weights very little.",
+     "text": "The best data arrives when the LR is smallest, so each high-quality token moves the weights very little.",
      "correct": true,
      "why": "Correct. Ascending quality and a decaying LR work against each other. Their fixes: a milder decay, or replace decay with averaging of final checkpoints."
     },
     {
-     "text": "Under LR decay, the model forgets the low-quality data, which turns out to be essential.",
+     "text": "Under LR decay the model forgets the early low-quality data, which turns out to carry essential broad knowledge.",
      "correct": false,
      "why": "Forgetting early data is a general risk of ordering, but it is not the mechanism they identify. The problem is the tiny step size on the best data."
     },
     {
-     "text": "The quality classifier was miscalibrated, so the 'high-quality' data was actually worse.",
+     "text": "Their quality classifier was miscalibrated, so the data it labeled 'high-quality' was actually the worst data.",
      "correct": false,
      "why": "The curriculum helped under a constant LR with the same quality scores, so the scores were informative. The schedule was the issue."
     },
     {
-     "text": "LR decay always cancels any curriculum, so data order never matters once you decay.",
+     "text": "LR decay always cancels any curriculum, so data order never matters at all once the LR is decayed.",
      "correct": false,
      "why": "Too strong. Stage-wise mixtures with an annealing phase do help; the point is that order and schedule must be designed together."
     }
@@ -379,17 +379,17 @@
    "prompt": "Which statement best summarizes the evidence on easy-to-hard curriculum learning for LLM pretraining, including the 2026 results?",
    "options": [
     {
-     "text": "Sorting a fixed corpus by difficulty reliably speeds up training by about 2x, which is why frontier labs do it.",
+     "text": "Sorting a fixed corpus from easy to hard reliably speeds up training by about 2x, which is why frontier labs do it.",
      "correct": false,
      "why": "No frontier lab reports fine-grained difficulty sorting, and 2026 work found that methods which reorder a fixed corpus can gain about 6 points on one corpus and lose as much on another."
     },
     {
-     "text": "Reordering a fixed corpus is fragile and only uniform sampling was robust; curricula helped when the stages were designed first and data was generated for each stage, and coarse stages plus annealing work.",
+     "text": "Reordering a fixed corpus is fragile; curricula helped when the stages were designed first and data was generated for each.",
      "correct": true,
-     "why": "Correct. Generative Curriculum Learning (2026) found grade-ordered generated math data beat uniform sampling by 3-6 points, while reordering existing corpora was unreliable."
+     "why": "Correct. Generative Curriculum Learning (2026) found that only uniform sampling was robust across corpora, while grade-ordered generated math data beat uniform sampling by 3-6 points. Coarse stages plus annealing also work."
     },
     {
-     "text": "Any curriculum is harmful, so data must always be fully shuffled from start to end.",
+     "text": "Any curriculum is harmful, so data must be fully shuffled from start to end, with no change of mixture between stages.",
      "correct": false,
      "why": "Too strong. Stage-wise mixtures with annealing, short-to-long sequence length and generated, staged data do help."
     },
@@ -440,22 +440,22 @@
    "prompt": "You have a new, high-quality 8B-token dataset of worked science solutions. What is the cheapest reliable way to test whether it helps?",
    "options": [
     {
-     "text": "Add it at its natural share to a fresh 1T-token pretraining run of a 1B model and compare final benchmarks.",
+     "text": "Add it at its natural share to a fresh 1T-token pretraining run of a 1B model, then compare final benchmarks with a baseline run.",
      "correct": false,
      "why": "At its natural share it is under 1% of the tokens, so its effect is diluted below the noise. This wastes a full run."
     },
     {
-     "text": "Run a microanneal: take a partially trained checkpoint, decay the LR to zero over tens of billions of tokens with the new data at a substantial weight (e.g. 30%), and compare against the same anneal without it.",
+     "text": "Microanneal: decay a partially trained checkpoint to LR 0 with the data at about 30% weight; compare with the same anneal without it.",
      "correct": true,
-     "why": "Correct. This is Llama 3's anneal test and OLMo 2's microanneal: cheap, sensitive to small datasets, and it measures the data where it will actually be used."
+     "why": "Correct. This is Llama 3's anneal test and OLMo 2's microanneal (tens of billions of tokens or fewer): cheap, sensitive to small datasets, and it measures the data where it will actually be used."
     },
     {
-     "text": "Fine-tune the final released model on it and check whether its benchmark scores go up.",
+     "text": "Fine-tune the final released model on it for a few epochs and check whether its benchmark scores go up from before.",
      "correct": false,
      "why": "Fine-tuning a finished model measures something different (post-hoc adaptation) and is easily confounded by contamination and catastrophic forgetting."
     },
     {
-     "text": "Measure its perplexity under your current model; lower perplexity means it will help.",
+     "text": "Measure its perplexity under your current model; low perplexity means the text is clean and well formed, so it will help.",
      "correct": false,
      "why": "Low perplexity means the model already predicts the text well, which often signals redundant or boilerplate content. It does not measure training value."
     }

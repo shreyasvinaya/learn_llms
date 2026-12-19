@@ -38,22 +38,22 @@
       "prompt": "Why does every LLM training framework use reverse-mode rather than forward-mode automatic differentiation?",
       "options": [
         {
-          "text": "Training maps billions of parameters to one scalar loss; reverse mode gets the gradient with respect to all inputs in one backward pass, while forward mode needs one pass per input direction.",
+          "text": "The loss is one scalar and the inputs are billions of parameters; one reverse pass gives every partial derivative.",
           "correct": true,
-          "why": "Correct. Full-Jacobian cost is (passes) × (cost per pass); passes = number of outputs for reverse mode (1) and number of inputs for forward mode (N ≈ 3.3e10 for a 32B model)."
+          "why": "Correct. Full-Jacobian cost is (passes) × (cost per pass); passes = number of outputs for reverse mode (1) and number of inputs for forward mode (N ≈ 3.3e10 for a 32B model). Forward mode would need one pass per input direction."
         },
         {
-          "text": "Reverse mode uses less memory than forward mode, because it does not store intermediate values.",
+          "text": "Reverse mode uses less memory than forward mode, because it does not need to keep intermediate values from the forward pass.",
           "correct": false,
           "why": "It is the opposite. Reverse mode must keep forward values (saved tensors) until backward reaches them; that is where activation memory comes from. Forward mode carries tangents along and stores nothing extra."
         },
         {
-          "text": "Forward mode cannot handle nonlinear functions such as ReLU or softmax.",
+          "text": "Forward mode cannot differentiate nonlinear functions such as ReLU or softmax, so it cannot train a transformer.",
           "correct": false,
           "why": "Forward mode handles any differentiable primitive; it just pushes JVPs instead of VJPs. The choice is about the shape of the problem (many inputs, one output), not about which functions are supported."
         },
         {
-          "text": "Reverse mode is exact while forward mode is a finite-difference approximation.",
+          "text": "Reverse mode is exact, while forward mode is a finite-difference approximation that is too noisy for training.",
           "correct": false,
           "why": "Both modes are exact automatic differentiation. Finite differences are a third, approximate method used only for checking gradients (gradcheck)."
         }
@@ -126,22 +126,22 @@
       "prompt": "A training loop calls `loss.backward()` and `optimizer.step()` every iteration but never calls `optimizer.zero_grad()`. What happens?",
       "options": [
         {
-          "text": "Each step uses the sum of the current gradient and all previous gradients, because backward adds into `.grad`.",
+          "text": "Each step uses the sum of the current and all earlier gradients, because backward adds into `.grad`.",
           "correct": true,
           "why": "Correct. Backward accumulates into leaf `.grad`. Without zeroing, the effective gradient grows step after step and training diverges or behaves strangely."
         },
         {
-          "text": "Nothing; each `backward()` call overwrites `.grad` with the new gradient.",
+          "text": "Nothing changes; each `backward()` call overwrites `.grad`, so zeroing it is only a small speed optimization.",
           "correct": false,
-          "why": "This is the common assumption, but autograd accumulates on purpose so that gradient accumulation over micro-batches works. Overwriting never happens on its own."
+          "why": "This is the common assumption, but autograd accumulates on purpose so that gradient accumulation over micro-batches works. Overwriting never happens on its own, so zeroing is needed for correctness, not speed."
         },
         {
-          "text": "PyTorch raises an error on the second `backward()` call.",
+          "text": "PyTorch raises an error on the second iteration, because `backward()` cannot run twice for the same parameters.",
           "correct": false,
-          "why": "That error ('backward through the graph a second time') comes from calling backward twice on the *same* graph. Here each iteration builds a new graph, so no error is raised; the bug is silent."
+          "why": "That error ('backward through the graph a second time') comes from calling backward twice on the *same graph*, not on the same parameters. Here each iteration builds a new graph, so no error is raised; the bug is silent."
         },
         {
-          "text": "The optimizer averages the old and new gradients, which acts like momentum.",
+          "text": "The optimizer averages the old and new gradients, which acts like a free momentum term on every step.",
           "correct": false,
           "why": "There is no averaging; it is a plain sum with weight 1 on every past step. Momentum is an explicit optimizer state with decay (M02), not a side effect of stale `.grad`."
         }
@@ -191,17 +191,17 @@
           "why": "Correct. eval() is about module behavior. Gradient tracking is controlled separately by no_grad / inference_mode."
         },
         {
-          "text": "Inside `torch.no_grad()`, operations record no graph and save no tensors for backward, which saves memory during evaluation.",
+          "text": "Inside `torch.no_grad()`, ops record no graph and save no tensors for backward, which saves memory in evaluation.",
           "correct": true,
           "why": "Correct. This is why evaluation under no_grad uses far less memory than a training forward pass."
         },
         {
-          "text": "Tensors created inside `torch.inference_mode()` can later be used in a computation that you backpropagate through.",
+          "text": "Tensors created inside `torch.inference_mode()` can later enter a computation that you backpropagate through, just like no_grad tensors.",
           "correct": false,
           "why": "Inference tensors can never enter autograd later; that restriction is what makes inference_mode faster than no_grad. Use no_grad if you might need those tensors in a graph."
         },
         {
-          "text": "`t.detach()` copies the data of `t` into new memory.",
+          "text": "`t.detach()` copies the data of `t` into new memory, so in-place edits on the result leave `t` unchanged.",
           "correct": false,
           "why": "detach returns a view that shares storage with t; only the graph link is cut. In-place edits on the detached tensor change t too."
         },
@@ -304,22 +304,22 @@
       "prompt": "You double the training sequence length of a dense model and keep the number of sequences per micro-batch fixed. With FlashAttention, what happens to memory?",
       "options": [
         {
-          "text": "Activation memory roughly doubles; parameter, gradient and optimizer-state memory stay the same.",
+          "text": "Activation memory roughly doubles; weight, gradient and optimizer-state memory stay the same.",
           "correct": true,
-          "why": "Correct. Activations scale with tokens in flight × layers × width; the other three scale only with parameter count."
+          "why": "Correct. Activations scale with tokens in flight × layers × width; weights, gradients and optimizer states scale only with parameter count."
         },
         {
-          "text": "Everything doubles, because the model processes twice as much data.",
+          "text": "Everything doubles, weights and optimizer state included, because the model now processes twice as many tokens.",
           "correct": false,
           "why": "Weights, gradients and optimizer states depend on the number of parameters, which does not change with sequence length."
         },
         {
-          "text": "Activation memory grows 4×, because attention is quadratic in sequence length.",
+          "text": "Activation memory grows about 4×, because attention cost is quadratic in the sequence length.",
           "correct": false,
           "why": "Attention *compute* is quadratic, but FlashAttention never stores the s × s score matrix. The saved tensors (Q, K, V, outputs, MLP intermediates) are linear in s."
         },
         {
-          "text": "Nothing changes, because activations are freed after each layer.",
+          "text": "Nothing changes, because each layer's activations are freed as soon as the next layer has consumed them.",
           "correct": false,
           "why": "Activations are kept from the forward pass until backward reaches each layer; they are not freed layer by layer in training. That is the whole problem."
         }
@@ -334,22 +334,22 @@
       "prompt": "Why does a residual connection $h_\\ell = h_{\\ell-1} + F_\\ell(h_{\\ell-1})$ fix vanishing gradients in a 64-layer stack, even if each $\\partial F_\\ell / \\partial h$ is small?",
       "options": [
         {
-          "text": "The layer Jacobian is $I + J_{F_\\ell}$, so the product over layers always contains the identity term: the loss gradient reaches every layer through a path that is never scaled down.",
+          "text": "Each layer Jacobian is $I + J_{F_\\ell}$, so the product over layers keeps an identity term that is never scaled down.",
           "correct": true,
-          "why": "Correct. In graph terms, the add node copies the adjoint unchanged into the skip branch at every layer."
+          "why": "Correct. The expanded product contains the identity term, so the loss gradient reaches every layer at full strength. In graph terms, the add node copies the adjoint unchanged into the skip branch at every layer."
         },
         {
-          "text": "The residual doubles the gradient at each layer, which cancels the shrinkage from $J_{F_\\ell}$.",
+          "text": "The residual doubles the gradient at each layer, which cancels out the shrinkage caused by each small $J_{F_\\ell}$.",
           "correct": false,
           "why": "Addition copies the adjoint to both branches; it does not double the signal on any path. Doubling would cause exploding gradients ($2^{64}$)."
         },
         {
-          "text": "Residuals make the network shallower, so there are fewer Jacobians to multiply.",
+          "text": "Residuals make the network effectively shallower, so far fewer small Jacobians get multiplied on the way down.",
           "correct": false,
           "why": "All 64 layers are still in the computation and all of them get gradients. The effect is that one path of the expanded product skips the small Jacobians, not that layers disappear."
         },
         {
-          "text": "Residuals normalize activations to unit variance at each layer.",
+          "text": "Residuals renormalize activations to unit variance at each layer, so the gradient scale cannot drift with depth.",
           "correct": false,
           "why": "That is the job of normalization layers. Residual streams actually *grow* in variance with depth, which is why output projections get a scaled init."
         }
@@ -388,22 +388,22 @@
       "prompt": "He (Kaiming) init uses $\\mathrm{Var}(W) = 2/n_\\text{in}$ for ReLU networks instead of LeCun's $1/n_\\text{in}$. Where does the factor 2 come from?",
       "options": [
         {
-          "text": "ReLU zeros the negative half of a symmetric input, so $\\mathbb{E}[\\mathrm{ReLU}(z)^2] = \\tfrac12\\mathrm{Var}(z)$; doubling the weight variance restores the signal scale.",
+          "text": "ReLU zeros the negative half of a symmetric input, halving the second moment; doubling the weight variance restores it.",
           "correct": true,
-          "why": "Correct. Each layer multiplies the second moment by $n_\\text{in}\\sigma^2 \\cdot \\tfrac12$; setting $\\sigma^2 = 2/n_\\text{in}$ makes the factor 1."
+          "why": "Correct. $\\mathbb{E}[\\mathrm{ReLU}(z)^2] = \\tfrac12\\mathrm{Var}(z)$, so each layer multiplies the second moment by $n_\\text{in}\\sigma^2 \\cdot \\tfrac12$; setting $\\sigma^2 = 2/n_\\text{in}$ makes the factor 1."
         },
         {
-          "text": "It averages the forward and backward fan-in, like Xavier.",
+          "text": "It averages fan-in and fan-out as Xavier does, so that the forward and the backward pass both keep their variance.",
           "correct": false,
           "why": "Xavier's $2/(n_\\text{in}+n_\\text{out})$ averages fan-in and fan-out; the 2 there comes from that average. He's 2 comes from the ReLU halving the second moment."
         },
         {
-          "text": "It compensates for the two matmuls in the backward pass.",
+          "text": "It compensates for the two matmuls in each layer's backward pass: one for the input gradient, one for the weight.",
           "correct": false,
           "why": "Backward FLOPs are unrelated to init variance. Init is chosen to keep activation and gradient variance constant across layers."
         },
         {
-          "text": "It accounts for the residual connection adding a second branch.",
+          "text": "It accounts for the residual connection, which adds a second branch whose signal each layer has to match.",
           "correct": false,
           "why": "He init was derived for plain ReLU nets (2015). Residual depth is handled by scaling output projections (σ/√(2L)), a different fix."
         }

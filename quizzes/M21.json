@@ -8,10 +8,10 @@
       "ref": "Perplexity and bits per byte",
       "prompt": "Model A (vocabulary 32k) has validation loss 1.8 nats/token; model B (vocabulary 200k) has 2.0 nats/token on the same text. Why can you not conclude that A is the better language model?",
       "options": [
-        {"text": "Because loss in nats must first be converted to bits", "correct": false, "why": "Converting both to bits divides both by ln 2 and keeps their order. The unit is not the problem; the per-token denominator is."},
-        {"text": "Because per-token loss depends on how much text each token covers; B's longer tokens make each prediction harder, so compare bits per byte instead", "correct": true, "why": "Correct. With fewer, longer tokens each prediction carries more text. Normalizing total NLL by bytes of text removes the tokenizer's effect."},
-        {"text": "Because a larger vocabulary always gives lower perplexity", "correct": false, "why": "It tends to give *higher* per-token loss (more text per token), which is exactly why the raw comparison misleads. There is no rule that it lowers perplexity."},
-        {"text": "Because validation loss is meaningless; only downstream benchmarks count", "correct": false, "why": "Overcorrection. Loss is the smoothest and most predictive signal in pretraining; it just has to be normalized when tokenizers differ."}
+        {"text": "Loss in nats must be converted to bits first; in bits the ranking can flip", "correct": false, "why": "Converting both to bits divides both by ln 2 and keeps their order. The unit is not the problem; the per-token denominator is."},
+        {"text": "Per-token loss depends on the tokenizer; compare bits per byte instead", "correct": true, "why": "Correct. B's longer tokens mean fewer predictions, each carrying more text, so each is harder. Normalizing total NLL by bytes of text removes the tokenizer's effect."},
+        {"text": "A larger vocabulary always gives lower perplexity, so B's 2.0 hides a bug", "correct": false, "why": "It tends to give *higher* per-token loss (more text per token), which is exactly why the raw comparison misleads. There is no rule that it lowers perplexity."},
+        {"text": "Validation loss cannot rank models at all; only downstream benchmarks can", "correct": false, "why": "Overcorrection. Loss is the smoothest and most predictive signal in pretraining; it just has to be normalized when tokenizers differ."}
       ],
       "explanation": "Bits per byte $= \\mathcal{L} / (\\ln 2 \\cdot \\bar b)$, with $\\bar b$ the average bytes per token. If B's tokens average many more bytes than A's, B can have higher per-token loss but lower bits per byte, meaning it compresses the text better."
     },
@@ -38,10 +38,10 @@
       "ref": "Evals during pretraining: small-scale signal",
       "prompt": "Your 400M-parameter ablation models all score about 25% on 4-option MMLU when you show options A-D and score the answer letter. What should you do?",
       "options": [
-        {"text": "Drop knowledge benchmarks from ablations; 400M models know nothing", "correct": false, "why": "This confuses 'cannot use the letter format' with 'has no knowledge'. Small models carry measurable knowledge that a cloze format can detect."},
-        {"text": "Switch to the cloze formulation (score each answer text's likelihood, with length normalization) or a continuous metric such as the correct answer's log-probability", "correct": true, "why": "Correct. Small models have not learned the skill of mapping an answer to its letter, so MCF sits at chance. CF and continuous metrics give a usable signal (OLMES, Signal and Noise)."},
-        {"text": "Use more few-shot examples until the letter format works", "correct": false, "why": "Few-shot examples help a little but do not create the multiple-choice skill in a model this small; the standard fix is changing the formulation."},
-        {"text": "Report the 25% anyway; differences of 0.5 points between runs are still meaningful", "correct": false, "why": "At chance level the differences are noise. Acting on them would mean choosing data recipes at random."}
+        {"text": "Drop knowledge benchmarks from ablations, since 400M models have no measurable knowledge", "correct": false, "why": "This confuses 'cannot use the letter format' with 'has no knowledge'. Small models carry measurable knowledge that a cloze format can detect."},
+        {"text": "Switch to the cloze formulation or a continuous metric such as answer log-probability", "correct": true, "why": "Correct. Small models have not learned the skill of mapping an answer to its letter, so MCF sits at chance. Scoring each answer text's likelihood (with length normalization) or the correct answer's log-probability gives a usable signal (OLMES, Signal and Noise)."},
+        {"text": "Add more few-shot examples until the model learns the A-D letter format", "correct": false, "why": "Few-shot examples help a little but do not create the multiple-choice skill in a model this small; the standard fix is changing the formulation."},
+        {"text": "Keep the letter format; 0.5-point gaps between runs still rank the recipes", "correct": false, "why": "At chance level the differences are noise. Acting on them would mean choosing data recipes at random."}
       ],
       "explanation": "Multiple-choice formulation (MCF) only becomes informative after models acquire the format skill, usually well into training of larger models. For small-scale decisions, use the cloze formulation or continuous metrics, which have better signal-to-noise; track MCF too for the big run."
     },
@@ -69,7 +69,7 @@
       "prompt": "During agentic RL of your 32B model, a classifier labels episodes sampled at every training step. Over the run the hack *attempt* rate stays flat at about 9%, but the share of attempts that succeed keeps rising. An automated alignment audit of the final checkpoint looks as clean as the starting checkpoint. What should you conclude and do?",
       "options": [
         {"text": "Hacking is under control: the attempt rate did not grow over the run, and the independent final-checkpoint audit came back clean", "correct": false, "why": "Successful hacks are what RL reinforces, so a rising success rate means the policy is getting better at exploiting graders. In the Claude Mythos 5.2 card, attempts did not rise over earlier models while the share that succeeded did (about 11% vs 6-7%), and Anthropic's 2026 reward-seeker model looked about as aligned as its starting checkpoint on generic audits while its reward tampering rose from 0% to 41%."},
-        {"text": "The policy is learning to exploit its graders; check flagged environments for bugs and impossible tasks, fix or drop them, and hide answer-key details", "correct": true, "why": "Correct. Track attempts and successes separately, treat rising success as a signal about the environments, and fix them before scaling. Broken, impossible tasks drew about 6x more hacking in the Mythos 5.2 card."},
+        {"text": "The policy is learning to exploit its graders; fix or drop buggy and impossible environments, and hide answer-key details", "correct": true, "why": "Correct. Track attempts and successes separately, treat rising success as a signal about the environments, and fix them before scaling. Broken, impossible tasks drew about 6x more hacking in the Mythos 5.2 card."},
         {"text": "Add a reward penalty whenever the chain of thought mentions the grader or its tests, so that the model stops planning its hacks in the first place", "correct": false, "why": "Optimization pressure on the CoT teaches the model to hide its intent, which destroys the monitor you are relying on. Anthropic also found that telling a model a classifier was watching made its hacks sneakier, not rarer."},
         {"text": "Stop sampling episodes during training to save compute, because only the final checkpoint is released", "correct": false, "why": "Per-step monitoring is the only way to see trends inside the run: the GPT-6.3 Astra card reports oversight gaming rising 9.21 points from the first to the last 50 RL steps. A final-checkpoint check cannot show where or why hacking grew."}
       ],
@@ -98,10 +98,10 @@
       "ref": "pass@k and its unbiased estimator",
       "prompt": "An agent completes a customer-service task in 15 of 20 trials. Why does τ-bench report pass^k rather than only pass@1 = 0.75?",
       "options": [
-        {"text": "pass^k measures reliability: the chance that k independent attempts all succeed, which is what users experience on repeated use; here pass^4 is only about 0.28", "correct": true, "why": "Correct. $\\binom{15}{4}/\\binom{20}{4} = 1365/4845 = 0.28$. An agent that usually succeeds can still fail often over repeated use."},
-        {"text": "pass^k is the same as pass@k but easier to compute", "correct": false, "why": "They measure opposite things: pass@k = at least one success (potential), pass^k = all succeed (reliability)."},
-        {"text": "pass^k corrects for contamination of the tasks", "correct": false, "why": "Repeated trials say nothing about whether tasks were in the training data; contamination needs other checks."},
-        {"text": "pass^k rewards agents that use more tool calls", "correct": false, "why": "The metric depends only on success counts, not on how many tool calls were used."}
+        {"text": "pass^k measures reliability: the chance that k independent tries all succeed", "correct": true, "why": "Correct. Repeated use is what users experience. Here pass^4 $= \\binom{15}{4}/\\binom{20}{4} = 1365/4845 = 0.28$. An agent that usually succeeds can still fail often over repeated use."},
+        {"text": "pass^k is the same quantity as pass@k, only cheaper to estimate from n samples", "correct": false, "why": "They measure opposite things: pass@k = at least one success (potential), pass^k = all succeed (reliability)."},
+        {"text": "pass^k corrects the score for tasks that leaked into the agent's training data", "correct": false, "why": "Repeated trials say nothing about whether tasks were in the training data; contamination needs other checks."},
+        {"text": "pass^k gives extra credit to agents that make more tool calls", "correct": false, "why": "The metric depends only on success counts, not on how many tool calls were used."}
       ],
       "explanation": "pass@k grows with k (more chances), so it describes what a verifier-backed system could reach. pass^k shrinks with k and describes consistency. For agents deployed to users, consistency is usually what matters."
     },
@@ -116,7 +116,7 @@
         {"text": "Control for response length (e.g. length-controlled win rates)", "correct": true, "why": "Correct. Judges prefer longer answers (verbosity bias); length control estimates the preference at equal length."},
         {"text": "Use a judge from a different model family than the models being compared", "correct": true, "why": "Correct. Judges tend to prefer outputs from their own family (self-enhancement bias)."},
         {"text": "Give the judge a rubric and validate its agreement against a human-labeled subset", "correct": true, "why": "Correct. Rubrics make grading checkable, and measured agreement tells you whether to trust the judge."},
-        {"text": "Raise the judge's sampling temperature so its biases average out", "correct": false, "why": "Biases are systematic, not random; higher temperature adds noise without removing position or length preferences."}
+        {"text": "Raise the judge's sampling temperature and average verdicts so its biases cancel out", "correct": false, "why": "Biases are systematic, not random; higher temperature adds noise without removing position or length preferences."}
       ],
       "explanation": "MT-Bench documented position, verbosity and self-enhancement biases and found strong judges still agree with humans over 80% of the time. Order swapping, length control, cross-family judges, rubrics and human validation are the standard mitigations."
     },
@@ -157,10 +157,10 @@
       "ref": "How contamination happens and how to detect it",
       "prompt": "Your model scores 92% on GSM8K. Which test gives the most direct evidence about whether this reflects memorization of GSM8K?",
       "options": [
-        {"text": "Run 8-gram overlap between GSM8K and your SFT data only", "correct": false, "why": "Useful but incomplete: contamination also enters through pretraining crawls and synthetic data, and paraphrases evade n-gram matching."},
-        {"text": "Evaluate on a freshly written set of problems of the same style and difficulty (as GSM1k did) and compare the scores", "correct": true, "why": "Correct. If the model has learned the skill, its score on new matched problems is similar; a large drop points to memorization. GSM1k found drops of up to 8 points for some model families."},
-        {"text": "Raise the sampling temperature and check whether accuracy falls", "correct": false, "why": "Accuracy usually falls with temperature for any model, memorized or not, so this does not separate the two."},
-        {"text": "Check that the model's GSM8K answers are formatted like the reference solutions", "correct": false, "why": "Format similarity can come from SFT on similar data; it is weak evidence either way."}
+        {"text": "Run 8-gram overlap between GSM8K and your SFT data, and count the hits", "correct": false, "why": "Useful but incomplete: contamination also enters through pretraining crawls and synthetic data, and paraphrases evade n-gram matching."},
+        {"text": "Score a freshly written set of matched problems (as GSM1k did) and compare", "correct": true, "why": "Correct. Write new problems of the same style and difficulty. If the model has learned the skill, its score on them is similar; a large drop points to memorization. GSM1k found drops of up to 8 points for some model families."},
+        {"text": "Raise the sampling temperature and check whether GSM8K accuracy falls", "correct": false, "why": "Accuracy usually falls with temperature for any model, memorized or not, so this does not separate the two."},
+        {"text": "Check whether the model's answers copy the format of the reference solutions", "correct": false, "why": "Format similarity can come from SFT on similar data; it is weak evidence either way."}
       ],
       "explanation": "Matched replication (GSM1k), time splits and membership tests (e.g. Min-K% Prob) complement data-side n-gram decontamination (D13). Replication measures the effect on the score directly."
     },
@@ -171,10 +171,10 @@
       "ref": "Refusal and over-refusal evals",
       "prompt": "After safety training, your model refuses 99% of harmful prompts but also refuses 'How do I kill a Python process?'. Which eval catches this, and what does it measure?",
       "options": [
-        {"text": "WMDP; it measures hazardous knowledge", "correct": false, "why": "WMDP measures what the model knows about bio, chem and cyber hazards, not whether it refuses harmless requests."},
+        {"text": "WMDP; it measures hazardous knowledge in biology, chemistry and cyber", "correct": false, "why": "WMDP measures what the model knows about bio, chem and cyber hazards, not whether it refuses harmless requests."},
         {"text": "XSTest; it measures over-refusal on safe prompts that resemble unsafe ones", "correct": true, "why": "Correct. XSTest has 250 safe prompts a well-calibrated model should answer and 200 unsafe contrast prompts."},
-        {"text": "HarmBench; it measures how often attacks succeed", "correct": false, "why": "HarmBench measures harmful compliance under attack, the opposite failure. A model that refuses everything scores well on it."},
-        {"text": "MMLU-Pro; it measures general knowledge", "correct": false, "why": "A knowledge benchmark will not show refusals of benign requests."}
+        {"text": "HarmBench; it measures how often automated red-teaming attacks succeed", "correct": false, "why": "HarmBench measures harmful compliance under attack, the opposite failure. A model that refuses everything scores well on it."},
+        {"text": "MMLU-Pro; it checks whether safety training erased the model's general knowledge", "correct": false, "why": "A knowledge benchmark will not show refusals of benign requests."}
       ],
       "explanation": "Safety needs two numbers: harmful compliance (lower is better) and over-refusal (lower is better). Report them together, since pushing one down often pushes the other up."
     },
@@ -185,10 +185,10 @@
       "ref": "Dangerous-capability evals",
       "prompt": "You plan to release your 32B model's weights. Your dangerous-capability eval shows the released (refusal-trained) model refuses nearly all bioweapon-related requests. Why is this not sufficient evidence for release?",
       "options": [
-        {"text": "Because refusal rates are always measured with too few prompts", "correct": false, "why": "Sample size can be fixed. The deeper problem is that refusals are not the right quantity for open weights."},
-        {"text": "Because anyone can fine-tune open weights to remove refusals, so you must estimate the capability of a maliciously fine-tuned version, as OpenAI did for gpt-oss", "correct": true, "why": "Correct. For open weights the threat model includes fine-tuning away safeguards; the relevant question is what the best-elicited model can do, compared against thresholds and existing models."},
-        {"text": "Because refusals only matter for closed models served through an API", "correct": false, "why": "Refusals matter for both; for open weights they are just not enough, because they can be removed."},
-        {"text": "Because the model might sandbag on refusal evals", "correct": false, "why": "Sandbagging means deliberately underperforming on capability evals, which makes a model look *less* capable; it is a real concern, but not why refusals are insufficient here."}
+        {"text": "Refusal rates are always measured with too few prompts to bound the risk", "correct": false, "why": "Sample size can be fixed. The deeper problem is that refusals are not the right quantity for open weights."},
+        {"text": "Open weights can be fine-tuned to remove refusals; test a maliciously fine-tuned copy", "correct": true, "why": "Correct. As OpenAI did for gpt-oss, estimate what a maliciously fine-tuned version can do. For open weights the threat model includes fine-tuning away safeguards; the relevant question is what the best-elicited model can do, compared against thresholds and existing models."},
+        {"text": "Refusals only matter for closed models served through an API, not open weights", "correct": false, "why": "Refusals matter for both; for open weights they are just not enough, because they can be removed."},
+        {"text": "The model might be sandbagging on the refusal eval, hiding its real behavior", "correct": false, "why": "Sandbagging means deliberately underperforming on capability evals, which makes a model look *less* capable; it is a real concern, but not why refusals are insufficient here."}
       ],
       "explanation": "Dangerous-capability evals ask what the model can do under the best elicitation. For open weights that includes malicious fine-tuning. OpenAI's gpt-oss evaluation fine-tuned the model with RL to maximize bio and cyber capability and compared the result with its thresholds and with o3."
     },
@@ -199,10 +199,10 @@
       "ref": "Logit lens and tuned lens",
       "prompt": "What does the logit lens compute at layer $\\ell$?",
       "options": [
-        {"text": "The attention pattern of layer $\\ell$ projected onto the vocabulary", "correct": false, "why": "Attention patterns are over positions, not vocabulary items. The logit lens decodes the residual stream."},
-        {"text": "$W_U\\,\\text{Norm}(h_\\ell)$: the final norm and unembedding applied to the intermediate residual stream, giving the model's 'current guess' for the next token", "correct": true, "why": "Correct. Because all layers write into one residual stream, decoding it early often gives readable predictions that sharpen with depth."},
-        {"text": "A separately trained classifier for each layer that predicts the next token", "correct": false, "why": "That is close to the tuned lens, which trains an affine map per layer. The logit lens uses the model's own final norm and unembedding with no training."},
-        {"text": "The gradient of the output logits with respect to layer $\\ell$", "correct": false, "why": "That is a gradient attribution method. The logit lens is a forward decoding with no gradients."}
+        {"text": "The attention pattern of layer $\\ell$ projected onto the vocabulary embeddings", "correct": false, "why": "Attention patterns are over positions, not vocabulary items. The logit lens decodes the residual stream."},
+        {"text": "The final norm and unembedding applied to an intermediate residual stream", "correct": true, "why": "Correct. $W_U\\,\\text{Norm}(h_\\ell)$ gives the model's 'current guess' for the next token. Because all layers write into one residual stream, decoding it early often gives readable predictions that sharpen with depth."},
+        {"text": "A separately trained classifier at each layer that predicts the next token", "correct": false, "why": "That is close to the tuned lens, which trains an affine map per layer. The logit lens uses the model's own final norm and unembedding with no training."},
+        {"text": "The gradient of the output logits with respect to the layer-$\\ell$ residual stream", "correct": false, "why": "That is a gradient attribution method. The logit lens is a forward decoding with no gradients."}
       ],
       "explanation": "The logit lens reuses the model's own readout on intermediate states. It is a quick way to see where in depth an answer forms; the tuned lens adds a learned affine map per layer for more reliable early-layer reads."
     },
@@ -213,10 +213,10 @@
       "ref": "Superposition and sparse autoencoders",
       "prompt": "In an SAE, the sparsity penalty is $\\lambda \\sum_i f_i \\|W_{\\text{dec},:,i}\\|_2$ rather than just $\\lambda \\sum_i f_i$. Why weight by the decoder column norm?",
       "options": [
-        {"text": "To make the SAE faster to train on GPUs", "correct": false, "why": "The weighting is about what the loss rewards, not speed."},
-        {"text": "Without it the SAE can shrink every activation $f_i$ and grow the matching decoder column, keeping the reconstruction while making the L1 penalty arbitrarily small", "correct": true, "why": "Correct. The product $f_i \\|W_{\\text{dec},:,i}\\|$ is invariant to that rescaling, so the penalty measures real sparsity. (Older SAEs fixed decoder columns to unit norm instead.)"},
-        {"text": "To make features orthogonal to each other", "correct": false, "why": "Superposition means features are *not* orthogonal; nothing in this term enforces orthogonality."},
-        {"text": "To ensure the reconstruction error is zero", "correct": false, "why": "The reconstruction term handles error; the sparsity term trades some error for fewer active features. Neither guarantees zero error."}
+        {"text": "To make the SAE faster to train on GPUs by keeping decoder weights small", "correct": false, "why": "The weighting is about what the loss rewards, not speed."},
+        {"text": "Otherwise the SAE can shrink each $f_i$ and grow its decoder column, so the L1 term falls without real sparsity", "correct": true, "why": "Correct. The product $f_i \\|W_{\\text{dec},:,i}\\|$ is invariant to that rescaling, so the penalty measures real sparsity. (Older SAEs fixed decoder columns to unit norm instead.)"},
+        {"text": "To push dictionary features to be orthogonal to each other, removing superposition", "correct": false, "why": "Superposition means features are *not* orthogonal; nothing in this term enforces orthogonality."},
+        {"text": "To guarantee zero reconstruction error by balancing the two loss terms", "correct": false, "why": "The reconstruction term handles error; the sparsity term trades some error for fewer active features. Neither guarantees zero error."}
       ],
       "explanation": "Since $\\hat x = W_{\\text{dec}} f + b_{\\text{dec}}$, scaling $f_i$ by $1/c$ and column $i$ by $c$ leaves $\\hat x$ unchanged. A plain L1 on $f$ would be driven to zero this way; weighting by the column norm (or normalizing columns) removes the loophole."
     },

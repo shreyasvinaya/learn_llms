@@ -13,7 +13,7 @@
 
 ## Watch first
 
-- [Stanford CS336 Language Modeling from Scratch | Spring 2025 | Lecture 14: Data 2](https://www.youtube.com/watch?v=9Cd0THLS1t0) — Percy Liang, Stanford Online, ~79 min. The second half is deduplication: exact hashing, Bloom filter math, MinHash and LSH, with the same notation as this lesson.
+- **Core:** [Stanford CS336 Language Modeling from Scratch | Spring 2025 | Lecture 14: Data 2](https://www.youtube.com/watch?v=9Cd0THLS1t0) — Percy Liang, Stanford Online, ~79 min. The second half is deduplication: exact hashing, Bloom filter math, MinHash and LSH, with the same notation as this lesson.
 - [Lecture 13 — Minhashing | Mining of Massive Datasets | Stanford University](https://www.youtube.com/watch?v=ZjdQD79Psi0) — Stanford MMDS course (Leskovec, Rajaraman, Ullman), uploaded by Artificial Intelligence - All in One, ~25 min. Shingles, Jaccard similarity, and the proof that the probability of equal min-hashes equals the Jaccard similarity.
 - [Lecture 14 — Locality Sensitive Hashing | Stanford University](https://www.youtube.com/watch?v=e8dA0tscrCM) — same course and channel, ~19 min. Banding, the S-curve, and how to pick bands and rows.
 - [Locality Sensitive Hashing (LSH) for Search with Shingling + MinHashing (Python)](https://www.youtube.com/watch?v=e_SBq3s20M8) — James Briggs, ~27 min. Builds shingling, MinHash and LSH from scratch in Python; good preparation for lab L14.
@@ -209,8 +209,11 @@ def minhash(sh: set[str]) -> np.ndarray:
     return h.min(axis=1).astype(np.uint64)                                 # one minimum per hash
 
 def band_keys(sig: np.ndarray, b: int = 14, r: int = 8) -> list[int]:
-    return [hash(sig[i * r:(i + 1) * r].tobytes()) for i in range(b)]
+    return [int.from_bytes(hashlib.blake2b(sig[i * r:(i + 1) * r].tobytes(), digest_size=8).digest(), "little")
+            for i in range(b)]
 ```
+
+Use a fixed hash such as BLAKE2b for band keys, not Python's built-in `hash()`: `hash()` of bytes is salted per process (`PYTHONHASHSEED`), so when band keys are grouped across worker processes, two copies of one band can get different keys and the pair is missed.
 
 Worked example. Take the C4 flight-booking excerpt from Lee et al.'s Table 1 ("Affordable and convenient holiday flights take off from your departure country, "Canada". From May 2019 ... roughly 6 a week! ...") and change three words: Canada→USA, May→April, 6→7. Each document has 42 shingles; they share 30, so the union is 54 and the true $J = 30/54 = 0.556$. The 112-hash estimate from the code above is 0.554, well within one standard deviation ($\sqrt{0.556 \cdot 0.444/112} = 0.047$). No band matched, so the pair did not become a candidate, which is the likely outcome: at $s = 0.556$, $P = 1 - (1-0.556^8)^{14} \approx 0.12$. The real C4 pair also differs in airports and destination, and its excerpt has $J = 0.29$. FineWeb's setting does not catch template pages like these; finding them needs a lower threshold or a template-aware method. (Object-dtype arithmetic avoids 64-bit overflow; production code uses 32- or 64-bit hash arithmetic in vectorized or compiled code.)
 

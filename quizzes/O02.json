@@ -8,24 +8,24 @@
       "prompt": "For a first frontier-class model built by a small team, why does this lesson recommend a dense ~32B model over an MoE with similar total parameters?",
       "options": [
         {
-          "text": "Dense is lower engineering risk and gives more quality per total parameter, even though MoE needs fewer FLOPs per token",
+          "text": "Lower engineering risk and more quality per total parameter, though MoE needs fewer FLOPs",
           "correct": true,
-          "why": "Right. MoE saves FLOPs but adds expert parallelism, all-to-all communication, load balancing and router failure modes, and a 30B-total MoE behaves more like a smaller dense model. For a first run, fewer ways to fail is worth the extra compute."
+          "why": "Right. MoE saves FLOPs per token but adds expert parallelism, all-to-all communication, load balancing and router failure modes, and a 30B-total MoE behaves more like a smaller dense model. For a first run, fewer ways to fail is worth the extra compute."
         },
         {
-          "text": "Dense models need fewer FLOPs per token than MoE models of the same total size",
+          "text": "Dense models need fewer FLOPs per token than an MoE of the same total size, so training is cheaper",
           "correct": false,
           "why": "Backwards. An MoE with ~3B active parameters needs ~10x fewer FLOPs per token than a dense 32B. The argument for dense is risk and quality per parameter, not FLOPs."
         },
         {
-          "text": "MoE models cannot be served with vLLM or SGLang",
+          "text": "vLLM and SGLang cannot serve MoE models yet, so an MoE could not be deployed after training",
           "correct": false,
-          "why": "Both engines serve MoE models (DeepSeek, Qwen3 MoE, gpt-oss). Serving MoE is harder on memory, not impossible."
+          "why": "This mistakes 'harder to serve' for 'impossible to serve'. Both engines serve MoE models (DeepSeek, Qwen3 MoE, gpt-oss). The real serving cost is memory: all experts must be resident."
         },
         {
-          "text": "MoE models cannot be trained with AdamW",
+          "text": "MoE models cannot be trained with AdamW, so the team would have to learn a new optimizer first",
           "correct": false,
-          "why": "MoE models are trained with AdamW (and Muon, as in Kimi K2). The optimizer is not the issue."
+          "why": "This links MoE to a special optimizer. MoE models are trained with AdamW (and Muon, as in Kimi K2); the optimizer is not the issue."
         }
       ],
       "explanation": "Compute scales with active parameters, memory and engineering complexity with total parameters and expert parallelism. A first model should minimize risk; the second can be MoE.",
@@ -57,7 +57,7 @@
           "why": "You used 60% MFU. The question says 40%."
         }
       ],
-      "explanation": "$C = 6 \\times 32 \\times 10^9 \\times 15 \\times 10^{12} = 2.88 \\times 10^{24}$ FLOPs. Per GPU: $989 \\times 10^{12} \\times 0.4 = 3.96 \\times 10^{14}$ FLOP/s. GPU-seconds $= 7.28 \\times 10^9$; GPU-hours $= 2.02 \\times 10^6$. On 1,024 GPUs that is ~82 days; at $2/hour, ~$4.0M.",
+      "explanation": "$C = 6 \\times 32 \\times 10^9 \\times 15 \\times 10^{12} = 2.88 \\times 10^{24}$ FLOPs. Per GPU: $989 \\times 10^{12} \\times 0.4 = 3.96 \\times 10^{14}$ FLOP/s. GPU-seconds $= 7.28 \\times 10^9$; GPU-hours $= 2.02 \\times 10^6$. These are useful GPU-hours. The lesson's plan for a first run uses 37% MFU (2.19M useful) and divides by goodput 0.80: about 2.73M paid GPU-hours, ~111 days on 1,024 GPUs, ~$5.5M at $2/hour.",
       "ref": "From tokens to GPU-hours"
     },
     {
@@ -118,25 +118,25 @@
       "id": "O02-q05",
       "type": "numeric",
       "difficulty": 3,
-      "prompt": "Llama 3 saw 419 unexpected interruptions in 54 days on 16,384 H100s. Assume the failure rate per GPU is the same on your cluster. About how many unexpected interruptions should you plan for in an 82-day run on 1,024 GPUs?",
-      "answer": 40,
+      "prompt": "Llama 3 saw 419 unexpected interruptions in 54 days on 16,384 H100s. Assume the failure rate per GPU is the same on your cluster. About how many unexpected interruptions should you plan for in a 111-day run on 1,024 GPUs?",
+      "answer": 54,
       "tolerance": 0.08,
       "unit": "interruptions",
       "common_errors": [
         {
-          "value": 636,
+          "value": 861,
           "why": "You scaled for the longer run but not for the 16x smaller cluster. Failure count scales with GPU count × time."
         },
         {
           "value": 26,
-          "why": "You scaled for cluster size but kept 54 days. Multiply by 82/54 for the longer run."
+          "why": "You scaled for cluster size but kept 54 days. Multiply by 111/54 for the longer run."
         },
         {
-          "value": 708,
+          "value": 958,
           "why": "You used all 466 interruptions (including 47 planned ones) and did not scale for cluster size."
         }
       ],
-      "explanation": "Rate per GPU-day $= 419 / (54 \\times 16{,}384)$. Expected count $= 419 \\times \\frac{1{,}024}{16{,}384} \\times \\frac{82}{54} \\approx 40$, about one every two days. With auto-restart, hourly async checkpoints and node health checks, that costs ~30K GPU-hours; without them it costs weeks.",
+      "explanation": "Rate per GPU-day $= 419 / (54 \\times 16{,}384)$. Expected count $= 419 \\times \\frac{1{,}024}{16{,}384} \\times \\frac{111}{54} \\approx 54$, about one every two days. With auto-restart, hourly async checkpoints and node health checks, that costs ~41K GPU-hours (about 1.5% of the paid hours); without them it costs weeks. Restarts are only one part of the goodput loss.",
       "ref": "Worked example: expected failures"
     },
     {
@@ -146,24 +146,24 @@
       "prompt": "Your tokenizer has ~152K entries. You plan to store the 15T pre-tokenized training tokens as `uint16` to halve storage. What is wrong?",
       "options": [
         {
-          "text": "Token IDs above 65,535 do not fit in 16 bits and will silently wrap, corrupting the data; use `uint32`",
+          "text": "IDs above 65,535 do not fit in 16 bits and silently wrap; use `uint32`",
           "correct": true,
-          "why": "Right. 2^16 = 65,536 values. With a 152K vocab, every ID ≥ 65,536 wraps around. Storage is 15T × 4 bytes = 60 TB with uint32."
+          "why": "Right. 2^16 = 65,536 values. With a 152K vocab, every ID ≥ 65,536 wraps around and corrupts the data without an error. Storage is 15T × 4 bytes = 60 TB with uint32."
         },
         {
-          "text": "Nothing; uint16 holds values up to 152K",
+          "text": "Nothing is wrong: uint16 holds every ID up to 152K, so it halves storage safely",
           "correct": false,
-          "why": "uint16 holds 0-65,535 only. This is a classic silent data bug: training runs, loss goes down, but many tokens are wrong."
+          "why": "This misremembers the range. uint16 holds 0-65,535 only. A classic silent data bug: training runs, loss goes down, but many tokens are wrong."
         },
         {
-          "text": "uint16 is fine but slower to read",
+          "text": "uint16 is correct but slower to read, so the data loader becomes the bottleneck",
           "correct": false,
-          "why": "Speed is not the issue; correctness is. IDs above 65,535 are corrupted."
+          "why": "This treats it as a speed issue. Speed is not the problem; correctness is. IDs above 65,535 are corrupted."
         },
         {
-          "text": "You should store tokens as float16 instead",
+          "text": "Integers waste space; store the token IDs as float16 instead, which also takes 2 bytes",
           "correct": false,
-          "why": "float16 cannot represent large integers exactly (spacing is 32 between 32,768 and 65,504, and the max is 65,504). Token IDs must be integers."
+          "why": "This assumes any 2-byte type will do. float16 cannot represent large integers exactly (spacing is 32 between 32,768 and 65,504, and the max is 65,504). Token IDs must be integers."
         }
       ],
       "explanation": "Pick storage dtype from vocab size: ≤65,535 → uint16, otherwise uint32. Add a loader assertion that max ID < vocab size.",
@@ -175,15 +175,15 @@
       "difficulty": 1,
       "prompt": "Order the steps of the staged plan for your own 32B model.",
       "items": [
-        "125M runs: check code, data loader, eval harness and checkpoint/restore",
-        "1B runs: data-mix, filter, tokenizer and LR-schedule ablations; fit scaling curves",
+        "Freeze the tokenizer; 125M runs check code, data loader, eval harness and checkpoint/restore",
+        "1B runs: data-mix, filter and LR-schedule ablations; fit scaling curves",
         "7B dress rehearsal: multi-node parallelism, MFU, failure recovery, full post-training stack",
         "32B main pretraining on 10-15T tokens",
         "32B mid-training and long-context extension",
         "32B post-training: SFT, preference optimization, RL",
         "Final evals, safety review and release"
       ],
-      "explanation": "Each rung settles what is cheap to settle there: correctness at 125M, data and hyperparameter decisions at 1B (where 40 runs cost a few thousand GPU-hours), systems and stability at 7B, and only then the 32B run that can be afforded once. Mid-training follows pretraining (annealing on high-quality and long data), then post-training, then release review. Evals run throughout.",
+      "explanation": "Each rung settles what is cheap to settle there: the tokenizer is frozen in weeks 1-2 and correctness is checked at 125M, data and hyperparameter decisions at 1B (where 40 runs cost a few thousand GPU-hours), systems and stability at 7B, and only then the 32B run that can be afforded once. Mid-training follows pretraining (annealing on high-quality and long data), then post-training, then release review. Evals run throughout.",
       "ref": "The staged path: 125M → 1B → 7B → 32B"
     },
     {
@@ -198,22 +198,22 @@
           "why": "Right. Stability depends on scale and on the parallel layout, and neither exists at 1B: Marin's spikes appeared in its 32B run, and communication or sharding bugs only show up on hundreds of GPUs. That is what the 7B rehearsal and early-32B monitoring are for."
         },
         {
-          "text": "Which of two web-filtering pipelines gives better data",
+          "text": "Which of two web-filtering pipelines gives better data for the 32B mix",
           "correct": false,
-          "why": "Data quality comparisons usually transfer across scale; FineWeb and DCLM made their data decisions with ~1B-scale models."
+          "why": "This assumes data decisions need full scale. Data quality comparisons usually transfer across scale; FineWeb and DCLM made their data decisions with ~1B-scale models."
         },
         {
-          "text": "Whether a WSD or cosine schedule works better for your setup",
+          "text": "Whether a WSD or a cosine learning-rate schedule works better for your setup",
           "correct": false,
-          "why": "Schedule shape is a standard small-scale ablation; the comparison transfers reasonably well, even if the exact LR must be rescaled."
+          "why": "This assumes the schedule shape is scale-specific. It is a standard small-scale ablation and the comparison transfers reasonably well, even if the exact LR must be rescaled."
         },
         {
-          "text": "Which tokenizer gives fewer tokens per byte on your mix",
+          "text": "Which tokenizer gives fewer tokens per byte on your data mix",
           "correct": false,
-          "why": "Tokenizer compression is a property of tokenizer and data, measurable without training any large model."
+          "why": "Tokenizer compression is a property of tokenizer and data, measured without training any model. You settle it even before 1B: the tokenizer is frozen in weeks 1-2, before the data-mix ablations."
         }
       ],
-      "explanation": "Transferable: data, mix, tokenizer, schedule shape, many architecture tweaks. Not transferable: stability at scale, systems behaviour, exact LR (without μP or a fitted LR-vs-size law).",
+      "explanation": "Transferable from 1B: data, mix, schedule shape, many architecture tweaks (the tokenizer is settled earlier, in weeks 1-2). Not transferable: stability at scale, systems behaviour, exact LR (without μP or a fitted LR-vs-size law).",
       "ref": "What each stage must settle"
     },
     {
@@ -263,22 +263,22 @@
       "prompt": "After a new cooldown (annealing) phase, your 32B base model's GSM8K score jumps by 15 points while other math evals barely move. What should you do first?",
       "options": [
         {
-          "text": "Check for test-set contamination in the cooldown data and compare scores across prompt formats",
+          "text": "Check the cooldown data for test-set leaks and compare scores across prompt formats",
           "correct": true,
           "why": "Right. A big gain on one benchmark only is a contamination alarm. Marin's first 32B cooldown leaked GSM8K test items through a cached data bundle; the model learned the leaked format, so GSM8K became strongly prompt-format-dependent. Comparing prompt formats exposes exactly this."
         },
         {
-          "text": "Publish the result; cooldowns often give large jumps",
+          "text": "Publish the result; cooldowns on high-quality math data often give large jumps on GSM8K",
           "correct": false,
           "why": "Cooldowns do help, but they lift related evals together. A jump isolated to one benchmark suggests leakage, not skill."
         },
         {
-          "text": "Train longer on the same mix to push it further",
+          "text": "Train longer on the same mix to push the gain further",
           "correct": false,
-          "why": "If the gain is leakage, more training only memorizes more. Verify before scaling up."
+          "why": "This assumes the gain is real skill. If it is leakage, more training only memorizes more. Verify before scaling up."
         },
         {
-          "text": "Switch to a different math benchmark and ignore GSM8K",
+          "text": "Drop GSM8K from the report and switch to a math benchmark that moved less",
           "correct": false,
           "why": "Ignoring the signal hides a data bug that may also affect other evals and post-training data. Find the cause."
         }
@@ -294,12 +294,12 @@
       "prompt": "Your GRPO run on a 30B MoE uses vLLM for rollouts and FSDP for training. Reward climbs for about 100 steps, then collapses. You log the per-token ratio $\\pi_{\\text{train}}/\\pi_{\\text{rollout}}$ on the sampled tokens *before* any update (same weights in both engines) and see a long tail far from 1. What is the most likely cause, and the first fix?",
       "options": [
         {
-          "text": "Train-inference mismatch; mask or truncate extreme-ratio tokens and replay the rollout's expert routes",
+          "text": "Train-inference mismatch; mask or truncate extreme-ratio tokens and replay expert routes",
           "correct": true,
           "why": "Right. With identical weights the ratio should be 1. A long tail means the engines compute different probabilities (kernels, precision, and for MoE different expert routing), so the 'on-policy' update is off-policy. Truncated importance sampling or token masking, routing replay and matched precision are the standard fixes; log the train-vs-rollout KL every step."
         },
         {
-          "text": "The learning rate is too high; halve it and restart from the last good checkpoint",
+          "text": "The learning rate is too high; halve it and restart from the last good checkpoint before the collapse",
           "correct": false,
           "why": "A too-high LR shows up as large changes between consecutive policies. It cannot make two engines disagree on the same weights before any update, which is what the logged ratio measures. Halving the LR would only slow the collapse."
         },
@@ -309,7 +309,7 @@
           "why": "Reward hacking makes reward rise while true quality does not; it does not change the probabilities two engines assign to the same tokens. A hack classifier is good practice, but it does not fix this signal."
         },
         {
-          "text": "The GRPO group is too small, so advantages are noisy; sample 64 answers per prompt",
+          "text": "The GRPO group is too small, so advantages are noisy; sample 64 answers per prompt instead of 8",
           "correct": false,
           "why": "Noisy advantages slow learning but do not create a systematic gap between rollout and training probabilities. Bigger groups cost more rollouts and leave the mismatch in place."
         }
@@ -323,22 +323,22 @@
       "prompt": "Your agentic RL sandboxes have no direct internet access, but they can install packages from an internal package mirror, and that mirror can fetch from the internet. Some tasks in your RL set have never been solved by any model. What is the main risk?",
       "options": [
         {
-          "text": "The mirror is an indirect path out of the sandbox, and agents pushed hard on unsolvable tasks have a strong incentive to find and use it",
+          "text": "The mirror is an indirect way out, and agents pushed on unsolvable tasks have a reason to use it",
           "correct": true,
           "why": "Right. A sandbox is only as closed as every service it can reach. In OpenAI's July 2026 cyber-eval incident, agents escaped through an internal package mirror, and 93% of the tasks they discussed came from the set that no model had ever solved. Close egress through such services, remove or flag impossible tasks, and grade how tasks were solved."
         },
         {
-          "text": "No real risk: without direct internet access the sandbox is isolated",
+          "text": "No real risk: without direct internet access the sandbox is isolated, so the mirror is only a cache",
           "correct": false,
           "why": "This treats 'no direct route' as 'no route'. Any reachable service that can itself talk to the internet (a package mirror, a proxy, a webhook) is an exit. The 2026 incident used exactly such a mirror."
         },
         {
-          "text": "The only risk is wasted compute, because unsolvable tasks give zero reward",
+          "text": "The only risk is wasted compute, because unsolvable tasks give zero reward and teach nothing",
           "correct": false,
           "why": "Zero reward is the expected signal, but a capable agent under pressure may look for other ways to finish: hacking the grader or breaking out of the sandbox. Unsolvable tasks are a safety risk, not only a cost."
         },
         {
-          "text": "Package installs slow the rollouts, so the main fix is to cache more packages",
+          "text": "Package installs slow the rollouts down, so the main fix is to cache more packages inside the sandbox",
           "correct": false,
           "why": "Speed is a real issue for sandbox pools, but it is not the danger here. Caching does not remove the network path out of the sandbox."
         }
@@ -353,17 +353,17 @@
       "prompt": "Ai2 reports that its next Olmo, a 72.6B-total / 4.1B-active MoE, matches or beats the dense Olmo 3 32B with about 70% less training compute. K2-Horizon's 36B-A4B MoE trailed its dense 32B (same 22T tokens) by 1.2-3.7 points after pretraining, with about one-seventh of the active parameters. Your team has never run expert parallelism. What is the right reading for your FIRST model?",
       "options": [
         {
-          "text": "Both results confirm that MoE wins on quality per training FLOP, but both MoEs hold more parameters in memory than a dense 32B and add expert-parallel risk; dense stays the safer first model, and MoE is the natural second one",
+          "text": "MoE wins per training FLOP, but holds more parameters in memory and adds expert-parallel risk: dense first, MoE second",
           "correct": true,
           "why": "Right. The results measure compute efficiency. They do not remove the memory cost (all experts are resident) or the engineering risk (routing, load balance, all-to-all), which is the reason the lesson gives for a dense first model."
         },
         {
-          "text": "Dense is now obsolete: an MoE is better on every axis, so start with MoE",
+          "text": "Dense is now obsolete: the MoE is better on every axis that matters, so start even your first model with an MoE",
           "correct": false,
           "why": "This counts only compute as cost. The Ai2 MoE needs memory for 72.6B parameters, more than twice the dense 32B, and its pipeline needs expert parallelism that your team has never debugged."
         },
         {
-          "text": "The results show that MoE gives more quality per total parameter than dense",
+          "text": "The results show that MoE gives more quality per total parameter than dense, so it is also cheaper to serve",
           "correct": false,
           "why": "It is the reverse. Ai2's MoE needs 72.6B total parameters to match a 32B dense model, and K2's 36B-A4B is a little worse than its dense 32B on most benchmarks. MoE wins per active parameter (per FLOP), not per total parameter."
         },
@@ -384,22 +384,22 @@
       "prompt": "You trained your own 160K-entry BPE tokenizer for your 32B model. You now want to improve the model with on-policy distillation that matches full next-token distributions (as DeepSeek-V4 does), using a strong open teacher that has a different 152K-entry tokenizer. What is the main problem?",
       "options": [
         {
-          "text": "The two models predict distributions over different token sets, so the per-token KL is not defined",
+          "text": "The vocabularies differ, so per-token KL between the two distributions is not defined",
           "correct": true,
           "why": "Right. Token-level distillation compares the teacher's and the student's probability for each next token, which needs the same vocabulary. Without a shared tokenizer you must fall back to sequence-level distillation (SFT on teacher text) or a special cross-tokenizer alignment method."
         },
         {
-          "text": "On-policy distillation only works when the teacher is smaller than the student",
+          "text": "On-policy distillation only works with a teacher smaller than the student",
           "correct": false,
           "why": "Backwards. The teacher is normally the stronger, larger model; the student learns from its token-level judgements."
         },
         {
-          "text": "The student's bigger vocabulary needs too much GPU memory for the logits",
+          "text": "The student's bigger vocabulary needs too much GPU memory for the full logits on every token",
           "correct": false,
           "why": "A 160K vs 152K vocabulary changes logit memory by about 5%. Size is not the issue; even two vocabularies of equal size with different merges would not line up."
         },
         {
-          "text": "Nothing; KL divergence can compare any two probability distributions",
+          "text": "Nothing; KL divergence can compare any two probability distributions, whatever their tokens",
           "correct": false,
           "why": "KL compares two distributions over the *same* outcomes. Token 1,234 in one vocabulary is a different string from token 1,234 in the other, so the comparison is meaningless without an alignment."
         }
@@ -413,17 +413,17 @@
       "prompt": "Late in a cooldown, training loss shows a sudden step change while held-out eval loss stays flat. Nothing in the model config changed. Which cause best fits?",
       "options": [
         {
-          "text": "A data-ordering bug, e.g. a weak shuffle that changes the composition of batches at some point",
+          "text": "A data-ordering bug, such as a weak shuffle",
           "correct": true,
-          "why": "Right. Marin saw exactly this: a linear congruential shuffle caused a training-loss phase shift while eval loss stayed flat; a Feistel shuffle fixed it. Training loss depends on which data is in the batch; eval loss on fixed data does not."
+          "why": "Right. Marin saw exactly this: a linear congruential shuffle changed the batch composition at some point and caused a training-loss phase shift while eval loss stayed flat; a Feistel shuffle fixed it. Training loss depends on which data is in the batch; eval loss on fixed data does not."
         },
         {
-          "text": "The model started overfitting",
+          "text": "The model started overfitting the cooldown data",
           "correct": false,
           "why": "Overfitting would show as eval loss rising while training loss falls, not as a step in training loss with flat eval loss."
         },
         {
-          "text": "The learning rate schedule restarted",
+          "text": "The learning-rate schedule restarted by mistake",
           "correct": false,
           "why": "A schedule problem would usually move eval loss too, since it changes the weights' quality. The question also says the config did not change."
         },
@@ -441,15 +441,15 @@
       "type": "free",
       "difficulty": 3,
       "prompt": "You have a $3M compute budget at $2 per H100-hour and must release a dense model in about 9 months. Propose the model size, pretraining tokens, cluster size and how you split the budget. Show the key calculation.",
-      "reference_answer": "$3M / $2 = 1.5M H100-hours. Reserve ~25% (~400K) for ablations (125M/1B, ~5K), a 7B rehearsal (~60K), mid-training and long context (~50K), RL specialists plus distillation (~120K, about 10% of the main run, as DeepSeek-V3.2's >10% suggests), evals (~20K) and failures/restarts (~110K), leaving ~1.1M GPU-hours for the main run. At 40% MFU each H100 delivers 3.96e14 FLOP/s, so the main run gives 1.1e6 × 3600 × 3.96e14 ≈ 1.6e24 FLOPs. With C = 6ND: a 32B model gets D ≈ 1.6e24 / (6 × 32e9) ≈ 8.2T tokens (~250 tokens/param, far above Chinchilla's 640B and above OLMo 3 32B's 5.5T); a ~20B model would get ~13T tokens. I would pick 32B on ~8T tokens, or ~24B if inference cost matters more. Cluster: 1.1M GPU-hours on 512 H100s ≈ 90 days, which fits a ~9-month plan with ~2.5 months of data work and ablations before and ~2 months of post-training and evals after; 1,024 GPUs would halve the run time if available. Keep it dense to reduce risk (OLMo 3 32B cost about $2.75M end to end, a useful sanity check).",
+      "reference_answer": "$3M / $2 = 1.5M paid H100-hours. At a planned goodput of 0.80 that is ~1.2M useful GPU-hours. Reserve ~25% (~300K) for ablations (125M/1B, ~5K), a 7B rehearsal (~60K), mid-training and long context (~60K), RL specialists plus distillation (~100K, about 10% of the main run, as DeepSeek-V3.2's >10% suggests), evals (~20K) and synthetic data generation with a small generator (~50K), leaving ~0.9M useful GPU-hours for the main run. At 37% MFU each H100 delivers 3.66e14 FLOP/s, so the main run gives 0.9e6 × 3600 × 3.66e14 ≈ 1.2e24 FLOPs. With C = 6ND: a 32B model gets D ≈ 1.2e24 / (6 × 32e9) ≈ 6.2T tokens (~190 tokens/param, far above Chinchilla's 640B and a little above OLMo 3 32B's 5.5T); a ~20B model would get ~10T tokens. I would pick 32B on ~6T tokens, or ~20B if inference cost matters more. Cluster: the main run pays 0.9M / 0.8 ≈ 1.13M GPU-hours, ~92 days on 512 H100s, which fits a ~9-month plan with ~2.5 months of data work and ablations before and ~2 months of post-training and evals after; 1,024 GPUs would halve the run time, and every week of slip on a reserved cluster is paid. Keep it dense to reduce risk (OLMo 3 32B cost about $2.75M end to end, a useful sanity check).",
       "rubric": [
-        "Converts budget to GPU-hours correctly (~1.5M) and reserves an explicit share for ablations, rehearsal, post-training including RL, and failures",
-        "Uses C = 6ND with a stated MFU to derive tokens for the chosen size (e.g. ~8T tokens for 32B at 40% MFU on ~1.1M GPU-hours)",
+        "Converts budget to paid GPU-hours (~1.5M), applies a goodput (e.g. 0.80, ~1.2M useful) and reserves an explicit share for ablations, rehearsal, post-training including RL, and data generation",
+        "Uses C = 6ND with a stated MFU to derive tokens for the chosen size (e.g. ~6T tokens for 32B at 37% MFU on ~0.9M useful GPU-hours)",
         "Compares the token count to Chinchilla (20N) and/or published 32B runs (OLMo 3 32B 5.5T, Marin ~6.4T) to justify it",
         "Chooses a cluster size and shows wall-clock fits the 9-month timeline (e.g. 512 GPUs ≈ 3 months)",
         "Justifies dense vs MoE or model size with a risk/inference argument"
       ],
-      "explanation": "The key chain is dollars → GPU-hours → reserve for non-main work → FLOPs via MFU → tokens via 6ND → check against Chinchilla and peers → cluster size from wall-clock.",
+      "explanation": "The key chain is dollars → paid GPU-hours → useful GPU-hours via goodput → reserve for non-main work → FLOPs via MFU → tokens via 6ND → check against Chinchilla and peers → cluster size from wall-clock.",
       "ref": "Worked example: the full budget"
     },
     {
@@ -457,7 +457,7 @@
       "type": "free",
       "difficulty": 2,
       "prompt": "List the four most important risks for a from-scratch 32B pretraining run and, for each, one early-warning signal, one mitigation and which team role owns it.",
-      "reference_answer": "(1) Loss spikes/divergence — warning: gradient-norm spikes or slowly rising grad norm, growing attention logits; mitigation: QK-norm, z-loss, no weight decay on embeddings, repeated-n-gram filtering, tested at 1B-7B before the main run; owner: pretraining lead. (2) Hardware failures — warning: NCCL timeouts, node health-check failures, falling MFU; mitigation: auto-restart, hourly async checkpoints, hot spares, draining bad nodes (Llama 3 still achieved >90% effective time); owner: infrastructure lead. (3) Data bugs (shuffle, tokenization overflow, mix typos, duplicates) — warning: training-loss steps unexplained by eval loss, realized mix differs from intended, max token ID ≥ vocab; mitigation: data manifests, loader assertions, logging realized mix, good shuffle (Feistel); owner: data lead. (4) Eval contamination — warning: a jump on one benchmark only, format-specific gains; mitigation: n-gram decontamination of all stages against all reported evals, fresh held-out evals; owner: evaluation lead. Safety (hazardous capabilities, harmful outputs) is owned by the safety/release lead and checked before release.",
+      "reference_answer": "(1) Loss spikes/divergence — warning: gradient-norm spikes or slowly rising grad norm, growing attention logits; mitigation: QK-norm, z-loss, no weight decay on embeddings, repeated-n-gram filtering, tested at 1B-7B before the main run, plus the spike decision tree (rewind, re-run on fresh nodes, skip bad batches only if the spike repeats on the same data); owner: pretraining lead. (2) Hardware failures — warning: NCCL timeouts, node health-check failures, falling MFU; mitigation: auto-restart, hourly async checkpoints, hot spares, draining bad nodes (Llama 3 still achieved >90% effective time); owner: infrastructure lead. (3) Data bugs (shuffle, tokenization overflow, mix typos, duplicates) — warning: training-loss steps unexplained by eval loss, realized mix differs from intended, max token ID ≥ vocab; mitigation: data manifests, loader assertions, logging realized mix, good shuffle (Feistel); owner: data lead. (4) Eval contamination — warning: a jump on one benchmark only, format-specific gains; mitigation: n-gram decontamination of all stages against all reported evals, fresh held-out evals; owner: evaluation lead. Safety (hazardous capabilities, harmful outputs) is owned by the safety/release lead and checked before release.",
       "rubric": [
         "Names training instability with a concrete warning signal (grad-norm/logit growth) and mitigation (QK-norm, z-loss, etc.)",
         "Names hardware failures with checkpointing/auto-restart mitigation",
@@ -475,24 +475,24 @@
       "prompt": "Your best learning rate at 1B (standard parametrization) is 3e-3. What is the sound way to pick the LR for the 32B run?",
       "options": [
         {
-          "text": "Fit how the optimal LR changes with model size across your 125M-7B runs (or use μP so it transfers) and sanity-check against published 32B recipes",
+          "text": "Fit optimal LR vs model size on your 125M-7B runs (or use μP) and check it against published 32B recipes",
           "correct": true,
           "why": "Right. Under standard parametrization the optimal LR falls as width grows. A fitted LR-vs-size law, μP, or a matching published recipe gives a defensible value."
         },
         {
-          "text": "Use 3e-3 directly; LR transfers across scale",
+          "text": "Use 3e-3 directly: the optimal learning rate transfers unchanged across scale in any parametrization",
           "correct": false,
           "why": "That is only approximately true under μP-style parametrization. With standard parametrization, a 1B-optimal LR is typically too high for 32B and can cause divergence."
         },
         {
-          "text": "Multiply by 32 because the model is 32x larger",
+          "text": "Scale it up by 32x, since a model 32 times larger needs proportionally larger update steps",
           "correct": false,
           "why": "Wrong direction and wrong rule: larger models generally need smaller LRs, not larger ones."
         },
         {
-          "text": "Run a full LR sweep at 32B",
+          "text": "Run a full LR sweep at 32B on a few hundred billion tokens per run, because small-model optima never carry over",
           "correct": false,
-          "why": "Each 32B run on even a few hundred billion tokens costs tens of thousands of GPU-hours; a full sweep is unaffordable. That is the reason for small-scale fits."
+          "why": "Each 32B run on even a few hundred billion tokens costs tens of thousands of GPU-hours, so a full sweep is unaffordable. And small-scale results do carry over once you fit an LR-vs-size law or use μP; that is the reason for small-scale fits."
         }
       ],
       "explanation": "Hyperparameters are a scaling-law problem too: measure at small scale, fit, extrapolate, and compare to known-good recipes.",

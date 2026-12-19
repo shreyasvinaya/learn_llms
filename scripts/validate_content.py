@@ -1,6 +1,8 @@
-"""Check lessons and quizzes against CONTENT_SPEC.md.
+"""Check lessons, quizzes and ``curriculum.json`` against CONTENT_SPEC.md.
 
-Usage: ``uv run python scripts/validate_content.py [IDS...]`` (no IDs = all lessons).
+Usage: ``uv run python scripts/validate_content.py [IDS...]`` (no IDs = all lessons and the
+curriculum checks). Errors print as ``BAD`` and give exit code 1. Warnings print as ``WARN``
+and keep exit code 0.
 """
 
 from __future__ import annotations
@@ -20,6 +22,10 @@ REQUIRED = [
     "Key terms",
 ]
 TYPES = {"mcq", "multi", "numeric", "order", "free"}
+MIN_WORDS, WARN_WORDS, MAX_WORDS = 2500, 7000, 7500
+CORE_MARKER = "- **Core:**"
+LENGTH_CUE_MAX = 0.4  # max share of mcqs whose correct option is strictly longest (or shortest)
+LENGTH_CUE_MIN_MCQ = 5  # the length-cue rule applies from this many mcqs
 
 
 def headings(md: str) -> list[tuple[int, str]]:
@@ -50,6 +56,119 @@ def headings(md: str) -> list[tuple[int, str]]:
         if m and not fenced:
             out.append((len(m.group(1)), m.group(2)))
     return out
+
+
+def prose_words(md: str) -> int:
+    r"""
+    Count words outside fenced code blocks.
+
+    Parameters
+    ----------
+    md : str
+        Markdown source.
+
+    Returns
+    -------
+    int
+        Number of whitespace-separated words, code fences removed.
+
+    Examples
+    --------
+    >>> prose_words("one two\n```python\nx = 1\n```\nthree")
+    3
+    """
+    return len(re.sub(r"```.*?```", "", md, flags=re.S).split())
+
+
+def section_lines(md: str, title: str) -> list[str]:
+    r"""
+    Return the lines of one ``##`` section, without its heading.
+
+    Lines inside code fences are kept; the section ends at the next ``#`` or ``##`` heading
+    outside a fence.
+
+    Parameters
+    ----------
+    md : str
+        Markdown source.
+    title : str
+        Exact text of the ``##`` heading.
+
+    Returns
+    -------
+    list of str
+        The section's lines; empty when the section is missing.
+
+    Examples
+    --------
+    >>> section_lines("## A\n- x\n## B\n- y", "A")
+    ['- x']
+    """
+    out: list[str] = []
+    inside, fenced = False, False
+    for line in md.splitlines():
+        if line.lstrip().startswith("```"):
+            fenced = not fenced
+        elif not fenced and re.match(r"^#{1,2}\s", line):
+            inside = line.strip() == f"## {title}"
+            continue
+        if inside:
+            out.append(line)
+    return out
+
+
+def core_markers(md: str) -> int:
+    r"""
+    Count ``- **Core:**`` bullets in the ``## Watch first`` section.
+
+    Parameters
+    ----------
+    md : str
+        Lesson Markdown.
+
+    Returns
+    -------
+    int
+        Number of bullets that mark the one video to watch if you watch only one.
+
+    Examples
+    --------
+    >>> core_markers("## Watch first\n- **Core:** [A](u)\n- [B](v)\n## Next")
+    1
+    """
+    return sum(line.startswith(CORE_MARKER) for line in section_lines(md, "Watch first"))
+
+
+def lesson_warnings(md: str) -> list[str]:
+    r"""
+    Return soft spec issues for one lesson: they print but do not fail the run.
+
+    Parameters
+    ----------
+    md : str
+        The lesson Markdown.
+
+    Returns
+    -------
+    list of str
+        Warning messages; empty when there is nothing to flag.
+
+    Examples
+    --------
+    >>> lesson_warnings("## Watch first\n- **Core:** [A](u)\n" + "w " * 3000)
+    []
+    >>> lesson_warnings("## Watch first\n- [A](u)\n" + "w " * 7100)[0]
+    'long: 7105 prose words (spec: 3000-7000; fails above 7500)'
+    """
+    warns = []
+    words = prose_words(md)
+    if WARN_WORDS < words <= MAX_WORDS:
+        warns.append(
+            f"long: {words} prose words (spec: 3000-{WARN_WORDS}; fails above {MAX_WORDS})"
+        )
+    if core_markers(md) == 0:
+        warns.append(f"no '{CORE_MARKER}' bullet in '## Watch first'")
+    return warns
 
 
 def check_lesson(lesson: dict, md: str) -> list[str]:
@@ -86,9 +205,15 @@ def check_lesson(lesson: dict, md: str) -> list[str]:
         errs.append("has '## Lab' but curriculum lists no labs")
     if h2 and h2[0] != "Learning goals":
         errs.append("first ## section must be 'Learning goals'")
-    words = len(re.sub(r"```.*?```", "", md, flags=re.S).split())
-    if words < 2500:
-        errs.append(f"too short: {words} words (spec: 3000-7000)")
+    words = prose_words(md)
+    if words < MIN_WORDS:
+        errs.append(f"too short: {words} words (spec: 3000-{WARN_WORDS})")
+    if words > MAX_WORDS:
+        errs.append(
+            f"too long: {words} prose words (spec: 3000-{WARN_WORDS}, hard limit {MAX_WORDS})"
+        )
+    if (n := core_markers(md)) > 1:
+        errs.append(f"'## Watch first' has {n} '{CORE_MARKER}' bullets; mark at most one")
     if "\\(" in md or "\\[" in md:
         errs.append("use $...$ / $$...$$ for math, not \\( or \\[")
     return errs
@@ -125,6 +250,47 @@ def check_options(q: dict, multi: bool) -> list[str]:
     if not multi and n != 1:
         errs.append(f"mcq needs exactly 1 correct option, has {n}")
     return errs
+
+
+def length_cues(questions: list[dict]) -> tuple[int, int, int]:
+    """
+    Count ``mcq`` questions whose correct option stands out by its length.
+
+    A learner who always picks the longest (or shortest) option should not beat the quiz.
+    Length is the number of characters in the option ``text``. Ties do not count.
+
+    Parameters
+    ----------
+    questions : list of dict
+        Quiz questions; only ``mcq`` ones with exactly one correct option are counted.
+
+    Returns
+    -------
+    tuple of (int, int, int)
+        ``(longest, shortest, n_mcq)``: how many correct options are strictly the longest,
+        how many are strictly the shortest, and how many mcqs were counted.
+
+    Examples
+    --------
+    >>> def q(*texts):
+    ...     return {"type": "mcq", "options": [
+    ...         {"text": t, "correct": i == 0} for i, t in enumerate(texts)]}
+    >>> length_cues([q("long one", "a", "b", "c"), q("x", "yy", "zz", "ww"), q("a", "b", "c", "d")])
+    (1, 1, 3)
+    """
+    longest = shortest = n = 0
+    for q in questions:
+        opts = q.get("options") or []
+        if q.get("type") != "mcq" or sum(o.get("correct") is True for o in opts) != 1:
+            continue
+        n += 1
+        right = next(len(str(o.get("text", ""))) for o in opts if o.get("correct") is True)
+        others = [len(str(o.get("text", ""))) for o in opts if o.get("correct") is not True]
+        if others and right > max(others):
+            longest += 1
+        if others and right < min(others):
+            shortest += 1
+    return longest, shortest, n
 
 
 def check_quiz(lesson: dict, quiz: dict, md: str | None) -> list[str]:
@@ -197,6 +363,133 @@ def check_quiz(lesson: dict, quiz: dict, md: str | None) -> list[str]:
     for t, n in need.items():
         if counts.get(t, 0) < n:
             errs.append(f"needs at least {n} {t}, has {counts.get(t, 0)}")
+    longest, shortest, n_mcq = length_cues(qs)
+    if n_mcq >= LENGTH_CUE_MIN_MCQ:
+        for k, word in ((longest, "longest"), (shortest, "shortest")):
+            if k > LENGTH_CUE_MAX * n_mcq:
+                errs.append(
+                    f"length cue: the correct option is strictly the {word} in {k} of {n_mcq} "
+                    f"mcq ({round(100 * k / n_mcq)}%; limit {round(100 * LENGTH_CUE_MAX)}%, "
+                    "aim for under 30%)"
+                )
+    return errs
+
+
+def find_cycle(graph: dict[str, list[str]]) -> list[str] | None:
+    """
+    Return one cycle in a directed graph, or None if there is none.
+
+    Parameters
+    ----------
+    graph : dict of str to list of str
+        Node -> the nodes it points to (here: lesson -> its prereqs). Unknown targets are
+        ignored.
+
+    Returns
+    -------
+    list of str or None
+        The nodes of a cycle, with the first node repeated at the end; None for a DAG.
+
+    Examples
+    --------
+    >>> find_cycle({"a": ["b"], "b": []}) is None
+    True
+    >>> find_cycle({"a": ["b"], "b": ["c"], "c": ["a"]})
+    ['a', 'b', 'c', 'a']
+    """
+    state: dict[str, int] = {}  # 1 = on the current path, 2 = done
+    path: list[str] = []
+
+    def visit(node: str) -> list[str] | None:
+        state[node] = 1
+        path.append(node)
+        for nxt in graph.get(node, []):
+            if nxt not in graph:
+                continue
+            if state.get(nxt) == 1:
+                return path[path.index(nxt) :] + [nxt]
+            if nxt not in state and (cycle := visit(nxt)):
+                return cycle
+        state[node] = 2
+        path.pop()
+        return None
+
+    for node in graph:
+        if node not in state and (cycle := visit(node)):
+            return cycle
+    return None
+
+
+def check_curriculum(cur: dict, root: Path | None = None) -> list[str]:
+    """
+    Return consistency errors in ``curriculum.json``.
+
+    Checks unique lesson IDs; every lesson has an integer ``phase`` listed in the top-level
+    ``phases``; prereqs exist and sit in the same or an earlier phase; the prereq graph has
+    no cycle; ``lesson.labs`` and ``lab.lessons`` agree both ways; and, when ``root`` is
+    given, every lab ``path`` exists.
+
+    Parameters
+    ----------
+    cur : dict
+        Parsed ``curriculum.json``.
+    root : Path or None
+        Repo root for the lab path check; None skips it.
+
+    Returns
+    -------
+    list of str
+        Error messages; empty when the curriculum is consistent.
+
+    Examples
+    --------
+    >>> cur = {"phases": [{"id": 1}, {"id": 2}], "labs": [], "lessons": [
+    ...     {"id": "A", "phase": 2, "prereqs": [], "labs": []},
+    ...     {"id": "B", "phase": 1, "prereqs": ["A"], "labs": []}]}
+    >>> check_curriculum(cur)
+    ['B (phase 1) has prereq A from a later phase (2)']
+    """
+    errs: list[str] = []
+    lessons = cur.get("lessons") or []
+    labs = cur.get("labs") or []
+    ids = [lesson["id"] for lesson in lessons]
+    if len(ids) != len(set(ids)):
+        errs.append(f"duplicate lesson ids: {sorted({i for i in ids if ids.count(i) > 1})}")
+    phase_ids = [p.get("id") for p in cur.get("phases") or []]
+    if len(phase_ids) != len(set(phase_ids)):
+        errs.append(f"duplicate phase ids: {phase_ids}")
+    phase = {lesson["id"]: lesson.get("phase") for lesson in lessons}
+    for lesson in lessons:
+        lid, ph = lesson["id"], lesson.get("phase")
+        if type(ph) is not int or ph not in phase_ids:
+            errs.append(f"{lid}: phase {ph!r} is not an integer id from 'phases' {phase_ids}")
+            continue
+        for pre in lesson.get("prereqs") or []:
+            if pre not in phase:
+                errs.append(f"{lid}: unknown prereq {pre}")
+            elif type(phase[pre]) is int and phase[pre] > ph:
+                errs.append(
+                    f"{lid} (phase {ph}) has prereq {pre} from a later phase ({phase[pre]})"
+                )
+    cycle = find_cycle({lesson["id"]: list(lesson.get("prereqs") or []) for lesson in lessons})
+    if cycle:
+        errs.append(f"prereq cycle: {' -> '.join(cycle)}")
+    lab_lessons = {lab["id"]: set(lab.get("lessons") or []) for lab in labs}
+    for lesson in lessons:
+        for x in lesson.get("labs") or []:
+            if x not in lab_lessons:
+                errs.append(f"{lesson['id']}: unknown lab {x}")
+            elif lesson["id"] not in lab_lessons[x]:
+                errs.append(f"{lesson['id']} lists lab {x}, but {x}.lessons does not list it")
+    lesson_labs = {lesson["id"]: set(lesson.get("labs") or []) for lesson in lessons}
+    for lab in labs:
+        for lid in lab.get("lessons") or []:
+            if lid not in lesson_labs:
+                errs.append(f"{lab['id']}: unknown lesson {lid}")
+            elif lab["id"] not in lesson_labs[lid]:
+                errs.append(f"{lab['id']} lists lesson {lid}, but {lid}.labs does not list it")
+        if root is not None and not (root / lab["path"]).is_dir():
+            errs.append(f"{lab['id']}: path {lab['path']} does not exist")
     return errs
 
 
@@ -204,29 +497,39 @@ def main(ids: list[str]) -> int:
     """
     Validate the selected lessons and print a report.
 
+    Each lesson prints as ``OK``, ``WARN`` (soft issues only) or ``BAD`` (spec errors).
+    With no IDs, the curriculum checks run too.
+
     Parameters
     ----------
     ids : list of str
-        Lesson IDs to check; empty means all.
+        Lesson IDs to check; empty means all lessons plus the curriculum checks.
 
     Returns
     -------
     int
-        Process exit code: 0 when everything passes, 1 otherwise.
+        Process exit code: 0 when there are no errors (warnings allowed), 1 otherwise.
     """
     cur = json.loads((ROOT / "curriculum.json").read_text())
-    lab_ids = {lab["id"] for lab in cur["labs"]}
-    bad = 0
+    bad = warned = 0
+    if not ids:
+        cerrs = check_curriculum(cur, ROOT)
+        print(f"{'OK ' if not cerrs else 'BAD'} curriculum.json")
+        for e in cerrs:
+            print(f"    - {e}")
+        bad += bool(cerrs)
     for lesson in cur["lessons"]:
         if ids and lesson["id"] not in ids:
             continue
-        errs = [f"unknown lab {x}" for x in lesson["labs"] if x not in lab_ids]
+        errs: list[str] = []
+        warns: list[str] = []
         md_path, quiz_path = ROOT / lesson["file"], ROOT / lesson["quiz"]
         md = md_path.read_text() if md_path.exists() else None
         if md is None:
             errs.append(f"missing {lesson['file']}")
         else:
             errs += check_lesson(lesson, md)
+            warns += lesson_warnings(md)
         if not quiz_path.exists():
             errs.append(f"missing {lesson['quiz']}")
         else:
@@ -234,10 +537,14 @@ def main(ids: list[str]) -> int:
                 errs += check_quiz(lesson, json.loads(quiz_path.read_text()), md)
             except json.JSONDecodeError as exc:
                 errs.append(f"quiz is not valid JSON: {exc}")
-        print(f"{'OK ' if not errs else 'BAD'} {lesson['id']}")
+        print(f"{'BAD ' if errs else 'WARN' if warns else 'OK  '} {lesson['id']}")
         for e in errs:
             print(f"    - {e}")
+        for w in warns:
+            print(f"    - WARN {w}")
         bad += bool(errs)
+        warned += bool(warns) and not errs
+    print(f"{bad} bad, {warned} with warnings only")
     return 1 if bad else 0
 
 

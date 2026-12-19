@@ -13,7 +13,7 @@
 
 ## Watch first
 
-- [Stanford CS336 Language Modeling from Scratch | Spring 2026 | Lecture 15: Mid/Post-Training](https://www.youtube.com/watch?v=2oH6PWPrYFo) — Stanford Online, ~80 min. What changes between pretraining, mid-training and post-training; watch how the data mix shifts toward high-quality, task-shaped data.
+- **Core:** [Stanford CS336 Language Modeling from Scratch | Spring 2026 | Lecture 15: Mid/Post-Training](https://www.youtube.com/watch?v=2oH6PWPrYFo) — Stanford Online, ~80 min. What changes between pretraining, mid-training and post-training; watch the data mix shift toward high-quality, task-shaped data.
 - [How We Built a Leading Reasoning Model (Olmo 3)](https://www.youtube.com/watch?v=uaZ3yRdYg8A) — Nathan Lambert (Interconnects AI), ~62 min. The chapters "Midtraining Data" (9:25) and "Long-context Necessity" (11:08) explain why Ai2 added thinking traces and instruction data before post-training.
 - [How to train a Million Context LLM — with Mark Huang of Gradient.ai](https://www.youtube.com/watch?v=NjTlzhvhdqA) — Latent Space podcast, ~72 min. Extending Llama 3 to 1M tokens. Watch "How to refine datasets for context extension" (28:01) and "Multi-stage training data" (33:34).
 - [Needle In A Haystack (GPT-4 128K)](https://www.youtube.com/watch?v=KwRRuiCCdmc) — Greg Kamradt, ~8 min. The original needle-in-a-haystack test, explained by its author: know exactly what it measures.

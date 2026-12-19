@@ -15,7 +15,7 @@
 
 ## Watch first
 
-- [Stanford CS336 Language Modeling from Scratch | Spring 2025 | Lecture 4: Mixture of experts](https://www.youtube.com/watch?v=LPv1KfUXLCo) — Tatsunori Hashimoto, Stanford Online, ~82 min. Best single overview: routing, balancing losses, DeepSeek-V1 to V3. Watch for "FLOPs are not parameters".
+- **Core:** [Stanford CS336 Language Modeling from Scratch | Spring 2025 | Lecture 4: Mixture of experts](https://www.youtube.com/watch?v=LPv1KfUXLCo) — Tatsunori Hashimoto, Stanford Online, ~82 min. Best single overview: routing, balancing losses, DeepSeek-V1 to V3. Watch for "FLOPs are not parameters".
 - [Stanford CS25: V4 I Demystifying Mixtral of Experts](https://www.youtube.com/watch?v=RcJ1YXHLv5o) — Albert Jiang (Mistral AI), Stanford Online, ~65 min. Author talk: top-2 routing, what experts do (and do not) specialize in, serving.
 - [A Visual Guide to Mixture of Experts (MoE) in LLMs](https://www.youtube.com/watch?v=sOPDGQjFcuM) — Maarten Grootendorst, ~20 min. Visual intuition for routers, top-k, balancing and capacity; watch before CS336.
 - [Stanford CS25: V1 I Mixture of Experts (MoE) paradigm and the Switch Transformer](https://www.youtube.com/watch?v=U8J32Z3qV8s) — Barret Zoph and Irwan Bello (Google), Stanford Online, ~66 min. Capacity factor, the auxiliary loss and the router z-loss, from their inventors.
@@ -43,7 +43,7 @@ flowchart LR
   C --> Y["y, added to the residual stream"]
 ```
 
-Attention, norms and embeddings stay dense; only the MLP becomes sparse. So the model has many more **total parameters** (everything stored) than **active parameters** (what one token touches). This decouples two things dense models tie together:
+Attention, norms and embeddings stay dense; only the MLP becomes sparse. So the model has many more **total parameters** (everything stored) than **active parameters** (what one token touches). This decouples two things dense models tie:
 
 - **Capacity** (how much the model can store) grows with total parameters. M12 cites about 2 bits of knowledge stored per parameter.
 - **Compute per token** grows with active parameters: a forward pass costs about $2N_{\text{active}}$ FLOPs per token, and training costs about $6N_{\text{active}}$ (M07, M12).
@@ -163,7 +163,7 @@ DeepSeekMoE (Dai et al., Jan 2024) asked: with 16 experts and top-2 routing, can
 
 The paper's example: $N = 16$ experts with top-2 gives $\binom{16}{2} = 120$ combinations. Splitting each into $m = 4$ gives 64 experts with top-8, and $\binom{64}{8} = 4{,}426{,}165{,}368$ combinations. Each small expert holds a narrow skill, and a token assembles the mix it needs.
 
-So most 2025-2026 MoEs have many small experts: Qwen3-30B-A3B 128 of width 768, DeepSeek-V3 256 of width 2048 (its dense layers use 18,432), Qwen3.5-397B-A17B 512 with 10 routed, Kimi K3 896 with 16. The cost: more, smaller matrix multiplies (harder to run fast) and more routing traffic.
+So most 2025-2026 MoEs have many small experts: Qwen3-30B-A3B 128 of width 768, DeepSeek-V3 256 of width 2048 (its dense layers use 18,432), Qwen3.5-397B-A17B 512 with 10 routed, Kimi K3 896 with 16. The cost: more, smaller (slower) matrix multiplies and more routing traffic.
 
 There is a limit. For Mistral Large 4 (2026), granularity 8 instead of 4 cut FLOPs to a matched perplexity by about 4.3% but slowed training by about 5%, so it kept 4.
 
@@ -175,7 +175,7 @@ $$y = \sum_{j=1}^{S} \mathrm{FFN}^{(s)}_j(x) + \sum_{i \in \mathcal{T}} g_i\, \m
 
 The shared expert holds the common part; routed experts are free to specialize. DeepSeekMoE 16B (2.8B active) matched Llama 2 7B with about 40% of its computation. DeepSeekMoE 16B, DeepSeek-V2 and Kimi K3 use two shared experts; DeepSeek-V3, V4 and Kimi K2 use one.
 
-Not everyone agreed. Qwen3 dropped the shared expert of Qwen2.5-MoE, and gpt-oss has none; Qwen brought it back from Qwen3-Next to Qwen4. Most 2026 MoEs (Step 3.5 Flash, Trinity, Amazon Ergo, Ai2's next Olmo) keep one; MiMo-V2.6 and LongCat-2.5 have none. Its benefit is real but small and interacts with load balancing (next section).
+Not everyone agreed. Qwen3 dropped the shared expert of Qwen2.5-MoE, and gpt-oss has none; Qwen brought it back from Qwen3-Next to Qwen4. Most 2026 MoEs (Step 3.5 Flash, Trinity, Amazon Ergo, Ai2's next Olmo) keep one; MiMo-V2.6 and LongCat-2.5 have none. Its benefit is real but small.
 
 ## Load balancing
 
@@ -252,7 +252,7 @@ which penalizes large router logits without changing which expert wins. Other tr
 - **Keep them dense.** DeepSeek-V3 makes its first 3 layers dense, Kimi K2 its first 1.
 - **Hash routing** (DeepSeek-V4, 2026). In the first 3 MoE layers a fixed hash of the input **token ID** picks the experts, so no learned router can collapse (from Hash Layers, Roller et al., 2021).
 
-**Anticipatory routing** (DeepSeek-V4) is a recovery tool. After a loss spike, training rolls back and runs for a while with features from the current parameters $\theta_t$ but routing indices from older parameters $\theta_{t-\Delta t}$, decoupling router and expert updates. It costs about 20% extra wall-clock time, so it runs only after spikes.
+**Anticipatory routing** (DeepSeek-V4) is a recovery tool. After a loss spike, training rolls back and runs for a while with features from the current parameters $\theta_t$ but routing indices from older parameters $\theta_{t-\Delta t}$, decoupling router and expert updates. It costs about 20% extra wall-clock time, so it runs only after spikes. [M22](M22-running-the-cluster.md) gives the general spike playbook.
 
 ### Expert health and router drift: 2026 failure reports
 
@@ -297,8 +297,6 @@ Take a DeepSeek-V3-shaped layer ($d = 7168$, $k = 8$, $d_e = 2048$) and 4096 tok
 So naive cross-node EP talks longer than it computes. Even optimized, DeepSeek's computation-to-communication ratio was "approximately 1:1", so they built DualPipe to overlap one micro-batch's all-to-all with another's computation (M13).
 
 ### Node-limited routing and overlap
-
-Three tricks make EP practical:
 
 - **Node-limited routing.** DeepSeek-V3 lets each token reach experts on at most $M = 4$ nodes (of 8 in its EP64 group), ranked by the sum of each node's top $k/M = 2$ expert affinities. A token crosses InfiniBand (about 50 GB/s per GPU) at most once per node, then fans out over NVLink (about 160 GB/s) inside the node.
 - **Low-precision dispatch.** FP8 activations halve dispatch bytes. Thinking Machines (Nov 2026) dispatches in NVFP4 (4-bit) and combines in an 8-bit block format after a random Hadamard rotation (MXFP8 combine was hurt by outliers).
@@ -367,7 +365,7 @@ Meituan's LongCat-Flash-Lite (Jan 2026) gives a sizing rule. It puts 31.4B of a 
 | LongCat-2.5 (Nov 2026) | 1.6T | ~48B (varies) | 38 | 768 / 12 / 0, + 128 zero | zero-computation experts, W4A4 experts |
 | Qwen4-35B-A3B (Dec 2026) | 35B + 20B N-gram | 3B | 40 | 256 / 8 / 1 | N-gram tables, hybrid attention |
 
-The trend from 2024 to 2026 is clear: more and smaller experts, $E/k$ from 4 (Mixtral) to about 23-64, usually one shared expert, bias-based or global/EP-group balancing, no token dropping, and FP4 expert weights for serving.
+The 2024-2026 trend: more and smaller experts, $E/k$ from 4 (Mixtral) to 16-128 (most 2025-2026 models 23-64), usually one shared expert, bias-based or global/EP-group balancing, no token dropping, and FP4 expert weights for serving.
 
 ### Worked comparison
 

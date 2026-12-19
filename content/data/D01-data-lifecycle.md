@@ -13,7 +13,7 @@
 
 ## Watch first
 
-- [Deep Dive into LLMs like ChatGPT](https://www.youtube.com/watch?v=7xTGNNLPyMI) — Andrej Karpathy, ~3 h 31 min. Watch the first ~15 minutes: he walks through the FineWeb pipeline (Common Crawl → URL filter → text extraction → language filter → dedup → PII removal) and shows what the filtered web text actually looks like. Later chapters show where SFT and RL data come from.
+- **Core:** [Deep Dive into LLMs like ChatGPT](https://www.youtube.com/watch?v=7xTGNNLPyMI) — Andrej Karpathy, ~3 h 31 min. Watch the first ~15 minutes: he walks through the FineWeb pipeline (Common Crawl → URL filter → text extraction → language filter → dedup → PII removal) and shows what the filtered web text actually looks like. Later chapters show where SFT and RL data come from.
 - [How to Create an LLM Dataset | FineWeb Overview](https://www.youtube.com/watch?v=vB9pHTZKoGQ) — Hugging Face, ~28 min. Watch for how every filter decision was made with a small-model ablation instead of intuition.
 - [Ludwig Schmidt: DataComp-LM: In Search of the Next Generation of Language Model Training Sets](https://www.youtube.com/watch?v=IsNqSmTPiWQ) — IFML, ~48 min. Watch for the idea of a data benchmark: fix the model and the training code, vary only the data, and measure.
 - [How language model post-training is done today](https://www.youtube.com/watch?v=6yIMb0K-aS4) — Nathan Lambert (Interconnects AI), ~53 min. Watch for the post-training data: SFT mixes, preference pairs, and verifiable-reward prompts, and how they are regenerated round after round.

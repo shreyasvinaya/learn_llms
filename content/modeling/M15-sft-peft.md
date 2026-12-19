@@ -14,7 +14,7 @@
 
 ## Watch first
 
-- [Stanford CS336 Language Modeling from Scratch | Spring 2025 | Lecture 15: Alignment - SFT/RLHF](https://www.youtube.com/watch?v=Dfu7vC9jo4w) — Tatsunori Hashimoto, Stanford Online, ~75 min. Watch the first half: SFT data and how little you need.
+- **Core:** [Stanford CS336 Language Modeling from Scratch | Spring 2025 | Lecture 15: Alignment - SFT/RLHF](https://www.youtube.com/watch?v=Dfu7vC9jo4w) — Tatsunori Hashimoto, Stanford Online, ~75 min. Watch the first half: SFT data and how little you need.
 - [LoRA: Low-Rank Adaptation of Large Language Models - Explained visually + PyTorch code from scratch](https://www.youtube.com/watch?v=PXWYUTMt-AU) — Umar Jamil, ~27 min. The $BA$ factorization, coded from scratch as in lab L08.
 - [QLoRA: Efficient Finetuning of Quantized LLMs | Tim Dettmers](https://www.youtube.com/watch?v=fQirE9N5q_Y) — Tim Dettmers, AMLD Intelligence Summit, ~31 min. The first author explains NF4, double quantization and paged optimizers.
 - [Knowledge Distillation: How LLMs train each other](https://www.youtube.com/watch?v=jrJKRYAdh7I) — Julia Turc, ~16 min. Soft targets, temperature, logits vs generated text.
@@ -33,11 +33,11 @@ The first two are cheap. LIMA (Zhou et al. 2023) fine-tuned a 65B LLaMA on only 
 
 ### How much data SFT needs
 
-Rule of thumb: **format needs thousands of examples, skills need hundreds of thousands, and the quality ceiling is the teacher that wrote the data.** Most SFT targets are model-generated (Llama 3 calls the stage SFT "even though many of the training targets are model-generated"), so SFT and distillation (below) are the same operation seen from two sides. Data construction is covered in D10.
+Rule of thumb: **format needs thousands of examples, skills need hundreds of thousands, and the quality ceiling is the teacher that wrote the data.** Most SFT targets are model-generated (as Llama 3 notes of its own SFT), so SFT and distillation (below) are one operation seen from two sides. Data construction is covered in D10.
 
 ### SFT in a 2026 pipeline
 
-In 2026 open reports SFT is a short first step, not the main source of capability, with two jobs: (1) install the **format** (chat template, tool-call schema, thinking tags), and (2) give each domain **specialist** a cold start for RL. Capability gains come later, from RL (M17) and on-policy distillation (below). Examples:
+In 2026 open reports SFT is a short first step, not the main source of capability, with two jobs: (1) install the **format** (chat template, tool-call schema, thinking tags), and (2) give each domain **specialist** a cold start for RL. Capability comes later, from RL (M17) and on-policy distillation. Examples:
 
 - **Kimi K3** (July 2026): cold-start SFT trajectories come from earlier domain-specialized Kimi models, so each specialist starts RL already in format.
 - **Kimi K2.5** (January 2026): text-only "zero-vision SFT" still switched on visual agent skills: SFT teaches *how* to act, not perception.
@@ -52,7 +52,7 @@ A **chat template** is a deterministic function from a list of messages `[{role,
 - **Turn delimiters**: a special token that ends each message (`<|im_end|>`, `<|eot_id|>`, `<|end|>`). The assistant's delimiter doubles as the stop token at inference.
 - **A generation prompt**: the header that opens an assistant turn (`<|im_start|>assistant\n`), appended at inference so the model writes the reply and not the header.
 
-Special tokens are single vocabulary entries that ordinary text cannot produce; if `<|im_end|>` were plain text, a user could type it and fake the end of a turn (prompt injection).
+Special tokens are single vocabulary entries that ordinary text cannot produce; otherwise a user could type `<|im_end|>` and fake the end of a turn (prompt injection).
 
 ### Real templates: ChatML, Llama 3, harmony
 
@@ -93,17 +93,17 @@ What is 2 + 2?<|eot_id|><|start_header_id|>assistant<|end_header_id|>
 <|start|>assistant<|channel|>final<|message|>2 + 2 = 4.<|return|>
 ```
 
-`<|return|>` and `<|call|>` are different stop tokens: "answer complete" vs "I am calling a tool, run it and come back".
+`<|return|>` and `<|call|>` are different stop tokens: "answer complete" vs "run this tool call and come back".
 
-**2026 additions.** DeepSeek-V4 writes tool calls in an XML-style schema marked by a special `|DSML|` token, because XML "effectively mitigates escaping failures". V4 also adds **Quick Instruction** tokens (`<|title|>`, `<|query|>`, ...): appended to a conversation, each asks the same model for an auxiliary output (a chat title, a search query) on the existing KV cache, with no second model or prefill. Gemma 4 (April 2026) turns thinking on with a `<|think|>` token in the system turn. **A template is an interface contract between training data, the inference server and tool-calling code.** Change it after SFT and the model breaks.
+**2026 additions.** DeepSeek-V4 writes tool calls in an XML-style schema marked by a special `|DSML|` token, because XML "effectively mitigates escaping failures". V4 also adds **Quick Instruction** tokens (`<|title|>`, `<|query|>`, ...): each asks the same model for an auxiliary output (a chat title, a search query) on the existing KV cache. Gemma 4 (April 2026) turns thinking on with a `<|think|>` token in the system turn. **A template is an interface contract between training data, the inference server and tool-calling code.** Change it after SFT and the model breaks.
 
 ### Template bugs that silently ruin a model
 
-- **Train/inference mismatch.** You train with `"\n\n"` after the header and serve with `"\n"`. The first generated token is out of distribution and quality drops silently. Build training data with the server's `apply_chat_template` code, and test that `encode(render(messages))` equals the token ids you train on (lab L09 tests exactly this).
+- **Train/inference mismatch.** You train with `"\n\n"` after the header and serve with `"\n"`. The first generated token is out of distribution and quality drops silently. Build training data with the server's `apply_chat_template` code, and test that `encode(render(messages))` equals the token ids you train on (lab L09 tests this).
 - **Double BOS.** Template and tokenizer both add `<|begin_of_text|>`.
 - **Missing stop token in the labels.** If `<|im_end|>` is masked, the model never learns to stop and runs to `max_tokens`.
 - **New special tokens with random embeddings.** Initialize new rows to the mean of existing rows and make them trainable; with LoRA the embedding and output layers are frozen unless you add them (PEFT `modules_to_save`).
-- **Thinking history handled differently in training and serving.** Labs differ on purpose: Qwen3 and Qwen3.5 drop earlier turns' `<think>` content. DeepSeek-V4 keeps all reasoning in tool-calling sessions, even across user turns, but drops it in plain chat. Qwen3.8 keeps it by default (`preserve_thinking`). MiniMax traced agent failures to APIs that silently dropped prior reasoning. SFT data, RL rollouts and the server must use the same rule.
+- **Thinking history handled differently in training and serving.** Labs differ: Qwen3 and Qwen3.5 drop earlier turns' `<think>` content. DeepSeek-V4 keeps all reasoning in tool-calling sessions, even across user turns, but drops it in plain chat. Qwen3.8 keeps it by default (`preserve_thinking`). MiniMax traced agent failures to APIs that silently dropped prior reasoning. SFT data, RL rollouts and the server must use the same rule.
 
 ## Loss masking and packing
 
@@ -159,7 +159,7 @@ Tokenize **segment by segment** to know each id's role, then assert the concaten
 
 SFT examples vary from 20 to 30k tokens; padding to the longest wastes most compute. **Packing** concatenates several examples into one fixed-length row. Naive packing (EOS between examples, plain causal mask) lets example B attend to example A, an unrelated conversation.
 
-Correct packing needs three things (Krell et al. 2021 called this packing "without cross-contamination"):
+Correct packing (Krell et al. 2021: "without cross-contamination") needs three things:
 
 1. **A block-causal (document) mask**: token $i$ may attend to token $j$ only if $j \le i$ and both are in the same document.
 2. **Position ids that restart at 0** for each document. With learned or sinusoidal absolute positions this is required for correctness. With RoPE (M08) the score depends only on the offset $i - j$, so inside a correctly masked document a constant shift changes nothing in exact arithmetic. Restart anyway: Hugging Face's padding-free FlashAttention path finds document starts where `position_ids` restart, and BF16 rounding of large angles breaks bit-exact equality with the unpacked run.
@@ -200,7 +200,7 @@ An H100 does about $989 \times 10^{12}$ dense BF16 FLOP/s; at 40% MFU that is $3
 
 ### Typical settings
 
-Published full fine-tuning recipes for 7B-70B models are consistent:
+Full fine-tuning recipes for 7B-70B models agree:
 
 | Setting | Typical value | Examples |
 |---|---|---|
@@ -215,11 +215,11 @@ Why is the SFT learning rate 10-100× lower than the pretraining peak (often $3 
 
 ### Signs of overfitting and under-training
 
-Validation loss is a weak SFT signal. InstructGPT (2022) reports that its SFT models "overfit on validation loss after 1 epoch", yet 16 epochs "helps both the RM score and human preference ratings". Validation loss scores *one particular* reference answer; a model that commits to its own style can predict another writer's wording worse while answering better. So monitor **generation-based** evals, not just loss.
+Validation loss is a weak SFT signal. InstructGPT (2022) reports its SFT models "overfit on validation loss after 1 epoch", yet 16 epochs "helps both the RM score and human preference ratings". Validation loss scores *one particular* reference answer; a model that commits to its own style can predict another writer's wording worse while answering better. So monitor **generation-based** evals, not just loss.
 
 Signs of overfitting:
 
-- Training loss keeps falling while validation loss rises (memorization); watch the gap between the curves.
+- Training loss keeps falling while validation loss rises (memorization).
 - Verbatim training answers for nearby prompts, or one opening phrase for everything.
 - Repetition loops and over-long answers on unfamiliar prompts.
 - Held-out capabilities regress: MMLU, long-context retrieval, other languages.
@@ -250,7 +250,7 @@ $$h = W_0 x + \Delta W x = W_0 x + \frac{\alpha}{r} B A x, \qquad A \in \mathbb{
 
 **Why $\alpha / r$?** With Adam, each entry of $B$ moves by roughly the learning rate per step regardless of $r$, so $BAx$ grows with $r$. Dividing by $r$ keeps the update size, and so the best learning rate, roughly independent of rank. "LoRA Without Regret" (Schulman et al., Thinking Machines, 2025) confirms near-identical early learning curves across ranks. rsLoRA uses $\alpha / \sqrt{r}$ so that high ranks still learn faster.
 
-**Merging.** Compute $W = W_0 + \frac{\alpha}{r} BA$ once after training: inference cost equals the base model. Or serve many adapters on one base (one 65 GB base plus 100 adapters of ~270 MB each).
+**Merging.** Compute $W = W_0 + \frac{\alpha}{r} BA$ once after training: inference costs the same as the base. Or serve many adapters on one base (one 65 GB base plus 100 adapters of ~270 MB each).
 
 **FLOPs.** The forward pass and the input-gradient backward pass through frozen $W_0$ still run; LoRA skips only the weight-gradient matmul, about $2N$ of the $6N$ FLOPs per token, so it costs slightly more than $2/3$ of full fine-tuning. The big win is memory, not FLOPs.
 
@@ -344,7 +344,7 @@ $$\mathcal{L}_{KD} = \tau^2 \, \mathrm{KL}\left(p^T \,\Vert\, p^S\right) = \tau^
 
 With $p^T$ fixed, this is cross-entropy against $p^T$ up to a constant. The factor $\tau^2$ keeps gradient size comparable across temperatures (the softened gradient scales as $1/\tau^2$). It is often mixed with the data loss: $\mathcal{L} = \lambda \mathcal{L}_{KD} + (1-\lambda) \mathcal{L}_{CE}$. Logit distillation needs the **same vocabulary** for teacher and student.
 
-Where it is used: Gemma 2 and Gemma 3 pretrain with it (Gemma 3 samples 256 teacher logits per token), and Llama 4 Maverick was "codistilled" from Llama 4 Behemoth. These are pretraining uses (M12); in post-training the per-token KL returns in OPD (below).
+Where it is used: Gemma 2 and Gemma 3 pretrain with it (Gemma 3 samples 256 teacher logits per token), and Llama 4 Maverick was "codistilled" from Llama 4 Behemoth. These are pretraining uses (M12); post-training reuses the per-token KL in OPD.
 
 ### Sequence-level distillation
 
@@ -360,7 +360,7 @@ The weakness is **exposure bias**: the student trains only on teacher prefixes b
 
 $$\mathcal{L}_{OPD}(\theta) = \mathbb{E}_{y \sim \pi_\theta}\Big[\sum_t \mathrm{KL}\big(\pi_\theta(\cdot \mid x, y_{<t}) \,\Vert\, \pi_T(\cdot \mid x, y_{<t})\big)\Big], \quad \mathrm{KL}(\pi_\theta \Vert \pi_T) = \sum_v \pi_\theta(v)\log\frac{\pi_\theta(v)}{\pi_T(v)}.$$
 
-Reverse KL is **mode-seeking**: the student puts its mass where the teacher is confident instead of spreading it over everything the teacher finds possible (MiniLLM's argument). Two ways to compute it:
+Reverse KL is **mode-seeking**: the student puts its mass where the teacher is confident instead of spreading it over everything the teacher allows (MiniLLM's argument). Two ways to compute it:
 
 - **One-sample estimate as RL.** Use only the sampled token and set the per-token **advantage** to the negative log-ratio, $A_t = -\big(\log \pi_\theta(y_t \mid \cdot) - \log \pi_T(y_t \mid \cdot)\big)$, with discount 0 (each token is judged alone). Then run an ordinary policy-gradient step (M17). Thinking Machines (Oct 2025), Kimi K3 and GLM-5 use this form; K3 clips $A_t$ to $[-R_{\max}, R_{\max}]$.
 - **Full vocabulary.** Sum the KL over all $V$ entries at each position. DeepSeek-V4 does this because the one-token estimate is high-variance; it costs the teacher's full logits at every student position.
@@ -397,9 +397,9 @@ In expectation over student samples, the second branch has the same gradient as 
 
 OPD scores higher at about 1/10 of the GPU-hours, roughly 15× more gain per GPU-hour, but needs a teacher better than the student. Thinking Machines also report 9-30× less compute than continued SFT for the same score, and an **anti-forgetting** use: mid-training Qwen3-8B on internal documents dropped IFEval from 85% to 45%; mixing in 30% chat data gave 79%, and a short OPD phase on chat prompts brought it to 83% while keeping most new knowledge (internal QA 41%, vs 43% after document-only mid-training).
 
-**Pitfalls** (Wang et al., "Demystifying On-Policy Distillation", July 2026). OPD is an "exploration catalyst" that does not raise the ceiling above the teacher. Prompt diversity matters more than samples per prompt. A large teacher-student gap can make the signal stop tracking correctness. And because the loss sums per-token terms, the student can game it through length; clip advantages, as K3 does, and watch response length.
+**Pitfalls** (Wang et al., "Demystifying On-Policy Distillation", July 2026). OPD is an "exploration catalyst" that does not raise the ceiling above the teacher. Prompt diversity matters more than samples per prompt. A large teacher-student gap can make the signal stop tracking correctness. Because the loss sums per-token terms, the student can game it through length: clip advantages (as K3 does) and watch response length.
 
-**How much data OPD needs** (September 2026). Fu et al. ("OPD II") trained on a *single* query for hundreds of steps and recovered most of the full-data gain; 16 diverse queries per domain matched full-data MOPD. OPD is "data-overfed but algorithm-starved". Ding and Zhang (August 2026) found that a fixed negative advantage on the student's low-probability tokens works about as well as the teacher's signal, so part of the gain is pruning the student's own tail.
+**How much data OPD needs** (September 2026). Fu et al. ("OPD II") trained on a *single* query for hundreds of steps and recovered most of the full-data gain; 16 diverse queries per domain matched full-data MOPD. OPD is "data-overfed but algorithm-starved". Ding and Zhang (August 2026) found a fixed negative advantage on the student's low-probability tokens works about as well as the teacher's signal: part of the gain is pruning the student's tail.
 
 ### Why on-policy updates forget less
 
@@ -411,7 +411,7 @@ Two January 2026 methods get the on-policy benefit without a stronger teacher. I
 
 Since DeepSeek-R1 (January 2025), long chain-of-thought is usually installed by sequence-level distillation of **reasoning traces**: a reasoning teacher writes `<think>...</think>` plus an answer, you keep traces whose answer verifies, and SFT on them.
 
-- **Distillation beats RL for small and medium students.** Distilling R1 into Qwen2.5-32B beat large-scale RL directly on Qwen2.5-32B.
+- **Distillation beats RL for small and medium students.** Distilling R1 into Qwen2.5-32B beat large-scale RL on the same base.
 - **Few examples can unlock a lot.** s1 used 1,000 curated traces, LIMO 817: the base already "knows" the math; the traces teach the format of long, self-checking reasoning.
 - **Scale still helps.** OpenThoughts (Guha et al. 2025) gains steadily up to 1.2M examples; the best teacher was not the best-scoring one on benchmarks.
 - **Mixing modes.** Train on every mode with its template flag (Qwen3's "thinking mode fusion", SmolLM3's 0.8B reasoning + 1B non-reasoning tokens).
@@ -429,7 +429,7 @@ Offline logit distillation stores the teacher's distribution for each training t
 
 ### Weight averaging and model soups
 
-**Model merging** combines the weights of several models into one, with no extra training or inference cost. It works when the models share an initialization: fine-tuning moves weights only a short distance, so models fine-tuned from one point often lie in one connected low-loss basin, and points between them are also good.
+**Model merging** combines the weights of several models into one, with no extra training or inference cost. It works when the models share an initialization: fine-tuning moves weights only a short distance, so such models often lie in one connected low-loss basin, where points between them are also good.
 
 - **Checkpoint averaging:** average checkpoints of one run to smooth SGD noise.
 - **Model soups** (Wortsman et al. 2022): average models fine-tuned from one start with different hyperparameters or seeds, $\theta = \frac{1}{K}\sum_k \theta_k$; a *greedy soup* adds a model only if held-out accuracy improves.
@@ -457,7 +457,7 @@ Merging works best when all models start from the same checkpoint, were fine-tun
 
 ### Combining specialists: weight merging vs multi-teacher OPD
 
-Frontier post-training trains one **specialist** per domain (math, code, agents, chat), then combines them into one model in one of two ways.
+Frontier post-training trains one **specialist** per domain (math, code, agents, chat), then combines them in one of two ways.
 
 - **Weight merging** (2024-2025 practice). Cohere's Command A merged six SFT experts into an "SFT soup", then RL experts into an "RL soup"; Llama 3 averaged runs at every stage. Free, but each skill is diluted and RL experts that drifted apart interfere.
 - **Multi-teacher on-policy distillation, MOPD** (2026 practice). The student samples; for each prompt, the teacher of its domain scores the student's tokens. DeepSeek-V4 (April 2026) distills more than ten specialists, each trained with SFT and then GRPO, using a weighted full-vocabulary reverse KL,
@@ -468,7 +468,7 @@ MOPD wins because each teacher's signal is exact on its own domain and no confli
 
 ## How frontier labs do it
 
-Older recipes (2024-2025): Tülu 3 and SmolLM3/OLMo 3 are covered above; Qwen3 ran cold start → reasoning RL → thinking-mode fusion SFT → general RL, with off-policy then on-policy distillation for small models. **Llama 4 (2025)** ran "lightweight SFT" after removing "more than 50%" of easy SFT data, because heavy SFT "can over-constrain the model" before RL.
+Older recipes (2024-2025): Qwen3 ran cold start → reasoning RL → thinking-mode fusion SFT → general RL, with off-policy then on-policy distillation for small models. **Llama 4 (2025)** ran "lightweight SFT" after removing "more than 50%" of easy SFT data, because heavy SFT "can over-constrain the model" before RL.
 
 2026 practice: short SFT, specialists, then on-policy distillation:
 
@@ -477,7 +477,7 @@ Older recipes (2024-2025): Tülu 3 and SmolLM3/OLMo 3 are covered above; Qwen3 r
 - **Granite 4.2 (IBM, Aug 2026; [blog](https://huggingface.co/blog/ibm-granite/granite-4-2)).** A dense 30B: about 7.2M SFT samples (about 100B tokens, 31.6% agentic) plus agentic-coding SFT → three RLVR rounds, skill and agentic RL → RLHF against a generative reward model.
 - **DeepSeek-V4 (April 2026; [arXiv 2606.19348](https://arxiv.org/abs/2606.19348)).** Specialists → full-vocabulary MOPD (above); non-think / high / max modes come from specialists trained with their own length penalties and context windows during RL (evaluated at 8K / 128K / 384K contexts). This replaces V3.2's single mixed RL stage.
 - **Kimi K3 (Moonshot, July 2026; [arXiv 2607.24653](https://arxiv.org/abs/2607.24653)).** Specialist cold starts, then 9 RL experts merged by clipped MOPD (both above).
-- **Gemma 4 (Google, April 2026, report July 2026; [arXiv 2607.02770](https://arxiv.org/abs/2607.02770)).** Adds a thinking mode; post-training is described only as similar to Gemma 3 (distillation from a large instruction-tuned teacher).
+- **Gemma 4 (Google, April 2026, report July 2026; [arXiv 2607.02770](https://arxiv.org/abs/2607.02770)).** Post-training is described only as Gemma 3-like: distillation from a large instruction-tuned teacher.
 - **Falcon-H1R 7B (TII, Jan 2026; [arXiv 2601.02346](https://arxiv.org/abs/2601.02346)).** About 3.1M SFT samples, 3 epochs, 36K context; source of the ablations above.
 
 ## Common mistakes and misconceptions

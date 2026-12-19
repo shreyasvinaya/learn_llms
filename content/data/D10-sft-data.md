@@ -1,6 +1,6 @@
 # D10 · Instruction and SFT Data
 
-> Supervised fine-tuning (SFT) turns your 30-40B base model into an assistant that follows instructions, uses tools, reasons step by step and refuses what it should. SFT uses about 0.01% of the pretraining tokens, so every example matters: this lesson is about which examples to put in, where to get them, and how to clean them.
+> Supervised fine-tuning (SFT) turns your 30-40B base model into an assistant that follows instructions, uses tools, reasons step by step and refuses what it should. SFT uses about 0.01% of the pretraining tokens, so every example matters: this lesson covers which examples to use, where to get them, and how to clean them.
 
 ## Learning goals
 
@@ -14,15 +14,15 @@
 
 ## Watch first
 
+- **Core:** [RLHF Foundations, IFT, Reward Modeling, Rejection Sampling | Post-Training Course Lecture 2](https://www.youtube.com/watch?v=4gIwiSPmQkU) — Nathan Lambert, ~50 min. "IFT / Chat Templates" (2:24) is a precise walk through chat templates and loss masking; the rejection sampling part connects to the reasoning-data section here.
 - [Deep Dive into LLMs like ChatGPT](https://www.youtube.com/watch?v=7xTGNNLPyMI) — Andrej Karpathy, ~3 h 31 min. Watch "post-training data (conversations)" (1:01:06) and "hallucinations, tool use, knowledge/working memory" (1:20:32): how conversations become token sequences, and why SFT data teaches a persona and tool use.
 - [Stanford CS336 Language Modeling from Scratch | Spring 2025 | Lecture 15: Alignment - SFT/RLHF](https://www.youtube.com/watch?v=Dfu7vC9jo4w) — Stanford Online (Tatsunori Hashimoto), ~75 min. The SFT half covers instruction datasets, what SFT data can and cannot teach, and the risk of teaching a model to state facts it does not know.
-- [RLHF Foundations, IFT, Reward Modeling, Rejection Sampling | Post-Training Course Lecture 2](https://www.youtube.com/watch?v=4gIwiSPmQkU) — Nathan Lambert, ~50 min. "IFT / Chat Templates" (2:24) is a precise walk through chat templates and loss masking; the rejection sampling part connects to the reasoning-data section here.
 - [On-Policy Distillation & Using Synthetic Data in Post-Training | Post-Training Course, Lecture 7](https://www.youtube.com/watch?v=6nyJ8y8ghsE) — Nathan Lambert, ~50 min, 2026. How synthetic data took over post-training, and teacher-student distillation (0:00-24:47).
 - [Stanford CS25: V4 I Aligning Open Language Models](https://www.youtube.com/watch?v=AdLgPmcrXwQ) — Nathan Lambert, ~76 min, 2024. The history of open instruction datasets (Alpaca, Vicuna, OpenHermes, UltraChat) and what each taught the field.
 
 ## What SFT data is for
 
-A base model continues text. An assistant answers in a fixed format, takes instructions from a system prompt, keeps context across turns, calls tools, thinks before answering when asked, and refuses harmful requests. SFT teaches these by training on example conversations with the ordinary next-token loss, but only on the assistant's tokens (M15 covers the training itself; lab L09 builds the data pipeline).
+A base model continues text. An assistant answers in a fixed format, takes instructions from a system prompt, keeps context across turns, calls tools, thinks before answering when asked, and refuses harmful requests. SFT teaches these by training on example conversations with the ordinary next-token loss, but only on the assistant's tokens (M15, a prerequisite, covers the training itself; lab L09 builds the data pipeline).
 
 What SFT can teach well: **format** (the chat template, tool-call syntax, thinking blocks), **style** (length, tone, Markdown), **behaviors** (ask a clarifying question, refuse, follow constraints) and **procedures** (how to lay out a proof, a reasoning trace, a tool loop). What SFT teaches badly: **new knowledge**. If an SFT answer states a fact the base model does not know, the model learns to produce confident text without the knowledge behind it, which is a recipe for hallucination. This is the main reason to generate SFT responses with a model at least as knowledgeable as yours, and to filter responses for correctness.
 

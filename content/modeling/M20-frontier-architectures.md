@@ -14,7 +14,7 @@
 
 ## Watch first
 
-- [Scaling up Test-Time Compute with Latent Reasoning: A Recurrent Depth Approach](https://www.youtube.com/watch?v=tONsqY7gXAU) — AutoML Seminars (first author Jonas Geiping), ~42 min. Watch for accuracy vs loop count per task type.
+- **Core:** [Scaling up Test-Time Compute with Latent Reasoning: A Recurrent Depth Approach](https://www.youtube.com/watch?v=tONsqY7gXAU) — AutoML Seminars (first author Jonas Geiping), ~42 min. Watch for accuracy vs loop count per task type.
 - [Training large language models to reason in a continuous latent space – COCONUT Paper explained](https://www.youtube.com/watch?v=mhKC3Avqy2E) — AI Coffee Break with Letitia, ~10 min. Watch for why the training curriculum is needed.
 - [Mercury: Ultra-Fast Diffusion LLMs — Estefano Ermon, CEO Inception Labs](https://www.youtube.com/watch?v=2fDBeMu6xjk) — Latent Space, ~28 min (the title misspells Stefano Ermon). Watch for the GPU-utilization argument we derive below.
 - [Titans: Learning to Memorize at Test Time (Paper Analysis)](https://www.youtube.com/watch?v=v67plFw1nMw) — Yannic Kilcher, ~33 min. Watch for the link between "surprise" and the gradient of an associative-memory loss.
@@ -40,7 +40,7 @@ The decoder-only transformer of M07 and M10 makes four choices that the ideas in
 
 ### Weight sharing and the Universal Transformer
 
-**Intuition.** A transformer layer refines the residual stream. Why not apply the *same* layer many times, like an iterative solver? You get more computation without more parameters, and pick the iteration count at inference.
+**Intuition.** A transformer layer refines the residual stream. Apply the *same* layer many times, like an iterative solver: more computation, no more parameters, and the iteration count is chosen at inference.
 
 Let $h^{(0)} \in \mathbb{R}^{N \times d}$ be the embedded sequence ($N$ tokens, model width $d$) and $B_\theta$ a transformer block with parameters $\theta$. A standard model applies $L$ different blocks:
 
@@ -54,7 +54,7 @@ $$
 h^{(t)} = B_{\theta}\big(h^{(t-1)}\big), \quad t = 1, \dots, r .
 $$
 
-Parameters are those of one block; FLOPs are those of $r$ blocks. The **Universal Transformer** (Dehghani et al., 2018) did this and added **Adaptive Computation Time (ACT)**: each position stops updating once its accumulated halting probability passes a threshold. It never became the default for large LMs: at a fixed *compute* budget, distinct layers were usually better, and compute is what you pay for in pretraining.
+Parameters are those of one block; FLOPs are those of $r$ blocks. The **Universal Transformer** (Dehghani et al., 2018) did this and added **Adaptive Computation Time (ACT)**: each position stops updating once its accumulated halting probability passes a threshold. It never became the default for large LMs: at a fixed *compute* budget, which is what pretraining pays for, distinct layers were usually better.
 
 In 2025-2026 reasoning made test-time compute valuable, and looped models trained stably at billions of parameters and trillions of tokens.
 
@@ -181,13 +181,13 @@ The second pass gives the largest single gain everywhere; SWE-bench Verified the
 
 Looping saves **weight memory and parameters**, not FLOPs and, by default, not KV cache. A looped model fits on fewer GPUs, but at long context the KV cache, not the weights, dominates memory (M09, M18).
 
-**Worked example: KV cache of a looped 32B-class design.** Suppose you build a model with $U = 16$ unique layers looped $r = 4$ times (64 effective layers), GQA with $n_{kv} = 8$ KV heads of size $d_h = 128$, bf16 (2 bytes), at context $s = 32{,}768$ tokens. Per token per effective layer the cache holds K and V: $2 \times 8 \times 128 \times 2 = 4{,}096$ bytes. Then
+**Worked example: KV cache of a looped 32B-class design.** Take $U = 16$ unique layers looped $r = 4$ times (64 effective layers), GQA with $n_{kv} = 8$ KV heads of size $d_h = 128$, bf16 (2 bytes), at context $s = 32{,}768$ tokens. Per token per effective layer the cache holds K and V: $2 \times 8 \times 128 \times 2 = 4{,}096$ bytes. Then
 
 $$
 64 \times 4{,}096 \times 32{,}768 = 8{,}589{,}934{,}592 \text{ bytes} = 8.0 \text{ GiB},
 $$
 
-exactly what Qwen3-32B (64 distinct layers, same attention shape) needs. Keep only the last loop's cache (Ouro at decode; Dory1.0 by default) and 16 layers' worth remains: 2.0 GiB. The looped weights are a quarter of the dense ones; the cache is the same unless you share it.
+exactly what Qwen3-32B (64 distinct layers, same attention shape) needs. Keep only the last loop's cache (Ouro at decode; Dory1.0 by default) and 16 layers' worth remains: 2.0 GiB. Looped weights are a quarter of the dense ones; the cache is the same unless shared.
 
 Other costs: engines assume one visit per layer per token, pipeline parallelism (M13) must handle a revisited stage, and adaptive depth makes batched decoding ragged.
 
@@ -362,7 +362,7 @@ The linear special cases (DeltaNet, Gated DeltaNet, KDA) ship in hybrid models (
 
 ## Native multimodality and unified tokenizers
 
-The design space has three families.
+Three families:
 
 1. **Late fusion (adapter).** A pretrained vision encoder's embeddings are projected into the LM as "soft tokens": Gemma 3 turns each image into 256 soft tokens from a frozen 400M SigLIP encoder. Cheap and good for *understanding*, but the LM cannot *generate* images.
 2. **Early fusion with discrete tokens.** A VQ tokenizer turns an image into codebook indices, and one transformer models one interleaved token stream. **Chameleon** (Meta, May 2024) encodes a $512 \times 512$ image into 1,024 tokens from an 8,192-entry codebook and needed QK-norm and z-loss to stop divergence at 34B: mixing modalities stresses stability. The cost: discrete image tokens lose detail, and images become long sequences.
@@ -408,7 +408,7 @@ As of December 2026:
 
 ### What this means for your build
 
-Spend your main budget on the proven recipe: a dense or MoE decoder with GQA/MLA, perhaps hybrid attention, and MTP (O02). Two emerging ideas are cheap enough to use *around* it: a diffusion drafter (DFlash), head (Uno) or self-drafting block (ZAYA1.5) for low-latency serving, and, after release, an AR-to-diffusion conversion for a fast-decoding variant. Explore a new backbone only as a side track at 1B scale with matched-FLOP baselines (for example a looped variant of your ablation model with Parcae-style stable injection, tested against a deeper, narrower MoE under Muon), and promote it only if it wins at two scales and on agentic evals.
+Spend the main budget on the proven recipe: a dense or MoE decoder with GQA/MLA, perhaps hybrid attention, and MTP (O02). Two emerging ideas are cheap enough to use *around* it: a diffusion drafter (DFlash), head (Uno) or self-drafting block (ZAYA1.5) for low-latency serving, and, after release, an AR-to-diffusion conversion for a fast-decoding variant. Explore a new backbone only as a side track at 1B scale with matched-FLOP baselines (for example a looped variant of your ablation model with Parcae-style stable injection, tested against a deeper, narrower MoE under Muon), and promote it only if it wins at two scales and on agentic evals.
 
 ## How frontier labs do it
 

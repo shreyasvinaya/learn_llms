@@ -13,7 +13,7 @@
 
 ## Watch first
 
-- [Creating a large dataset for pretraining LLMs by Guilherme Penedo](https://www.youtube.com/watch?v=dRT5Vf9_OYw) — Guilherme Penedo (Hugging Face), Data Makers Fest, ~24 min. The steps from raw crawl to a pretraining dataset, lessons from RefinedWeb, Dolma and Yi, and how open tools such as datatrove scale the processing.
+- **Core:** [Creating a large dataset for pretraining LLMs by Guilherme Penedo](https://www.youtube.com/watch?v=dRT5Vf9_OYw) — Guilherme Penedo (Hugging Face), Data Makers Fest, ~24 min. The steps from raw crawl to a pretraining dataset, lessons from RefinedWeb, Dolma and Yi, and how open tools such as datatrove scale the processing.
 - [How Ray Data Powers Scalable AI Workloads | Ray Summit 2025](https://www.youtube.com/watch?v=xUM8ZSyDdwE) — Balaji Veeramani, Anyscale, ~30 min. Streaming execution over mixed CPU and GPU stages, which is the pattern for model-based filtering and batch inference.
 - [Stanford CS336 Language Modeling from Scratch | Spring 2025 | Lecture 13: Data 1](https://www.youtube.com/watch?v=WePxmeXU1xg) — Percy Liang, Stanford Online, ~79 min. Common Crawl, WARC/WET and the history of web datasets; the raw input this lesson's pipeline consumes.
 
@@ -400,7 +400,7 @@ print(web_cost())
 # pages_B 2.48, tokens_B 180, cpu_hours ~89,700, gpu_hours ~46, usd ~1,910, wall_hours ~45
 ```
 
-So one pass over 100 TB of WARC costs on the order of **90,000 vCPU-hours and $2,000-4,000 in compute** (spot versus on-demand), and takes about **two days on 2,000 vCPUs**. Scaling linearly to the roughly 96 crawls behind a FineWeb-sized corpus gives about 7.5 million vCPU-hours, roughly $150,000 at spot prices. That is real money, but only about 3% of the GPU cost of pretraining a 32B dense model on 15T tokens ($6 \times 32\text{B} \times 15\text{T} \approx 2.9 \times 10^{24}$ FLOPs, about 2 million H100-hours or $5M; M12).
+So one pass over 100 TB of WARC costs on the order of **90,000 vCPU-hours and $2,000-4,000 in compute** (spot versus on-demand), and takes about **two days on 2,000 vCPUs**. Scaling linearly to the roughly 96 crawls behind a FineWeb-sized corpus gives about 7.5 million vCPU-hours, roughly $150,000 at spot prices. That is real money, but only about 2% of the GPU cost of pretraining a 32B dense model on 15T tokens ($6 \times 32\text{B} \times 15\text{T} \approx 2.9 \times 10^{24}$ FLOPs; at 37% MFU and goodput 0.8, about 2.7 million paid H100-hours or $7M; M12).
 
 ### What dominates
 

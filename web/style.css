@@ -151,6 +151,18 @@ main { max-width: 76rem; margin: 0 auto; padding: 2rem 1.5rem 5rem; }
 .stream h2 { font-family: var(--serif); font-size: 1.5rem; font-weight: 600; margin: 0.25rem 0 0.25rem calc(var(--stop) + 1rem); }
 .stream-summary { color: var(--ink-2); margin: 0 0 1rem calc(var(--stop) + 1rem); max-width: 40ch; }
 
+.phase-head {
+  position: relative; padding: 1.1rem 0 0.15rem calc(var(--stop) + 1rem);
+  font-size: 0.78rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--signal);
+}
+.phase-head .muted { font-weight: 400; letter-spacing: 0; text-transform: none; }
+.phase-head::before { /* a short tick across the rail marks where a phase starts */
+  content: ""; position: absolute; left: calc(var(--stop) / 2 - 5px); top: calc(1.1rem + 0.6em);
+  width: 10px; height: var(--rail); background: var(--signal);
+}
+.track-finish .phase-head { padding-top: 0; }
+.track-finish .phase-head::before { top: 0.6em; }
+.track-finish:has(.phase-head)::before { height: calc(2.1rem + 1.32rem); } /* reach the first stop below the label */
 .station { position: relative; padding: 0.7rem 0 0.7rem calc(var(--stop) + 1rem); }
 .station-link { display: block; text-decoration: none; color: var(--ink); }
 .station-link:hover .station-title { text-decoration: underline; text-decoration-thickness: 1px; }

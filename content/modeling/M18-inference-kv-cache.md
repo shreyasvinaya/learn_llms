@@ -13,8 +13,8 @@
 
 ## Watch first
 
+- **Core:** [Stanford CS336 Language Modeling from Scratch | Spring 2025 | Lecture 10: Inference](https://www.youtube.com/watch?v=fcgPYo3OtV0) — Stanford Online (Percy Liang), ~83 min. How "decode is memory-bound" follows from FLOPs and bytes.
 - [How LLM Serving Actually Works](https://www.youtube.com/watch?v=T4SRu-trimA) — Jia-Bin Huang, ~42 min. A tour of a modern server: scheduler, KV cache, batching, paging, prefix caching.
-- [Stanford CS336 Language Modeling from Scratch | Spring 2025 | Lecture 10: Inference](https://www.youtube.com/watch?v=fcgPYo3OtV0) — Stanford Online (Percy Liang), ~83 min. How "decode is memory-bound" follows from FLOPs and bytes.
 - [Fast LLM Serving with vLLM and PagedAttention](https://www.youtube.com/watch?v=5ZlavKF_98U) — Anyscale (vLLM authors Woosuk Kwon, Zhuohan Li), ~32 min. Why KV memory fragments, and how paging and copy-on-write sharing fix it.
 - [How LLMs survive in low precision | Quantization Fundamentals](https://www.youtube.com/watch?v=qoQJq5UwV1c) — Julia Turc, ~21 min. Number formats, scales and outliers.
 - [Quantization explained with PyTorch - Post-Training Quantization, Quantization-Aware Training](https://www.youtube.com/watch?v=0VdNflU08yA) — Umar Jamil, ~51 min. Symmetric vs asymmetric quantization, calibration and granularity, with code.
@@ -23,12 +23,10 @@
 
 ### Two phases, two bottlenecks
 
-An autoregressive model produces text in two phases.
-
 - **Prefill.** The whole prompt of $T$ tokens goes through the model in one forward pass. Every weight matrix multiplies a $T \times d$ activation matrix. This is the same shape of work as training, and it keeps the GPU's tensor cores busy: prefill is **compute-bound**. Its output is the first generated token and the keys and values of all prompt tokens (the KV cache, next section).
 - **Decode.** Each later step feeds **one** new token per sequence. Every weight matrix now multiplies a $1 \times d$ vector (or a $B \times d$ matrix for a batch of $B$ sequences). To do that, the GPU must still read **every weight** from high-bandwidth memory (HBM), and also each sequence's KV cache. The math is tiny compared with the bytes moved: decode is **memory-bandwidth-bound**.
 
-The consequence that drives all of serving: a decode step for 1 user and for 64 users take almost the same time, because the time goes into reading the weights once. Batching is nearly free throughput, until the users' KV caches become the main read.
+The key consequence: a decode step for 1 user and for 64 users take almost the same time, because the time goes into reading the weights once. Batching is nearly free throughput, until the users' KV caches become the main read.
 
 ### Arithmetic intensity and the roofline
 
@@ -96,11 +94,11 @@ print(prefill_s(32.8e9, 8192, 64, 64, 128))      # ~1.23 s at 50% MFU
 
 ### What is stored and why
 
-In causal attention, the output at position $t$ needs the keys and values of all positions $s \le t$. Without a cache, generating token $t+1$ would recompute the keys and values of the whole prefix: $O(t)$ work per layer per step, $O(T^2)$ total. But a token's keys and values never change once computed (causal masking means later tokens cannot affect earlier ones). So we store them.
+In causal attention, the output at position $t$ needs the keys and values of all positions $s \le t$. Without a cache, generating token $t+1$ would recompute the keys and values of the whole prefix: $O(t)$ work per layer per step, $O(T^2)$ total. A token's keys and values never change once computed (later tokens cannot affect earlier ones), so we store them.
 
 Per layer, per token, the cache holds one key vector and one value vector **per KV head**, after the K/V projections and after RoPE is applied to the keys (see M08). Queries are not cached: each query is used once, at its own step. With a cache, a decode step computes Q, K, V only for the new token, appends its K and V, and attends over the whole cache.
 
-A common bug: when you feed new tokens with a cache, the new query at index $i$ sits at absolute position $\text{pos} + i$, where pos is the number of cached tokens. The causal mask and the position ids (RoPE angles, or learned absolute positions as in L05) must both use that offset. Lab L05 tests exactly this.
+A common bug: when you feed new tokens with a cache, the new query at index $i$ sits at absolute position $\text{pos} + i$, where pos is the number of cached tokens. The causal mask and the position ids (RoPE angles, or learned absolute positions as in L05) must both use that offset.
 
 ```python
 import torch
@@ -155,7 +153,7 @@ GQA and MLA store one entry per token per layer. The 2026 DeepSeek models also *
 - **DeepSeek-V4** (preview report, Apr 2026; [arXiv 2606.19348](https://arxiv.org/abs/2606.19348)) interleaves Compressed Sparse Attention (4 tokens merged per entry, then top-k selection) and Heavily Compressed Attention (128 tokens per entry). At 1M tokens, V4-Pro needs 10% (V4-Flash 7%) of the KV cache of DeepSeek-V3.2.
 - **DeepSeek-V4.1-Flash** (Sep 2026; [arXiv 2609.19969](https://arxiv.org/abs/2609.19969)) adds cross-layer KV reuse and an **FP4 KV cache**. The part that must always stay in HBM is **890 bytes per token**, about 1/4 of V4-Flash. The persistent prefix cache (host memory or SSD) is about 1/8 of V4-Flash's.
 
-Worked comparison at 1M tokens for one sequence: Qwen3-32B (GQA, BF16) would need $262{,}144 \times 2^{20}$ bytes $= 256$ GiB, more than three H100s. DeepSeek-V3 (MLA, BF16) would need 68.6 GiB (its real limit is 128k tokens). V4.1-Flash needs $890 \times 2^{20}$ bytes $\approx 0.87$ GiB, about 295 times less than Qwen3-32B. This is why 1M-token context became a normal product in 2026: the KV cache, not the weights, was the barrier.
+Worked comparison at 1M tokens for one sequence: Qwen3-32B (GQA, BF16) would need $262{,}144 \times 2^{20}$ bytes $= 256$ GiB, more than three H100s. DeepSeek-V3 (MLA, BF16) would need 68.6 GiB (its real limit is 128k tokens). V4.1-Flash needs $890 \times 2^{20}$ bytes $\approx 0.87$ GiB, about 295 times less than Qwen3-32B. This is why 1M-token context became a normal 2026 product: the KV cache, not the weights, was the barrier.
 
 ### How many users fit on the GPU
 
@@ -165,15 +163,15 @@ Serve Qwen3-32B in BF16 on two H100s (160 GB) with tensor parallelism. Assume th
 - FP8 cache: about 18 sequences.
 - FP8 weights and FP8 cache: $(144 - 32.8)$ GB $= 103.6$ GiB free, about 25 sequences.
 
-Now the decode step for 9 sequences at 32k: bytes read are weights (65.6 GB) plus caches ($9 \times 8.59 = 77.3$ GB) $= 143$ GB, over $2 \times 3.35$ TB/s $= 6.7$ TB/s, so 21.3 ms per step and $9 / 0.0213 \approx 420$ tokens/s in total. Note that the KV reads are now larger than the weight reads. At long context, **the KV cache is both the capacity limit and the speed limit**, which is why frontier models cut it with GQA, MLA, sliding windows or hybrids (M09), and serving stacks quantize it.
+Now the decode step for 9 sequences at 32k: bytes read are weights (65.6 GB) plus caches ($9 \times 8.59 = 77.3$ GB) $= 143$ GB, over $2 \times 3.35$ TB/s $= 6.7$ TB/s, so 21.3 ms per step and $9 / 0.0213 \approx 420$ tokens/s in total. The KV reads now exceed the weight reads. At long context, **the KV cache is both the capacity limit and the speed limit**, which is why frontier models cut it with GQA, MLA, sliding windows or hybrids (M09), and serving stacks quantize it.
 
 ## Sampling
 
-The model outputs logits $z \in \mathbb{R}^{V}$ over a vocabulary of $V$ tokens. A **decoding strategy** turns them into a token; the choice changes quality a lot.
+The model outputs logits $z \in \mathbb{R}^{V}$ over a vocabulary of $V$ tokens. A **decoding strategy** turns them into a token.
 
 ### Greedy and temperature
 
-**Greedy**: pick $\arg\max_i z_i$. It is deterministic and good for short factual answers and for testing. For long open-ended text, greedy and beam search tend to fall into repetition loops; Holtzman et al. (2019) called this "neural text degeneration".
+**Greedy**: pick $\arg\max_i z_i$. Deterministic; good for short factual answers and for testing. For long open-ended text, greedy and beam search tend to fall into repetition loops; Holtzman et al. (2019) called this "neural text degeneration".
 
 **Temperature** $\tau > 0$ rescales logits before the softmax:
 
@@ -181,7 +179,7 @@ $$
 p_i(\tau) = \frac{\exp(z_i / \tau)}{\sum_j \exp(z_j / \tau)} .
 $$
 
-$\tau < 1$ sharpens the distribution (as $\tau \to 0$ it becomes greedy); $\tau > 1$ flattens it. Temperature does not change the ranking of tokens, only how much mass the tail gets. That is the problem: at $\tau = 1$ a 150k-token vocabulary has a long tail of junk tokens whose total mass is large even though each one is tiny. Truncation methods cut that tail.
+$\tau < 1$ sharpens the distribution (as $\tau \to 0$ it becomes greedy); $\tau > 1$ flattens it. Temperature does not change the ranking of tokens, only how much mass the tail gets. That is the problem: at $\tau = 1$ a 150k-token vocabulary has a long tail of junk tokens with large total mass. Truncation methods cut that tail.
 
 ### Top-k, top-p and min-p
 
@@ -189,7 +187,7 @@ $\tau < 1$ sharpens the distribution (as $\tau \to 0$ it becomes greedy); $\tau 
 - **Top-p (nucleus) sampling** (Holtzman et al., 2019): sort tokens by probability and keep the smallest set whose cumulative probability is at least $p$ (e.g. $p = 0.9$). The set shrinks when the model is confident and grows when it is not.
 - **Min-p** (Nguyen et al., ICLR 2025): keep tokens with $p_i \ge p_{\min} \cdot \max_j p_j$. The threshold scales with the top token's probability. When the model is confident ($\max p = 0.9$, $p_{\min} = 0.1$) only tokens above 0.09 survive; when it is unsure ($\max p = 0.05$) tokens above 0.005 survive. It stays coherent at high temperature, where top-p's cumulative cut lets in many junk tokens from a flat distribution.
 
-Order matters. A common pipeline: penalties, temperature, top-k, top-p, min-p, renormalize, sample.
+Order matters; a common pipeline: penalties, temperature, top-k, top-p, min-p, renormalize, sample.
 
 ```python
 import torch
@@ -222,7 +220,7 @@ def sample(logits: torch.Tensor, temperature: float = 1.0, top_k: int = 0,
 
 ### Repetition, frequency and presence penalties
 
-Three penalties push the model away from tokens it has already produced. Let $c_i$ be how many times token $i$ appears in the context (or only in the output, depending on the implementation).
+Three penalties push the model away from tokens it has already used. Let $c_i$ be how many times token $i$ appears in the context (or only in the output, depending on the implementation).
 
 - **Repetition penalty** (CTRL, Keskar et al., 2019) with $\theta > 1$: for every token already seen, divide its logit by $\theta$ if positive, multiply by $\theta$ if negative. CTRL suggested $\theta \approx 1.2$. It is multiplicative, so its effect depends on the logit's scale.
 - **Frequency penalty** $\alpha_f$: $z_i \leftarrow z_i - \alpha_f c_i$. Grows with each repeat.
@@ -232,7 +230,7 @@ All three are blunt: they also penalize tokens that *must* repeat (variable name
 
 ## Serving many requests
 
-Requests arrive all the time with different prompt and output lengths. The goal: keep the batch large without running out of KV memory or making any user wait too long.
+Requests arrive constantly, with varied prompt and output lengths. Goal: keep the batch large without running out of KV memory or making any user wait too long.
 
 ```mermaid
 flowchart LR
@@ -250,11 +248,11 @@ flowchart LR
 
 **Static batching** waits for $B$ requests, runs them together, and returns when the *longest* finishes. A request that wanted 10 tokens waits for one that wanted 2,000, and its slot sits idle.
 
-**Continuous batching** (iteration-level scheduling, Orca, OSDI 2022) makes the scheduling decision at **every decode step**: finished sequences leave the batch at once and waiting requests join at once. This needs one trick: sequences in a batch have different lengths and different cache positions. The linear layers do not care (they process a flat list of tokens); attention runs per sequence with its own cache, using "ragged" or variable-length attention kernels. Every modern engine does this; it is the biggest single throughput gain over naive serving.
+**Continuous batching** (iteration-level scheduling, Orca, OSDI 2022) makes the scheduling decision at **every decode step**: finished sequences leave the batch at once and waiting requests join at once. Sequences in a batch then have different lengths and cache positions. Linear layers do not care (they see a flat list of tokens); attention runs per sequence on its own cache, with variable-length ("ragged") kernels. Every modern engine does this; it is the biggest single throughput gain over naive serving.
 
 ### PagedAttention
 
-Continuous batching makes memory management hard: you do not know how long each output will be. If you reserve a contiguous `max_len` buffer per request, most of it is wasted (internal fragmentation), and holes between buffers are wasted too (external fragmentation).
+Continuous batching makes memory hard to manage: output lengths are unknown. A contiguous `max_len` buffer per request wastes most of itself (internal fragmentation), and holes between buffers waste more (external fragmentation).
 
 **PagedAttention** (Kwon et al., vLLM, SOSP 2023) borrows virtual memory from operating systems:
 
@@ -270,18 +268,18 @@ The vLLM paper reports 2-4x higher throughput than FasterTransformer and Orca at
 
 ### Prefix caching and RadixAttention
 
-Many requests share a prefix: the same system prompt, the same few-shot examples, the earlier turns of a chat, many RL rollouts of one prompt. Their prefill gives identical KV entries, so compute them once.
+Many requests share a prefix: the same system prompt, the same few-shot examples, the earlier turns of a chat, many RL rollouts (sampled answers; M17) of one prompt. Their prefill gives identical KV entries, so compute them once.
 
 - **Automatic prefix caching** (vLLM): each full block is identified by a hash of its tokens *and all tokens before it*. A new request looks up its blocks by hash and skips prefill for every hit. Freed blocks stay in an LRU pool until memory is needed.
 - **RadixAttention** (SGLang, Zheng et al., 2023): keep all cached prefixes in a **radix tree** (a compressed trie over token sequences). Matching a new request is a walk down the tree; eviction removes least-recently-used leaves. The scheduler also orders requests to maximize prefix hits. The SGLang paper reports up to 6.4x higher throughput on workloads like agents, few-shot prompts and multi-turn chat.
 
-Prefix caching is why API providers charge less for "cached input tokens", and why you should put the fixed part of a prompt first and the variable part last.
+Prefix caching is why API providers charge less for "cached input tokens", and why the fixed part of a prompt goes first.
 
 When HBM is too small for all reusable prefixes, the cache moves down a hierarchy: HBM, host RAM, SSD. Mooncake (below) and DeepSeek-V4 (2026, on-disk KV for shared prefixes) work this way. A small KV per token makes these tiers cheap: a 100k-token agent history is 24 GiB for Qwen3-32B in BF16, but 85 MiB at V4.1-Flash's 890 B/token.
 
 ### Chunked prefill
 
-A long prefill in the same step as decodes stalls them: if one request brings a 32k-token prompt, every running user waits for that whole prefill before getting their next token.
+A long prefill stalls decodes in the same step: with a 32k-token prompt, every running user waits for the whole prefill before their next token.
 
 **Chunked prefill** (Sarathi-Serve, Agrawal et al., 2024) splits each prompt into chunks and builds every step from a fixed **token budget**: first all running decodes (1 token each), then as much prefill as fits. Mixing the compute-heavy prefill chunk with memory-bound decodes also fills the GPU better. It reports 2.6-3.7x more serving capacity than vLLM under latency targets.
 
@@ -305,7 +303,7 @@ $$
 s = \frac{\max_j |w_j|}{q_{\max}}, \qquad \hat q_j = \operatorname{round}\!\left(\frac{w_j}{s}\right) \in [-q_{\max}, q_{\max}], \qquad \hat w_j = s \, \hat q_j ,
 $$
 
-with $q_{\max} = 127$ for INT8 and $7$ for INT4. Asymmetric quantization adds a zero point $z$ so the range $[\min w, \max w]$ maps to $[0, 2^n - 1]$. Rounding to a grid of step $s$ gives an error roughly uniform in $[-s/2, s/2]$, with mean squared error $s^2 / 12$.
+with $q_{\max} = 127$ for INT8 and $7$ for INT4. Asymmetric quantization adds a zero point $z$ so the range $[\min w, \max w]$ maps to $[0, 2^n - 1]$ (in practice the range is widened to include 0, so that 0.0 comes back exactly). Rounding to a grid of step $s$ gives an error roughly uniform in $[-s/2, s/2]$, with mean squared error $s^2 / 12$.
 
 The scale is set by the **largest** value in the group, so one outlier makes $s$ large and crushes all other values to a few levels. The fix is **granularity**: one scale per tensor (coarse), per output channel (row), or per **group** of $g$ consecutive values (e.g. $g = 128$). Smaller groups mean smaller errors but more scale storage. The effective bits per weight are
 
@@ -323,7 +321,7 @@ def quantize_groupwise(w: torch.Tensor, bits: int = 4, group: int = 128):
     qmax = 2 ** (bits - 1) - 1
     wg = w.reshape(-1, group)
     scale = wg.abs().amax(dim=1, keepdim=True).clamp(min=1e-8) / qmax
-    q = torch.clamp(torch.round(wg / scale), -qmax - 1, qmax).to(torch.int8)
+    q = torch.clamp(torch.round(wg / scale), -qmax, qmax).to(torch.int8)
     return q, scale
 
 def dequantize(q: torch.Tensor, scale: torch.Tensor, shape) -> torch.Tensor:
@@ -358,13 +356,13 @@ $$
 y = W x = (W \operatorname{diag}(s)) (\operatorname{diag}(s)^{-1} x) .
 $$
 
-Scaling up a channel before quantization shrinks its relative rounding error (the group scale, set by the group's maximum, barely changes), and the inverse scale is folded into the previous layer. AWQ picks $s = s_x^{\alpha}$ from per-channel activation magnitudes $s_x$, searching $\alpha \in [0, 1]$ on the calibration set. No backpropagation, so it overfits the calibration data less than GPTQ.
+Scaling up a channel shrinks its relative rounding error (the group scale barely changes), and the inverse scale is folded into the previous layer. AWQ picks $s = s_x^{\alpha}$ from per-channel activation magnitudes $s_x$, searching $\alpha \in [0, 1]$ on the calibration set. No backpropagation, so it overfits the calibration data less than GPTQ.
 
 For W8A8 INT8 the problem is **activation outliers** (a few feature dimensions with huge values); SmoothQuant ([Xiao et al., 2022](https://arxiv.org/abs/2211.10438)) moves them into the weights with the same per-channel scaling trick.
 
 ### FP8 and FP4 formats: MXFP4 and NVFP4
 
-Floating-point formats spend bits on an exponent, so they cover a wide range with roughly constant relative error, which suits bell-shaped weight and activation distributions.
+Floating-point formats spend bits on an exponent: a wide range with roughly constant relative error, which suits bell-shaped distributions.
 
 | Format | Bits (sign/exp/mantissa) | Largest value | Typical scaling |
 |---|---|---|---|
@@ -393,7 +391,7 @@ So a 32B model fits on a single 24 GB consumer GPU at 4 bits (with a small KV ca
 
 ### KV-cache quantization
 
-The KV cache is quantized separately from the weights, since at long context it is the larger read.
+The KV cache is quantized separately; at long context it is the larger read.
 
 - **FP8 KV cache** halves the cache and is the safe default. vLLM exposes it as `kv_cache_dtype="fp8"` (E4M3 or E5M2); without calibration the scales default to 1.0, and calibrated per-tensor or per-head scales are better.
 - **Lower bits** need care with outliers. KIVI (Liu et al., ICML 2024) found that keys have outlier **channels**, so it quantizes keys per channel and values per token, at 2 bits, keeping a small window of recent tokens in full precision. **TurboQuant** (Google, ICLR 2026) needs no training or calibration: a random rotation spreads outliers, PolarQuant quantizes without per-block scales, and a 1-bit QJL code corrects the residual. It reports 3-bit caches and at least 6x less KV memory.
@@ -420,7 +418,7 @@ Rules of thumb:
 | Inkling 2 Small (Nov 2026) | NVFP4 expert forward passes; last sixth of layers MXFP8 | NVFP4 expert inputs; MXFP8 backward pass | same numerics from pretraining through RL; 20% faster RL than MXFP8 |
 | MiniMax-M4 (Dec 2026) | block-scaled FP4 routed experts and indexer q/k | FP8 attention q/k/v | QAT from the 1M-context mid-training stage |
 
-The pattern: experts (most of the parameters, and robust) go to 4 bits; attention, routers, embeddings and the output head stay higher. Training, RL rollouts and serving share one format, so the served model is the trained model. For a 32B dense model the same logic gives: FP8 on Hopper (no FP4 tensor cores), NVFP4 or MXFP4 with QAT on Blackwell.
+The pattern: experts (most of the parameters, and robust) go to 4 bits; attention, routers, embeddings and the output head stay higher. Training, RL rollouts and serving share one format, so the served model is the trained model. For a 32B dense model: FP8 on Hopper, NVFP4 or MXFP4 with QAT on Blackwell.
 
 By late 2026 labs ship 4-bit checkpoints, sometimes as the default: Amazon's Ergo (Dec 2026, 1.1T) defaults to MXFP4 (626 GB vs 2.22 TB in BF16); Command A+ and Sarvam-105B ship W4A4. Sarvam's split is typical: routed experts W4A4; attention, the first MLP and shared experts MXFP8; router and head BF16. FP4 RL rollouts work if the train/rollout mismatch is corrected (TRACE, TRIAGE, Oct 2026: up to 5.4x and 2.3x faster rollouts).
 
@@ -445,19 +443,19 @@ So there are 2 all-reduces per layer per forward pass. Each all-reduce moves a $
 
 TP at inference buys **capacity** (weights plus cache spread over $p$ GPUs) and **latency** (each GPU reads $1/p$ of the weights per step, so bandwidth-bound decode gets nearly $p$ times faster, minus all-reduce time).
 
-Each GPU also holds $1/p$ of the KV heads. With 8 KV heads you can go up to TP = 8 without duplicating them; beyond that KV heads are replicated, which wastes cache memory. For throughput rather than latency, run several independent replicas (**data parallelism**). Pipeline parallelism splits layers across nodes when the model does not fit in one. MoE models add **expert parallelism** (M11, M13).
+Each GPU also holds $1/p$ of the KV heads. With 8 KV heads, TP up to 8 needs no duplicates; beyond that KV heads are replicated, wasting cache memory. For throughput rather than latency, run several independent replicas (**data parallelism**). Pipeline parallelism splits layers across nodes when the model does not fit in one. MoE models add **expert parallelism** (M11, M13).
 
 For a 32B dense model the usual choices are: FP8 on one H100 (cheapest), or BF16 / FP8 on 2-4 GPUs with TP for lower latency and more cache.
 
 ### TTFT, TPOT and throughput
 
 - **TTFT** (time to first token): queueing time + prefill. Users feel it as responsiveness.
-- **TPOT** (time per output token, also inter-token latency, ITL): the time between generated tokens after the first. Users feel it as streaming speed; reasoning models and agents read their own tokens, so they want much lower TPOT than humans need.
+- **TPOT** (time per output token, also inter-token latency, ITL): the time between generated tokens after the first. Users feel it as streaming speed; reasoning models and agents read their own tokens, so they want much lower TPOT.
 - **End-to-end latency** for $n$ output tokens: $\text{E2E} = \text{TTFT} + (n - 1) \cdot \text{TPOT}$. With TTFT = 0.3 s, TPOT = 25 ms and 500 output tokens: $0.3 + 499 \times 0.025 = 12.8$ s.
 - **Throughput**: output tokens per second per GPU (or per dollar), all users together.
-- **Goodput** (DistServe): the request rate the system can serve while meeting both a TTFT and a TPOT target, for example P99 TTFT < 1 s and P99 TPOT < 50 ms. This is the number that matters for cost.
+- **Goodput** (DistServe; not M22's training goodput): the request rate the system can serve while meeting both a TTFT and a TPOT target, for example P99 TTFT < 1 s and P99 TPOT < 50 ms. This is the number that matters for cost.
 
-The core trade-off: a bigger batch raises throughput (weights are read once for more tokens) but raises TPOT for everyone (each step reads more KV and does more work). Report latency as percentiles (P50, P99) at a stated request rate and stated input and output lengths.
+The core trade-off: a bigger batch raises throughput (weights are read once for more tokens) but raises TPOT for everyone (each step reads more KV and does more work). Report latency as percentiles (P50, P99) at a stated request rate and input/output lengths.
 
 ## How frontier labs do it
 
@@ -465,7 +463,7 @@ The core trade-off: a bigger batch raises throughput (weights are read once for 
 - **Llama 3 405B (Meta, 2024)**: BF16 needs 16 H100s; FP8 fits one 8-GPU machine with up to 50% higher prefill throughput.
 - **DeepInfer (DeepSeek, 2026)**: DeepSeek's production engine, open-sourced (Apache 2.0) for offline V4.1-Flash inference: expert parallelism, DSpark drafting (M19), batch-invariant inference, on SM100 GPUs and Ascend 950 ([repo](https://github.com/deepseek-ai/DeepInfer)).
 - **Engines and the cluster layer**: vLLM, SGLang (v1.0, Dec 2026) and TensorRT-LLM are the standards. Above the engine, cluster layers such as NVIDIA Dynamo or Mooncake add KV-aware routing, KV offload to host and SSD, and disaggregation.
-- **Deterministic serving for RL (2026)**: batch composition changes reduction order inside kernels, so a request's tokens can depend on its batch; batch-invariant kernels (SGLang, DeepInfer) fix this. Thinking Machines' [KL0](https://thinkingmachines.ai/news/zero-train-inference-mismatch/) (Dec 2026) made trainer and sampler bitwise identical and found real bugs: BF16-truncated LM-head logits, scheduler races that corrupted KV-cache state, an off-by-one sliding window. Under KL0, nonzero KL on a synchronous step is a bug, not noise.
+- **Deterministic serving for RL (2026)**: in RL (M17) an engine samples answers and a trainer rescores them; any mismatch biases training. Batch composition changes reduction order inside kernels, so a request's tokens can depend on its batch; batch-invariant kernels (SGLang, DeepInfer) fix this. Thinking Machines' [KL0](https://thinkingmachines.ai/news/zero-train-inference-mismatch/) (Dec 2026) made trainer and sampler bitwise identical and found real bugs: BF16-truncated LM-head logits, scheduler races that corrupted KV-cache state, an off-by-one sliding window. Under KL0, nonzero KL on a synchronous step is a bug, not noise.
 
 ## Common mistakes and misconceptions
 
@@ -486,6 +484,13 @@ LAB_TARGET=exercise uv run pytest tests/labs/test_l05_kv_cache_sampling.py   # y
 ```
 
 Stretch: time generation with and without the cache, convert the lab to GQA, and check that Qwen3-32B's cache at 32k context is 8 GiB.
+
+**L21 · MLA, YaRN and Quantization** (`labs/l21_mla_yarn_quant/`). Shared with M08 and M09. Here you use its quantization part: group-wise INT8 and INT4 weight quantization (one scale per group) and the loss change it causes in a small model.
+
+```bash
+uv run pytest tests/labs/test_l21_mla_yarn_quant.py                       # reference solution
+LAB_TARGET=exercise uv run pytest tests/labs/test_l21_mla_yarn_quant.py   # your attempt
+```
 
 ## Read more
 

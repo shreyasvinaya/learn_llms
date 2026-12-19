@@ -14,7 +14,7 @@
 
 ## Watch first
 
-- [Stanford CS336 Lang. Modeling from Scratch | Spring 2025 | Lec. 3: Architectures, Hyperparameters](https://www.youtube.com/watch?v=ptFiH_bHnJw) — Stanford Online (Tatsu Hashimoto), ~1 h 27 min. The best single lecture on this topic: a survey of what dozens of real models chose for norms, activations, positions, shapes and stability tricks. A Spring 2026 version ([Lecture 3: Architectures](https://www.youtube.com/watch?v=lVynu4bo1rY)) updates the survey.
+- **Core:** [Stanford CS336 Lang. Modeling from Scratch | Spring 2025 | Lec. 3: Architectures, Hyperparameters](https://www.youtube.com/watch?v=ptFiH_bHnJw) — Stanford Online (Tatsu Hashimoto), ~1 h 27 min. The best single lecture on this topic: a survey of what dozens of real models chose for norms, activations, positions, shapes and stability tricks. A Spring 2026 version ([Lecture 3: Architectures](https://www.youtube.com/watch?v=lVynu4bo1rY)) updates the survey.
 - [The Big LLM Architecture Comparison](https://www.youtube.com/watch?v=rNlULI-zGcw) — Sebastian Raschka, ~1 h 27 min. Walks through DeepSeek V3, OLMo 2, Gemma 3, Qwen3, SmolLM3, Kimi K2 and more, model by model. Watch for the diagrams of where each model puts its norms.
 - [LLaMA explained: KV-Cache, Rotary Positional Embedding, RMS Norm, Grouped Query Attention, SwiGLU](https://www.youtube.com/watch?v=Mn_9W1nCFLo) — Umar Jamil, ~1 h 11 min. If any of the standard parts is still fuzzy, this explains each one from first principles with the math.
 - [OLMo leads on the secrets of training language models (w Dirk Groeneveld, Kyle Lo, & Luca Soldaini)](https://www.youtube.com/watch?v=dS7QI99uJVc) — Interconnects AI, ~1 h 13 min. The OLMo 2 leads on the stability problems behind their architecture changes, after a failed 70B run in early 2024. Watch for why they changed norm placement and added QK-norm and z-loss.
@@ -319,13 +319,13 @@ A neat fact falls out: OLMo 2 32B and Qwen3-32B have **identical** per-block par
 ### FLOPs and memory for this config
 
 - **Training FLOPs per token**: $6N \approx 6 \times 32.55 \times 10^9 = 1.95 \times 10^{11}$ (M07). The attention-score term adds about $2 L s\, n_h d_h$ forward FLOPs per token for causal attention at sequence length $s$ (Kaplan's $2 n_{\text{layer}} n_{\text{ctx}} d_{\text{attn}}$); at $s = 8192$ that is $2 \cdot 64 \cdot 8192 \cdot 5120 = 5.4 \times 10^9$, about 8% of $2N$. At 32k context it is about 33%.
-- **Training budget example**: 15T tokens $\times\ 6N = 2.9 \times 10^{24}$ FLOPs. At an effective 400 TFLOP/s per H100 (about 40% MFU in BF16), that is about 2.0M GPU-hours. Token budgets and the Chinchilla trade-off are M12; parallelism is M13.
+- **Training budget example**: 15T tokens $\times\ 6N = 2.9 \times 10^{24}$ FLOPs. At 37% MFU of an H100's 989 TFLOP/s BF16 peak, that is about 2.2M useful GPU-hours, or 2.8M paid at a planned goodput of 0.80 (M22). Token budgets and the Chinchilla trade-off are M12; parallelism is M13.
 - **Weights**: $32.55\text{B} \times 2$ bytes = 65.1 GB in BF16. Training with AdamW in mixed precision needs about 16 bytes per parameter (BF16 weights and gradients, FP32 master weights and two FP32 moments): 521 GB before activations, so sharding across GPUs is mandatory (M13).
 - **KV cache** (M09): $2 \cdot 64 \cdot 8 \cdot 128 \cdot 2 = 256$ KiB per token, 8 GiB at 32,768 tokens. With 3:1 sliding window (4096) it would be $16$ global layers $\to$ 2 GiB plus 0.75 GiB of local cache (48 layers × 4,096 tokens × 4 KiB).
 
 ## Stability-motivated choices
 
-At 30B+ scale a loss spike can cost days of compute (rewind to a checkpoint, skip data, lower the learning rate, hope). Most of the 2023-2025 architecture changes exist to prevent two specific failure modes, both reproduced at small scale by Wortsman et al. (2023, "Small-scale proxies for large-scale Transformer training instabilities") by training small models at high learning rates.
+At 30B+ scale a loss spike can cost days of compute (rewind, skip bad data, lower the learning rate; [M22](M22-running-the-cluster.md) has the full decision tree). Most of the 2023-2025 architecture changes exist to prevent two specific failure modes, both reproduced at small scale by Wortsman et al. (2023, "Small-scale proxies for large-scale Transformer training instabilities") using high learning rates.
 
 ### Attention-logit growth and QK-norm
 

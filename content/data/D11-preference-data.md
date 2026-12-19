@@ -14,7 +14,7 @@
 
 ## Watch first
 
-- [Preference Data: The Most Opaque Part of Post-Training | Post-Training Course, Lecture 8](https://www.youtube.com/watch?v=Y2tv5vuaxFs) — Nathan Lambert, ~36 min. The best single talk on this lesson: human preference contracts and costs, and how synthetic preferences took over.
+- **Core:** [Preference Data: The Most Opaque Part of Post-Training | Post-Training Course, Lecture 8](https://www.youtube.com/watch?v=Y2tv5vuaxFs) — Nathan Lambert, ~36 min. The best single talk on this lesson: human preference contracts and costs, and how synthetic preferences took over.
 - [RLHF Foundations, IFT, Reward Modeling, Rejection Sampling | Post-Training Course Lecture 2](https://www.youtube.com/watch?v=4gIwiSPmQkU) — Nathan Lambert, ~50 min. Watch the reward-modeling part: Bradley-Terry and the reward head.
 - [Stanford CS336 Language Modeling from Scratch | Spring 2025 | Lecture 15: Alignment - SFT/RLHF](https://www.youtube.com/watch?v=Dfu7vC9jo4w) — Tatsunori Hashimoto, Stanford Online, ~75 min. The second half covers RLHF data: InstructGPT rankings, annotator issues, AI feedback.
 - [Over-Optimization and RLHF's Bad Reputation | Post-Training Course, Lecture 9](https://www.youtube.com/watch?v=y04JhXpiI4s) — Nathan Lambert, ~24 min. How a policy exploits an RM trained on biased data: length, sycophancy and other "RLHF smells".

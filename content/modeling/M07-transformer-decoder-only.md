@@ -13,7 +13,7 @@
 
 ## Watch first
 
-- [Let's build GPT: from scratch, in code, spelled out.](https://www.youtube.com/watch?v=kCc8FmEb1nY) — Andrej Karpathy, ~1 h 56 min. The best single video for this lesson: watch how the block is built up one piece at a time (self-attention, multi-head, MLP, residuals, LayerNorm) and how each addition lowers the validation loss.
+- **Core:** [Let's build GPT: from scratch, in code, spelled out.](https://www.youtube.com/watch?v=kCc8FmEb1nY) — Andrej Karpathy, ~1 h 56 min. Watch how the block is built up one piece at a time (self-attention, multi-head, MLP, residuals, LayerNorm) and how each addition lowers the validation loss.
 - [Transformers, the tech behind LLMs | Deep Learning Chapter 5](https://www.youtube.com/watch?v=wjZofJX0v4M) — 3Blue1Brown, ~27 min. Visual intuition for embeddings, the unembedding matrix and where the parameters of GPT-3 live.
 - [Stanford CS336 Lang. Modeling from Scratch | Spring 2025 | Lec. 3: Architectures, Hyperparameters](https://www.youtube.com/watch?v=ptFiH_bHnJw) — Tatsunori Hashimoto, Stanford Online, ~87 min. A survey of what real LLMs chose: pre-norm vs post-norm, RMSNorm, MLP ratios, head dims, depth/width. Watch the first half for this lesson; the rest previews M10.
 - [Let's reproduce GPT-2 (124M)](https://www.youtube.com/watch?v=l8pRSuU81PU) — Andrej Karpathy, ~4 h. Watch the first 82 minutes (Section 1): loading GPT-2 weights, the forward pass and loss, overfitting one batch, weight tying (1:06) and the std-0.02 / residual-scaling init (1:13).

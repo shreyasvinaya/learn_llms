@@ -9,22 +9,22 @@
       "prompt": "Which limitation of RNNs does self-attention remove most directly?",
       "options": [
         {
-          "text": "Information about the past must squeeze through one fixed-size hidden state updated step by step, and the steps cannot run in parallel.",
+          "text": "The past must squeeze through one fixed-size hidden state, updated step by step, so the steps cannot run in parallel.",
           "correct": true,
           "why": "Correct. Attention lets every position read every earlier position directly (path length 1) and computes all positions as parallel matmuls."
         },
         {
-          "text": "RNNs cannot be trained with backpropagation.",
+          "text": "RNNs cannot be trained with backpropagation, because a loop over time steps has no usable gradient.",
           "correct": false,
           "why": "RNNs are trained with backpropagation through time. The problem is the long sequential path and the fixed-size state, not the absence of gradients."
         },
         {
-          "text": "RNNs need a tokenizer, while attention works on raw text.",
+          "text": "RNNs need a tokenizer and a fixed vocabulary, while attention layers can work directly on the raw characters of the text.",
           "correct": false,
           "why": "Both consume the same token sequences; tokenization is independent of the sequence-mixing layer (M05)."
         },
         {
-          "text": "RNNs have more parameters than transformers of the same width.",
+          "text": "RNNs have many more parameters than transformers of the same width, which makes them too slow to train.",
           "correct": false,
           "why": "Parameter count is not the issue; an LSTM layer of width d has about $8d^2$ parameters, comparable to a transformer block. The issue is how information and computation flow over time."
         }
@@ -39,22 +39,22 @@
       "prompt": "In the 'soft dictionary lookup' view of attention, what happens when one key matches a query much better than all the others?",
       "options": [
         {
-          "text": "The softmax weight on that key approaches 1, so the output is almost exactly that key's value — the hard lookup is recovered.",
+          "text": "That key's softmax weight nears 1, so the output is almost exactly that key's value: a hard lookup.",
           "correct": true,
           "why": "Correct. A large score gap makes the softmax nearly one-hot, so the weighted average collapses to one value."
         },
         {
-          "text": "The output is that key itself, not its value.",
+          "text": "The output becomes that key vector itself, because the best-matching key is what the query retrieves.",
           "correct": false,
           "why": "Keys are only used for matching; what gets returned is always a weighted average of values. Separate K and V let 'how I am found' differ from 'what I pass on'."
         },
         {
-          "text": "All values are still averaged equally, because softmax weights always sum to 1.",
+          "text": "All values are still averaged with equal weight, because the softmax weights must always sum to 1.",
           "correct": false,
           "why": "Summing to 1 does not mean equal weights. Softmax gives exponentially more weight to higher scores."
         },
         {
-          "text": "The query is replaced by the matching key for the next layer.",
+          "text": "The query is replaced by the matching key, so the next layer does its lookup with that key instead.",
           "correct": false,
           "why": "Nothing replaces the query. The attention output is added to the residual stream; the next layer computes new queries from it."
         }
@@ -93,22 +93,22 @@
       "prompt": "What goes wrong if you remove the $1/\\sqrt{d_k}$ factor in a model with $d_k = 128$ and standard initialization?",
       "options": [
         {
-          "text": "Scores have a standard deviation of about 11, the softmax becomes nearly one-hot, and its Jacobian is close to zero, so Q and K get almost no gradient early in training.",
+          "text": "Scores spread by about 11, the softmax goes nearly one-hot, and Q and K get almost no gradient early on.",
           "correct": true,
           "why": "Correct. A saturated softmax has $\\alpha_i(\\delta_{ij}-\\alpha_j) \\approx 0$ everywhere, so the layer cannot learn where to attend."
         },
         {
-          "text": "The attention output becomes larger by a factor of $\\sqrt{128}$, which overflows bf16.",
+          "text": "The attention output grows by a factor of $\\sqrt{128} \\approx 11$, and the activations overflow the bf16 range.",
           "correct": false,
           "why": "The output is a convex combination of values, so its scale does not grow with the scores; and $\\sqrt{128}\\approx 11$ is nowhere near bf16's range limit. The real effect is on the softmax's sharpness."
         },
         {
-          "text": "Nothing; the softmax is invariant to scaling its inputs.",
+          "text": "Nothing changes, because the softmax gives the same weights when all of its inputs are scaled up.",
           "correct": false,
           "why": "Softmax is invariant to *adding* a constant, not to *multiplying* by one. Multiplying logits by 11 makes the distribution much sharper."
         },
         {
-          "text": "The causal mask stops working because $-\\infty$ is no longer smaller than the scores.",
+          "text": "The causal mask fails, because the large unscaled scores can outweigh the $-\\infty$ entries.",
           "correct": false,
           "why": "$-\\infty$ is smaller than any finite score, so masking is unaffected by the scale."
         }
@@ -234,24 +234,24 @@
       "prompt": "You keep $d_{\\text{model}} = 4{,}096$ fixed and change from 32 heads of 128 to 64 heads of 64. What changes?",
       "options": [
         {
-          "text": "Parameters and projection FLOPs stay the same; you get more, lower-dimensional independent attention patterns per layer.",
+          "text": "Parameters and projection FLOPs stay the same; you get twice as many lower-dimensional attention patterns.",
           "correct": true,
           "why": "Correct. The projections are still $d \\times d$; only how the width is split into softmaxes changes."
         },
         {
-          "text": "Parameters double because each head has its own $W_Q$, $W_K$, $W_V$.",
+          "text": "Parameters double, because each of the 64 heads now brings its own $W_Q$, $W_K$ and $W_V$ projection matrices.",
           "correct": false,
           "why": "Each head's matrices are $d \\times d_{\\text{head}}$; with twice as many heads each is half as wide. The total stays $d \\times d$ per projection."
         },
         {
-          "text": "Attention becomes cheaper because each head's dot product is shorter.",
+          "text": "Attention becomes about half as expensive, because each head's dot product is now only 64 long.",
           "correct": false,
           "why": "Score FLOPs are $\\approx 2T^2 h d_{\\text{head}}$ for $QK^\\top$, and $h \\cdot d_{\\text{head}}$ is unchanged. Smaller heads can actually run less efficiently on tensor cores."
         },
         {
-          "text": "The model can no longer use a causal mask.",
+          "text": "The causal mask must be stored once per head, so the memory for the mask doubles with 64 heads.",
           "correct": false,
-          "why": "The mask is applied per head and does not depend on head count or size."
+          "why": "The same $T \\times T$ mask is broadcast over all heads (or never stored, with `is_causal=True`); it does not depend on head count or size."
         }
       ],
       "explanation": "Multi-head attention splits $d_{\\text{model}}$ into $h$ subspaces of size $d_{\\text{head}} = d_{\\text{model}}/h$. Parameter count ($4d^2$) and FLOPs ($\\propto T h d_{\\text{head}}$ per token) depend on $h \\cdot d_{\\text{head}}$, not on $h$ alone. What changes is the number of separate softmaxes (attention patterns) and the dimension each one matches in."
@@ -297,7 +297,7 @@
       "prompt": "For Qwen3-32B ($2N \\approx 65.6$ GFLOP of weight FLOPs per token, 64 layers, $h\\,d_{\\text{head}} = 8{,}192$), roughly how large are causal attention-score FLOPs per token at 4k context compared with the weight FLOPs?",
       "options": [
         {
-          "text": "About 4.3 GFLOP, roughly 6-7% extra.",
+          "text": "About 4.3 GFLOP, roughly 6-7% on top of the weight FLOPs.",
           "correct": true,
           "why": "Correct. $2 \\times 4{,}096 \\times 8{,}192 \\times 64 \\approx 4.3$ GFLOP per token, versus 65.6 GFLOP for the weights."
         },
@@ -307,14 +307,14 @@
           "why": "This is the picture at about 32k context (34 GFLOP causal, ~69 GFLOP if you ignore the mask), not 4k. Attention FLOPs per token grow linearly with context."
         },
         {
-          "text": "About 17.6 TFLOP, dominating everything.",
+          "text": "About 17.6 TFLOP, far more than the weight FLOPs.",
           "correct": false,
           "why": "That is the attention cost of the whole 4k-token sequence ($\\propto T^2$), not per token. Per token, attention costs $\\approx 4 T h d_{\\text{head}}$ per layer (halved for causal), linear in $T$."
         },
         {
-          "text": "Zero: attention has no parameters, so it has no FLOPs.",
+          "text": "None extra: the $2N$ weight FLOPs already include attention.",
           "correct": false,
-          "why": "Attention scores and the weighted sum of values are matmuls between activations; they cost FLOPs even though they involve no weights. That is why $6N$ undercounts at long context."
+          "why": "$2N$ counts only matmuls with weights. Attention scores and the weighted sum of values are matmuls between activations, so they cost FLOPs on top of $2N$ even though they involve no weights. That is why $6N$ undercounts at long context."
         }
       ],
       "explanation": "Per token per layer, causal attention costs about $2 T h d_{\\text{head}}$ (half of $4 T h d_{\\text{head}}$). At $T = 4{,}096$: $2 \\times 4{,}096 \\times 8{,}192 \\times 64 \\approx 4.3$ GFLOP, about 6.5% of 65.6 GFLOP. At 32k it is about 34 GFLOP, more than half. Attention matters for FLOPs only at long context; for memory, the naive $T \\times T$ matrix is the problem."
@@ -327,22 +327,22 @@
       "prompt": "Why can't a one-layer attention-only transformer form an induction head?",
       "options": [
         {
-          "text": "The induction head's key must contain 'which token came before me', which only a previous-token head in an earlier layer can write; one layer has no earlier layer to compose with.",
+          "text": "Its keys must carry 'which token came before me', which only an earlier layer's previous-token head can write.",
           "correct": true,
           "why": "Correct. Induction is a two-step circuit: a previous-token head, then a head whose query matches against that shifted information (K-composition)."
         },
         {
-          "text": "One-layer models have no softmax.",
+          "text": "A single layer's softmax is too flat to copy one token, so a second layer is needed to sharpen it.",
           "correct": false,
-          "why": "Every attention layer has a softmax. The missing ingredient is composition between heads in different layers."
+          "why": "Every attention layer has a softmax, and one layer can attend sharply. The missing ingredient is composition between heads in different layers."
         },
         {
-          "text": "One-layer models cannot use a causal mask.",
+          "text": "The causal mask hides the earlier occurrence of the current token from a single layer, so it cannot be found.",
           "correct": false,
-          "why": "The causal mask works with any number of layers; it is unrelated to induction."
+          "why": "The causal mask lets every query see all earlier positions, including the earlier occurrence. It is unrelated to induction; the missing piece is composition between layers."
         },
         {
-          "text": "Induction heads need more than 64 heads per layer.",
+          "text": "Induction needs many heads working together in one layer, and a one-layer model of normal width has too few of them.",
           "correct": false,
           "why": "Head count is irrelevant; Olsson et al. found induction heads in small models with few heads, as long as they have two or more layers."
         }
@@ -446,22 +446,22 @@
       "prompt": "Gated attention (Qwen3-Next, Qwen3.5, Qwen4) computes $o'_i = o_i \\odot \\sigma(x_i W_g)$ after scaled dot-product attention. Why does this remove the attention sink on the first token?",
       "options": [
         {
-          "text": "A head can now shrink its own output toward zero through the gate when it has nothing to read, so it no longer has to park softmax weight on a harmless token.",
+          "text": "A head can shrink its own output toward zero when it has nothing to read, so it needs no sink token.",
           "correct": true,
           "why": "Correct. The sink exists because softmax weights must sum to 1. The gate gives the head a direct 'output nothing' switch, so the learned workaround disappears (46.7% → 4.8% first-token attention in the paper)."
         },
         {
-          "text": "The gate changes the softmax so that its weights no longer sum to 1.",
+          "text": "The gate changes the softmax itself, so that its weights over the real keys no longer have to sum to 1.",
           "correct": false,
           "why": "That describes the learned sink logit (gpt-oss, DeepSeek-V4), which edits the softmax denominator. The output gate leaves the softmax unchanged and acts after the weighted sum of values."
         },
         {
-          "text": "The gate masks the first token out of every query's keys.",
+          "text": "The gate learns to mask the first token out of every query's keys, so no weight can land on it.",
           "correct": false,
           "why": "Nothing is masked; the gate depends on the query position's input $x_i$ and scales the head output. The first token is still a normal key that can be attended to when useful."
         },
         {
-          "text": "The sigmoid replaces the softmax, so attention weights are independent per key.",
+          "text": "The sigmoid replaces the softmax, so each key's attention weight is computed independently.",
           "correct": false,
           "why": "That would be sigmoid attention, a different design. Gated attention keeps softmax attention and adds an elementwise sigmoid gate on its output."
         }
@@ -476,22 +476,22 @@
       "prompt": "A model is trained at 4k context. At 128k context, a retrieval head that picked one key cleanly at 4k now spreads its weight almost evenly. The scores are already divided by $\\sqrt{d_k}$ and use QK-norm. Which change targets this failure most directly?",
       "options": [
         {
-          "text": "Multiply the logits by a factor that grows with context length, such as $s \\log n$ (Scalable-Softmax).",
+          "text": "Multiply the logits by a factor that grows with the number of keys, e.g. $s \\log n$ (Scalable-Softmax).",
           "correct": true,
           "why": "Correct. With $n$ keys, one key needs a score margin of about $\\ln(n-1)$ to keep weight 0.5: 8.3 at 4k, 11.8 at 128k. A logit multiplier that grows with length supplies the extra margin, so the head stays sharp."
         },
         {
-          "text": "Divide by $d_k$ instead of $\\sqrt{d_k}$ so the logits are better normalized.",
+          "text": "Divide the scores by $d_k$ instead of $\\sqrt{d_k}$, so the logits are better normalized at long context.",
           "correct": false,
           "why": "This mixes up the two scales. The $d_k$ factor deals with head size, not number of keys, and a larger divisor makes the logits smaller, so the softmax gets even flatter."
         },
         {
-          "text": "Remove QK-norm, because it is what limits the logits at long context.",
+          "text": "Remove QK-norm, because it bounds the logits and is what stops the head from staying sharp at 128k.",
           "correct": false,
           "why": "QK-norm protects against logit growth during training, and removing it gives up that stability. Beam kept QK-norm *and* its learnable gains (removing the gains hurt extrapolation), and added a separate length-dependent logit scale for length extrapolation."
         },
         {
-          "text": "Add a learned sink logit so the head can put its spare weight on the sink.",
+          "text": "Add a learned sink logit, so the head can park its spare weight on the sink and stay sharp on one key.",
           "correct": false,
           "why": "A sink lets a head attend to nothing. It does not make the head sharper on the one key it needs; the margin problem from $n-1$ competing keys stays."
         }

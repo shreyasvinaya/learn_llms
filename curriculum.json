@@ -34,7 +34,8 @@
         "Base model vs instruct model vs reasoning model",
         "Open vs closed frontier landscape as of 2025-2026 (Claude, GPT, Gemini, DeepSeek, Qwen, Llama, Kimi, OLMo)",
         "How the two streams of this guide map onto the lifecycle; suggested study order and how to use quizzes and labs"
-      ]
+      ],
+      "phase": 1
     },
     {
       "id": "M01",
@@ -54,7 +55,8 @@
         "Softmax, log-softmax, numerical stability (max-subtraction, logsumexp)",
         "Maximum likelihood, negative log-likelihood, cross-entropy, entropy, KL divergence",
         "Floating point formats: fp32, fp16, bf16, fp8 (E4M3/E5M2) and why range vs precision matters"
-      ]
+      ],
+      "phase": 1
     },
     {
       "id": "M02",
@@ -63,7 +65,9 @@
       "title": "Gradient Descent and Optimizers",
       "file": "content/modeling/M02-gradient-descent-optimizers.md",
       "quiz": "quizzes/M02.json",
-      "labs": [],
+      "labs": [
+        "L20"
+      ],
       "prereqs": [
         "M01"
       ],
@@ -74,7 +78,8 @@
         "LR schedules: warmup, cosine decay, linear decay, warmup-stable-decay (WSD)",
         "Gradient clipping, loss spikes, optimizer state memory cost",
         "Frontier optimizers: Muon (orthogonalized updates), Shampoo/SOAP, Lion; Muon at scale (Kimi K2 MuonClip)"
-      ]
+      ],
+      "phase": 1
     },
     {
       "id": "M03",
@@ -96,7 +101,8 @@
         "How PyTorch autograd works (tensors, grad_fn, retain_graph, no_grad)",
         "Activation memory and why it dominates training memory; gradient checkpointing idea",
         "Vanishing/exploding gradients, initialization (Xavier, He, small-init for transformers), residual connections"
-      ]
+      ],
+      "phase": 1
     },
     {
       "id": "M04",
@@ -116,7 +122,8 @@
         "Residual connections and the residual stream view",
         "Embedding layers, output head (unembedding), weight tying",
         "Dropout and why modern LLM pretraining usually drops it"
-      ]
+      ],
+      "phase": 1
     },
     {
       "id": "M05",
@@ -138,7 +145,8 @@
         "Training a tokenizer: merges, pre-tokenization regex, special tokens, vocab size trade-offs (e.g. 32k vs 128k vs 256k)",
         "Tokenizer pitfalls: numbers, whitespace, multilingual fertility, glitch tokens",
         "Tokenizer-free / byte-level models (Byte Latent Transformer) and dynamic chunking"
-      ]
+      ],
+      "phase": 1
     },
     {
       "id": "M06",
@@ -160,7 +168,8 @@
         "Multi-head attention: splitting heads, output projection, shapes end to end",
         "Cost: O(n^2) time and memory in sequence length",
         "What heads learn: induction heads, attention sinks (brief)"
-      ]
+      ],
+      "phase": 1
     },
     {
       "id": "M07",
@@ -182,7 +191,8 @@
         "Full forward pass: tokens -> embeddings -> N blocks -> final norm -> logits -> loss",
         "Parameter counting (~12*L*d^2) and FLOPs per token (~2N forward, ~6N train)",
         "Training a tiny GPT end to end (link to lab)"
-      ]
+      ],
+      "phase": 1
     },
     {
       "id": "M08",
@@ -192,7 +202,8 @@
       "file": "content/modeling/M08-positional-encoding-long-context.md",
       "quiz": "quizzes/M08.json",
       "labs": [
-        "L03"
+        "L03",
+        "L21"
       ],
       "prereqs": [
         "M07"
@@ -204,7 +215,8 @@
         "ALiBi and NoPE; partial RoPE",
         "Context extension: position interpolation, NTK-aware scaling, YaRN, increasing RoPE base",
         "Long-context training practice, attention sinks, lost-in-the-middle, needle-in-a-haystack and RULER"
-      ]
+      ],
+      "phase": 2
     },
     {
       "id": "M09",
@@ -214,7 +226,9 @@
       "file": "content/modeling/M09-efficient-attention.md",
       "quiz": "quizzes/M09.json",
       "labs": [
-        "L03"
+        "L03",
+        "L19",
+        "L21"
       ],
       "prereqs": [
         "M08"
@@ -226,7 +240,8 @@
         "Sparse attention: Native Sparse Attention (NSA), DeepSeek Sparse Attention (DSA)",
         "Linear attention, state-space models (Mamba, Mamba-2), gated delta networks",
         "Hybrid models (Jamba, Qwen3-Next, Kimi Linear, MiniMax) and when hybrids make sense"
-      ]
+      ],
+      "phase": 2
     },
     {
       "id": "M10",
@@ -248,7 +263,8 @@
         "Walkthrough: a concrete ~32B dense config and its parameter count",
         "Stability-motivated choices: QK-norm, logit soft-capping, z-loss, sandwich norm",
         "How to pick an architecture for your own 30-40B model"
-      ]
+      ],
+      "phase": 2
     },
     {
       "id": "M11",
@@ -270,7 +286,8 @@
         "Load balancing: auxiliary loss, auxiliary-loss-free bias balancing, capacity factor, token dropping",
         "Expert parallelism and all-to-all communication; MoE inference trade-offs",
         "Examples: Mixtral, DeepSeek-V3, Qwen3-30B-A3B / 235B-A22B, gpt-oss, Kimi K2; dense 32B vs MoE ~30B-A3B choice"
-      ]
+      ],
+      "phase": 2
     },
     {
       "id": "M12",
@@ -281,7 +298,9 @@
       "quiz": "quizzes/M12.json",
       "labs": [
         "L04",
-        "L12"
+        "L12",
+        "L18",
+        "L20"
       ],
       "prereqs": [
         "M11"
@@ -294,7 +313,8 @@
         "Mixed precision (bf16, fp8 training as in DeepSeek-V3), loss scaling",
         "Stability: loss spikes, z-loss, QK-norm, initialization; monitoring; checkpointing",
         "Multi-token prediction objective; small-scale ablations before the big run"
-      ]
+      ],
+      "phase": 2
     },
     {
       "id": "M13",
@@ -304,7 +324,9 @@
       "file": "content/modeling/M13-distributed-training.md",
       "quiz": "quizzes/M13.json",
       "labs": [
-        "L12"
+        "L12",
+        "L17",
+        "L19"
       ],
       "prereqs": [
         "M12"
@@ -317,7 +339,8 @@
         "Context parallel / ring attention; expert parallel; combining into 3D/4D/5D parallelism",
         "Activation recomputation, MFU, hardware (H100/H200/B200/GB200, NVLink, InfiniBand), fault tolerance",
         "Frameworks: Megatron-LM, TorchTitan, DeepSpeed, NeMo; worked example sizing a 32B run"
-      ]
+      ],
+      "phase": 2
     },
     {
       "id": "M14",
@@ -337,7 +360,8 @@
         "Catastrophic forgetting and the stability gap",
         "Tokenizer/vocabulary extension for new languages",
         "When to choose CPT vs SFT vs RAG; case studies (Code Llama, DeepSeek-Coder/Math, Llama 3 annealing, OLMo 2 mid-training)"
-      ]
+      ],
+      "phase": 3
     },
     {
       "id": "M15",
@@ -360,7 +384,8 @@
         "Full fine-tuning vs PEFT: LoRA math, QLoRA, DoRA; choosing rank and targets",
         "Distillation: logit distillation vs sequence-level distillation from a teacher; reasoning-trace SFT",
         "Model merging (weight averaging, task arithmetic) as used by frontier labs"
-      ]
+      ],
+      "phase": 3
     },
     {
       "id": "M16",
@@ -382,7 +407,8 @@
         "DPO derivation from the KL-regularized objective; beta; IPO, KTO, ORPO, SimPO",
         "Online vs offline preference learning; on-policy data; iterative DPO",
         "RLAIF and Constitutional AI; reward over-optimization and reward hacking"
-      ]
+      ],
+      "phase": 3
     },
     {
       "id": "M17",
@@ -395,7 +421,8 @@
         "L11"
       ],
       "prereqs": [
-        "M16"
+        "M16",
+        "M18"
       ],
       "scope": [
         "Policy gradient refresher: REINFORCE, baselines, advantage, importance sampling and clipping",
@@ -404,7 +431,8 @@
         "Reward design: outcome vs process rewards, PRMs, verifiers, LLM-judge rewards and rubrics",
         "Test-time compute scaling, long chain-of-thought, thinking budgets",
         "Agentic RL: multi-turn tool use, environments, long horizons; async RL infrastructure (verl, OpenRLHF, slime, prime-rl) and train-inference mismatch"
-      ]
+      ],
+      "phase": 3
     },
     {
       "id": "M18",
@@ -414,10 +442,11 @@
       "file": "content/modeling/M18-inference-kv-cache.md",
       "quiz": "quizzes/M18.json",
       "labs": [
-        "L05"
+        "L05",
+        "L21"
       ],
       "prereqs": [
-        "M17"
+        "M11"
       ],
       "scope": [
         "Prefill vs decode; why decode is memory-bandwidth bound; arithmetic intensity",
@@ -426,7 +455,8 @@
         "Serving: continuous batching, PagedAttention (vLLM), prefix caching / RadixAttention (SGLang), chunked prefill, disaggregated prefill/decode",
         "Quantization: weights (INT8, INT4, GPTQ, AWQ), FP8/FP4 (MXFP4, NVFP4), KV-cache quantization; quality trade-offs",
         "Parallel inference (tensor parallel), latency vs throughput metrics (TTFT, TPOT)"
-      ]
+      ],
+      "phase": 3
     },
     {
       "id": "M19",
@@ -448,7 +478,8 @@
         "Medusa heads, EAGLE-1/2/3, multi-token prediction heads as drafters (DeepSeek-V3)",
         "Prompt lookup / n-gram drafting, lookahead decoding, self-speculation",
         "Practical deployment in vLLM/SGLang; when speculation does not help (large batches)"
-      ]
+      ],
+      "phase": 4
     },
     {
       "id": "M20",
@@ -470,7 +501,8 @@
         "Memory and test-time training (Titans, TTT layers)",
         "Native multimodality and unified tokenizers (brief)",
         "How to judge new ideas: what has been proven at scale vs research-only"
-      ]
+      ],
+      "phase": 4
     },
     {
       "id": "M21",
@@ -479,7 +511,9 @@
       "title": "Evaluation, Analysis and Safety",
       "file": "content/modeling/M21-evaluation-safety.md",
       "quiz": "quizzes/M21.json",
-      "labs": [],
+      "labs": [
+        "L22"
+      ],
       "prereqs": [
         "M20"
       ],
@@ -490,7 +524,32 @@
         "Contamination and saturation; building private evals",
         "Safety: red-teaming, refusal evals, dangerous-capability evals, system cards",
         "Interpretability basics: probing, logit lens, sparse autoencoders and circuits"
-      ]
+      ],
+      "phase": 4
+    },
+    {
+      "id": "M22",
+      "stream": "modeling",
+      "order": 22,
+      "title": "Running the Cluster: Procurement, Bring-up and Incidents",
+      "file": "content/modeling/M22-running-the-cluster.md",
+      "quiz": "quizzes/M22.json",
+      "labs": [
+        "L18"
+      ],
+      "prereqs": [
+        "M13"
+      ],
+      "scope": [
+        "Buying compute: on-demand vs reserved vs committed contracts, lead times, reservation math (GPU-hours paid vs GPU-hours used), idle cost of a reserved cluster",
+        "Goodput: the factor between paid GPU-hours and useful training GPU-hours; where it is lost (failures, restarts, checkpoint stalls, hangs, stragglers, evals)",
+        "Node acceptance and bring-up: DCGM diagnostics, GEMM burn-in, nccl-tests bus bandwidth, storage and network checks, common Xid errors",
+        "Scheduler and fault tolerance: Slurm/Kubernetes jobs, auto-restart from the latest checkpoint, hang and straggler detection, hot spares",
+        "Monitoring and on-call: metrics, alert thresholds, dashboards, on-call rota and escalation",
+        "Launch gates: a numeric go/no-go checklist before a long pretraining run",
+        "Incident handling: loss spikes vs hardware silent data corruption vs bad batches vs numerical drift; the decision tree (re-run on fresh nodes, inspect the batch, rewind and skip, lower LR, change the recipe); post-mortems"
+      ],
+      "phase": 2
     },
     {
       "id": "D01",
@@ -510,7 +569,8 @@
         "Quality vs quantity; data as the main differentiator between labs",
         "The standard pretraining data pipeline (overview diagram) and the post-training data flywheel",
         "What a data team does day to day: ablations, small-model proxies, data cards"
-      ]
+      ],
+      "phase": 1
     },
     {
       "id": "D02",
@@ -530,7 +590,8 @@
         "Licensing and copyright, robots.txt and AI opt-outs, terms of service, PII law (GDPR)",
         "Documentation: datasheets, data cards, provenance tracking",
         "Building a source inventory for your own 30-40B model"
-      ]
+      ],
+      "phase": 2
     },
     {
       "id": "D03",
@@ -552,7 +613,8 @@
         "Heuristic quality filters: Gopher rules, C4 rules, FineWeb custom filters; line-level vs document-level",
         "Repetition filters, boilerplate removal, normalization (unicode, whitespace)",
         "Measuring filter impact with small-model ablations"
-      ]
+      ],
+      "phase": 2
     },
     {
       "id": "D04",
@@ -574,7 +636,8 @@
         "Substring dedup with suffix arrays (Lee et al.)",
         "Semantic dedup with embeddings (SemDeDup)",
         "Global vs per-dump dedup (FineWeb finding); dedup at trillion-token scale"
-      ]
+      ],
+      "phase": 2
     },
     {
       "id": "D05",
@@ -596,7 +659,8 @@
         "Ensembles and keeping more tokens (Nemotron-CC), the quality vs diversity trade-off",
         "Toxicity / NSFW filtering, PII detection and redaction",
         "Bias, data poisoning and adversarial content risks"
-      ]
+      ],
+      "phase": 2
     },
     {
       "id": "D06",
@@ -615,7 +679,8 @@
         "Multilingual data: FineWeb2, per-language filtering, sampling temperature, curse of multilinguality",
         "Scientific papers and structured data",
         "How much code/math in the mix and why it helps reasoning"
-      ]
+      ],
+      "phase": 2
     },
     {
       "id": "D07",
@@ -635,7 +700,8 @@
         "Upsampling high-quality data; multi-epoch limits (data-constrained scaling laws, ~4 epochs)",
         "Stage-wise mixtures and annealing (Llama 3, OLMo 2, SmolLM3)",
         "Curriculum learning: what works and what does not"
-      ]
+      ],
+      "phase": 2
     },
     {
       "id": "D08",
@@ -655,7 +721,8 @@
         "Synthetic math and code with verification",
         "Model collapse and how to avoid it (mixing real data, verification, diversity)",
         "Licensing and terms-of-use issues with distillation from other models"
-      ]
+      ],
+      "phase": 3
     },
     {
       "id": "D09",
@@ -677,7 +744,8 @@
         "Mid-training mixes: high-quality web, math, code, instruction-like and reasoning data",
         "Evaluating long-context data with NIAH, RULER, HELMET",
         "Case studies of published mid-training mixes"
-      ]
+      ],
+      "phase": 3
     },
     {
       "id": "D10",
@@ -690,7 +758,8 @@
         "L09"
       ],
       "prereqs": [
-        "D09"
+        "D09",
+        "M15"
       ],
       "scope": [
         "Formats: single and multi-turn, system prompts, chat templates, tool calls",
@@ -699,7 +768,8 @@
         "Reasoning traces: long CoT distillation datasets (OpenThoughts, s1, AM), rejection sampling",
         "Tool-use / function-calling and agent trajectories; safety and refusal data",
         "Dedup and decontamination of SFT sets"
-      ]
+      ],
+      "phase": 3
     },
     {
       "id": "D11",
@@ -710,7 +780,8 @@
       "quiz": "quizzes/D11.json",
       "labs": [],
       "prereqs": [
-        "D10"
+        "D10",
+        "M16"
       ],
       "scope": [
         "Pairwise, ranking and rating formats; what a preference example contains",
@@ -719,7 +790,8 @@
         "On-policy vs off-policy preference data; why on-policy matters",
         "Biases: length, sycophancy, position bias; how to control them",
         "Reward-model training sets and evaluation (RewardBench)"
-      ]
+      ],
+      "phase": 3
     },
     {
       "id": "D12",
@@ -732,7 +804,8 @@
         "L11"
       ],
       "prereqs": [
-        "D11"
+        "D11",
+        "M17"
       ],
       "scope": [
         "Prompt sets for RLVR: math with checkable answers, code with tests, instruction-following constraints",
@@ -741,7 +814,8 @@
         "Reward functions and reward hacking examples; format rewards",
         "Environments for agentic RL: SWE tasks, browsing, tool use, games; synthetic task generation",
         "Open RL datasets and environment hubs"
-      ]
+      ],
+      "phase": 3
     },
     {
       "id": "D13",
@@ -751,10 +825,12 @@
       "file": "content/data/D13-eval-data-decontamination.md",
       "quiz": "quizzes/D13.json",
       "labs": [
-        "L15"
+        "L15",
+        "L22"
       ],
       "prereqs": [
-        "D12"
+        "D12",
+        "M21"
       ],
       "scope": [
         "Types of contamination: verbatim, paraphrased, benchmark-format leakage",
@@ -763,7 +839,8 @@
         "Detecting contamination after the fact (perturbation tests, membership inference)",
         "Building your own eval sets: design, size, statistical significance",
         "Calibrating LLM-as-judge evaluation data"
-      ]
+      ],
+      "phase": 4
     },
     {
       "id": "D14",
@@ -783,7 +860,8 @@
         "Data loaders: deterministic resumption, mixing by weights at load time",
         "Provenance, versioning, lineage, data cards",
         "Cost and time estimates for processing ~100TB of raw web data"
-      ]
+      ],
+      "phase": 4
     },
     {
       "id": "O03",
@@ -804,7 +882,8 @@
         "Other open frontier reports: Kimi K2 family, GLM, MiniMax, gpt-oss, Llama 4, Gemma, OLMo 3, Mistral, NVIDIA Nemotron",
         "What closed labs disclose (system cards, model cards) for Claude, GPT and Gemini, and the main trends they confirm",
         "Trend summary as of December 2026 across architecture, data, training, RL and inference, with pointers to the lessons that go deep"
-      ]
+      ],
+      "phase": 5
     },
     {
       "id": "O02",
@@ -817,7 +896,8 @@
         "L12"
       ],
       "prereqs": [
-        "O03"
+        "O03",
+        "M22"
       ],
       "scope": [
         "Dense ~32B vs MoE choice for a first frontier-class model",
@@ -826,7 +906,8 @@
         "Open recipes to study closely: OLMo 2/3, SmolLM3, Marin, DeepSeek-V3/R1, Qwen3, Kimi K2, Llama 3",
         "Open-source stack: data (datatrove), training (Megatron/TorchTitan), post-training (TRL, verl, OpenRLHF), serving (vLLM, SGLang), eval (lighteval, Inspect)",
         "Risk checklist: instabilities, data bugs, eval contamination, safety; team roles"
-      ]
+      ],
+      "phase": 5
     }
   ],
   "labs": [
@@ -983,6 +1064,93 @@
         "M20"
       ],
       "scope": "Weight-shared block applied r times with input injection; compare parameter count vs unrolled; variable loop count at inference; tiny training run."
+    },
+    {
+      "id": "L17",
+      "title": "Parallelism by Hand: DDP, ZeRO and Tensor Parallel",
+      "path": "labs/l17_parallelism",
+      "lessons": [
+        "M13"
+      ],
+      "scope": "Multi-process training on CPU with torch.distributed (gloo): data parallel with bucketed all-reduce, ZeRO-1 and ZeRO-3 style sharding with reduce-scatter/all-gather, column- and row-parallel MLP; every result checked against a single-process run."
+    },
+    {
+      "id": "L18",
+      "title": "Pretrain a Small Model End to End",
+      "path": "labs/l18_pretrain_run",
+      "lessons": [
+        "M12",
+        "M22"
+      ],
+      "scope": "Real small pretraining run: train the L02 BPE on a corpus, write uint16 token shards with a memmap loader, train a small GPT with a validation curve, exact checkpoint resume (model, optimizer, schedule, RNG and loader state), tokens/s and MFU; optional longer run on a GPU."
+    },
+    {
+      "id": "L19",
+      "title": "FlashAttention, Mixed Precision and Profiling",
+      "path": "labs/l19_flash_profiling",
+      "lessons": [
+        "M09",
+        "M13"
+      ],
+      "scope": "Tiled FlashAttention forward with online softmax and a recompute backward checked against PyTorch; bf16 vs fp32 accumulation errors; torch.profiler on a training step with a planted data-loader stall; MFU from measured FLOPs."
+    },
+    {
+      "id": "L20",
+      "title": "Muon, muP and IsoFLOP Scaling",
+      "path": "labs/l20_muon_mup_scaling",
+      "lessons": [
+        "M02",
+        "M12"
+      ],
+      "scope": "Muon with Newton-Schulz orthogonalization vs AdamW on a small transformer; a muP coordinate check and learning-rate transfer across widths; an IsoFLOP sweep with a power-law fit for compute-optimal size."
+    },
+    {
+      "id": "L21",
+      "title": "MLA, YaRN and Quantization",
+      "path": "labs/l21_mla_yarn_quant",
+      "lessons": [
+        "M08",
+        "M09",
+        "M18"
+      ],
+      "scope": "Multi-head latent attention with a compressed KV cache and absorbed decode checked against the naive form; YaRN RoPE scaling; group-wise INT8/INT4 weight quantization with the perplexity change."
+    },
+    {
+      "id": "L22",
+      "title": "Build an Evaluation Harness",
+      "path": "labs/l22_eval_harness",
+      "lessons": [
+        "M21",
+        "D13"
+      ],
+      "scope": "Log-likelihood multiple-choice scoring, the unbiased pass@k estimator, bootstrap confidence intervals and paired comparisons, prompt-format sensitivity, and an n-gram contamination check on an eval set."
+    }
+  ],
+  "phases": [
+    {
+      "id": 1,
+      "title": "Foundations",
+      "weeks": "3-4"
+    },
+    {
+      "id": 2,
+      "title": "Pretraining",
+      "weeks": "6-8"
+    },
+    {
+      "id": 3,
+      "title": "Post-training",
+      "weeks": "4-6"
+    },
+    {
+      "id": 4,
+      "title": "Shipping",
+      "weeks": "3-4"
+    },
+    {
+      "id": 5,
+      "title": "Synthesis and capstone",
+      "weeks": "1-2"
     }
   ]
 }

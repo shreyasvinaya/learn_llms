@@ -38,22 +38,22 @@
       "prompt": "Your Megatron-style model stores the attention Q, K and V projections as one fused weight of shape $[3d, d]$. You switch hidden matrices to Muon and orthogonalize the fused gradient as one matrix. What do the 2026 production reports (Qwen, GLM-5, Kimi K3) say is wrong, and what do they do instead?",
       "options": [
         {
-          "text": "Orthogonalizing the fused matrix mixes singular directions of three unrelated operators and computes the RMS scale from the wrong shape; split it (Qwen, GLM-5 and Kimi K3 all go down to per-attention-head blocks) and orthogonalize each part",
+          "text": "Joint orthogonalization mixes three unrelated operators and takes the RMS scale from the wrong shape; split per head and orthogonalize each",
           "correct": true,
-          "why": "Correct. Q, K and V are independent linear maps that happen to be stored together. Orthogonalizing them jointly lets the largest one dominate the update direction, and $0.2\\sqrt{\\max(A,B)}$ is computed from $3d$ instead of $d$. Per-head splitting goes further so large-gradient heads do not swamp small ones."
+          "why": "Correct. Q, K and V are independent linear maps that happen to be stored together. Orthogonalizing them jointly lets the largest one dominate the update direction, and $0.2\\sqrt{\\max(A,B)}$ is computed from $3d$ instead of $d$. Qwen, GLM-5 and Kimi K3 all split down to per-attention-head blocks, so large-gradient heads do not swamp small ones."
         },
         {
-          "text": "Nothing is wrong: orthogonalization is invariant to how rows are grouped, so fused and split give the same update",
+          "text": "Nothing is wrong: orthogonalization acts on each row block independently, so the fused $[3d, d]$ matrix and its three parts get the same update",
           "correct": false,
           "why": "Orthogonalization is not row-separable. $UV^\\top$ of a stacked matrix is not the stack of each block's $UV^\\top$: the SVD couples all rows through shared right singular vectors."
         },
         {
-          "text": "The fused matrix is too large for Newton-Schulz to converge; move Q, K and V to AdamW",
+          "text": "The fused matrix is too large for Newton-Schulz to converge in a few steps; keep Q, K and V fused but move them from Muon to AdamW",
           "correct": false,
           "why": "Newton-Schulz converges for any shape after Frobenius normalization, and attention projections are exactly what Muon is for. The reports keep them on Muon and only split them."
         },
         {
-          "text": "Muon cannot handle non-square matrices; pad the fused weight to $[3d, 3d]$",
+          "text": "Muon needs square matrices, so the $[3d, d]$ shape breaks Newton-Schulz; pad the fused weight to $[3d, 3d]$ before orthogonalizing it",
           "correct": false,
           "why": "Muon works on any 2D shape: it iterates on the smaller Gram matrix ($XX^\\top$ after transposing if needed). Padding would add fake directions and change the update."
         }
@@ -73,7 +73,7 @@
           "why": "Correct. There, gradient noise dominates; averaging twice as many examples is as good as taking two steps. Total compute stays the same while steps halve."
         },
         {
-          "text": "Always, as long as the learning rate is scaled linearly",
+          "text": "Always, as long as the learning rate is scaled up linearly with the batch size, as in the classic linear scaling rule",
           "correct": false,
           "why": "Linear (or square-root) LR scaling only works below the critical batch size. Above it, extra examples are redundant and steps barely drop."
         },
@@ -152,22 +152,22 @@
       "prompt": "Nearly all LLM pretraining recipes use $\\beta_2 = 0.95$ instead of Adam's default 0.999. What is the main reason?",
       "options": [
         {
-          "text": "$v$ then averages over ~20 steps instead of ~1000, so it tracks sudden gradient growth and avoids huge steps from a stale, too-small $\\sqrt{\\hat v}$",
+          "text": "$v$ then averages over ~20 steps, not ~1000, so it tracks sudden gradient growth instead of using a stale, small $\\sqrt{\\hat v}$",
           "correct": true,
           "why": "Correct. With a long memory, a sudden large gradient is divided by an old small RMS, so $\\hat m/\\sqrt{\\hat v}$ blows up. A short window reacts in a few steps."
         },
         {
-          "text": "It makes $v$ a less noisy estimate of the gradient's second moment",
+          "text": "It makes $v$ average over more steps, which gives a less noisy estimate of the second moment and steadier per-coordinate step sizes",
           "correct": false,
-          "why": "Reversed: a shorter window averages fewer gradients, so $v$ is noisier. The trade is noise for responsiveness, which matters more for stability."
+          "why": "Reversed: $\\beta_2 = 0.95$ is a shorter window (~20 steps vs ~1000), so $v$ averages fewer gradients and is noisier. The trade is noise for responsiveness, which matters more for stability."
         },
         {
-          "text": "It reduces optimizer memory",
+          "text": "It reduces optimizer memory, because a smaller $\\beta_2$ lets $v$ be kept in bf16 instead of fp32 without losing precision",
           "correct": false,
-          "why": "$\\beta_2$ is just a coefficient; $v$ takes the same memory (one value per parameter) for any $\\beta_2$."
+          "why": "$\\beta_2$ is just a coefficient; $v$ takes the same memory (one value per parameter) for any $\\beta_2$. Its storage precision is a separate choice."
         },
         {
-          "text": "It removes the need for bias correction",
+          "text": "It removes the need for bias correction, since with $\\beta_2 = 0.95$ the second moment starts close to its true value",
           "correct": false,
           "why": "Bias correction is still needed for any $\\beta_2 < 1$; it just becomes negligible after ~$1/(1-\\beta_2)$ steps, which happens sooner with 0.95."
         }
@@ -182,22 +182,22 @@
       "prompt": "Why is adding $\\lambda\\theta$ to the gradient (L2 regularization) inside Adam not the same as AdamW's decoupled weight decay?",
       "options": [
         {
-          "text": "In Adam the $\\lambda\\theta$ term is divided by $\\sqrt{\\hat v}$, so weights with large gradient history are barely decayed and others are decayed hard",
+          "text": "In Adam the $\\lambda\\theta$ term is divided by $\\sqrt{\\hat v}$, so weights with large past gradients barely decay",
           "correct": true,
-          "why": "Correct. AdamW applies $\\theta \\leftarrow \\theta - \\eta\\lambda\\theta$ outside the adaptive normalization, so every weight shrinks by the same factor."
+          "why": "Correct. Weights with small gradient history are decayed hard instead. AdamW applies $\\theta \\leftarrow \\theta - \\eta\\lambda\\theta$ outside the adaptive normalization, so every weight shrinks by the same factor."
         },
         {
-          "text": "They are mathematically identical; AdamW is only a faster implementation",
+          "text": "They are mathematically identical for any optimizer; AdamW is only a faster, fused implementation of the same update",
           "correct": false,
           "why": "They are identical for plain SGD, which is where the intuition comes from. Adam's per-coordinate division breaks the equivalence."
         },
         {
-          "text": "L2 regularization only applies to biases, weight decay only to matrices",
+          "text": "L2 regularization applies only to biases and norms, while AdamW's weight decay applies only to the 2D weight matrices",
           "correct": false,
           "why": "Which parameters get decayed is a separate choice (usually 2D matrices only) and applies to both methods."
         },
         {
-          "text": "AdamW decays the learning rate, not the weights",
+          "text": "AdamW decays the learning rate over training, not the weights, so it is a schedule rather than a regularizer",
           "correct": false,
           "why": "AdamW shrinks the weights by $(1-\\eta\\lambda)$ per step. Learning-rate decay is the schedule, a different mechanism."
         }
@@ -212,22 +212,22 @@
       "prompt": "In a long narrow valley, plain gradient descent zig-zags between the steep walls while creeping along the floor. How does momentum help?",
       "options": [
         {
-          "text": "Gradients across the valley flip sign and cancel in the running average, while gradients along the floor add up, giving a larger effective step there",
+          "text": "Sign-flipping gradients across the valley cancel in the running average, while gradients along the floor add up",
           "correct": true,
-          "why": "Correct. The velocity grows to about $g/(1-\\mu)$ in consistent directions and averages out oscillating ones."
+          "why": "Correct. The velocity grows to about $g/(1-\\mu)$ in consistent directions and averages out oscillating ones, which gives a larger effective step along the floor."
         },
         {
-          "text": "It computes the exact curvature and divides by it",
+          "text": "It estimates the curvature from recent gradients and divides each step by it, like Newton's method",
           "correct": false,
-          "why": "That would be Newton's method. Momentum uses only past gradients, no second derivatives."
+          "why": "That is Newton's method (or a quasi-Newton method). Momentum uses only a running sum of past gradients and never divides by curvature."
         },
         {
-          "text": "It scales each coordinate by the inverse RMS of its gradient",
+          "text": "It scales each coordinate by the inverse RMS of its recent gradients, so the steep walls get smaller steps than the floor",
           "correct": false,
           "why": "That is RMSProp (Adam's second moment). Momentum is the first-moment part."
         },
         {
-          "text": "It lowers the learning rate when the loss goes up",
+          "text": "It lowers the learning rate whenever the loss goes up, so the zig-zag across the walls slowly damps out",
           "correct": false,
           "why": "Momentum has no loss-based control; it is a fixed linear filter on the gradient sequence."
         }
@@ -262,7 +262,7 @@
           "why": "False. At high constant LR the loss stays above cosine's; it drops sharply only during the decay, ending at or slightly below cosine."
         },
         {
-          "text": "WSD removes the need for warmup",
+          "text": "WSD removes the need for warmup, because the long constant phase lets Adam's statistics settle on their own",
           "correct": false,
           "why": "False. The W in WSD is warmup; it is still needed for the reasons warmup always exists."
         }
@@ -406,24 +406,24 @@
       "prompt": "For a full-rank $1024 \\times 4096$ weight, the orthogonalized update $O = UV^\\top$ has entry RMS $1/\\sqrt{\\max(A,B)} = 1/64 \\approx 0.0156$. Moonlight instead uses $0.2\\cdot O\\cdot\\sqrt{\\max(A,B)}$. Why?",
       "options": [
         {
-          "text": "To make the update RMS 0.2 for every matrix shape, matching AdamW's typical update RMS so AdamW's LR and weight decay can be reused",
+          "text": "To make the update RMS 0.2 for every shape, matching AdamW so its LR and weight decay can be reused",
           "correct": true,
-          "why": "Correct. Without it, update size depends on the matrix shape, and the LR would need per-shape tuning. RMS 0.2 sits in AdamW's observed 0.2-0.4 range."
+          "why": "Correct. Without it, update size depends on the matrix shape, and the LR would need per-shape tuning. RMS 0.2 sits in AdamW's observed 0.2-0.4 update-RMS range."
         },
         {
-          "text": "To make the update exactly orthogonal; Newton-Schulz output is not orthogonal",
+          "text": "To make the update exactly orthogonal, because the Newton-Schulz output is only approximately orthogonal",
           "correct": false,
           "why": "A scalar multiple of an orthogonal matrix has the same directions; scaling does not fix approximation error in the singular values."
         },
         {
-          "text": "To compensate for the bf16 precision of the Newton-Schulz iteration",
+          "text": "To compensate for the precision lost when the Newton-Schulz iteration runs in bf16 on large matrices",
           "correct": false,
           "why": "Precision affects error, not a systematic shape-dependent scale. The $\\sqrt{\\max(A,B)}$ factor exists because the RMS of $UV^\\top$ is $1/\\sqrt{\\max(A,B)}$."
         },
         {
-          "text": "To add weight decay to Muon",
+          "text": "To build weight decay into the update, so Muon needs no separate $\\lambda W$ term",
           "correct": false,
-          "why": "Weight decay is the separate $\\lambda W$ term in Moonlight's update. The 0.2 scale is about update magnitude."
+          "why": "Weight decay is the separate $\\lambda W$ term in Moonlight's update. The 0.2 scale only sets the update's magnitude."
         }
       ],
       "explanation": "$\\|UV^\\top\\|_F^2 = \\min(A,B)$, spread over $AB$ entries, so RMS $= \\sqrt{\\min/(AB)} = 1/\\sqrt{\\max(A,B)}$. Multiplying by $0.2\\sqrt{\\max(A,B)}$ gives RMS 0.2 for all shapes. Kimi K2 and GLM-4.5 both use this matching.",
@@ -436,24 +436,24 @@
       "prompt": "Two Muon pretraining runs have loss spikes. Run A (MLA attention, no QK-norm): per-head maximum attention logits climb steadily past 1,000 before each spike. Run B (QK-norm on, logits stay small): spikes are rare and unrecoverable, but resuming from a nearby checkpoint on the same data usually avoids them. Which pair of fixes matches the causes?",
       "options": [
         {
-          "text": "A: QK-Clip, rescaling that head's query and key weights by $\\sqrt{\\tau/S^h_{\\max}}$ each after the optimizer step. B: run the Newton-Schulz iteration in float16 instead of bf16",
+          "text": "A: QK-Clip, rescaling that head's $W_q$ and $W_k$ after the optimizer step. B: run the Newton-Schulz iteration in float16, not bf16",
           "correct": true,
-          "why": "Correct. A is the Kimi K2 failure: growing $W_q, W_k$ drive logits up, and QK-Clip caps the source per head. B is the Step 3.5 Flash pattern: non-deterministic spikes that vanish on replay point to numerics, and casting only the iteration to float16 stopped them."
+          "why": "Correct. A is the Kimi K2 failure: growing $W_q, W_k$ drive logits up, and QK-Clip caps the source per head by rescaling each by $\\sqrt{\\tau/S^h_{\\max}}$ after the step. B is the Step 3.5 Flash pattern: non-deterministic spikes that vanish on replay point to numerics, and casting only the iteration to float16 stopped them."
         },
         {
-          "text": "A: clip the attention logits to 100 inside the softmax during the forward pass. B: lower the peak learning rate",
+          "text": "A: clip the attention logits to 100 inside the softmax during the forward pass. B: lower the peak learning rate and lengthen warmup",
           "correct": false,
           "why": "Clipping inside the softmax changes the forward pass and zeroes gradients for clipped logits, while QK-Clip rescales weights after the step. For B, a too-high LR would spike reproducibly on replay; a spike that disappears when you resume points to numerics, not step size."
         },
         {
-          "text": "A: lower the global gradient-norm clip threshold. B: roll back and skip the offending batches",
+          "text": "A: lower the global gradient-norm clip threshold from 1.0 to 0.3. B: roll back and skip the batches seen just before each spike",
           "correct": false,
           "why": "Gradient clipping caps one step but does not stop weights from steadily growing the logits. For B, the spike usually does not recur when the same data is replayed, so the batches are not the cause."
         },
         {
-          "text": "A and B: QK-Clip with a lower threshold $\\tau$",
+          "text": "A and B: QK-Clip with a lower threshold $\\tau$, since every Muon spike comes from growing attention logits",
           "correct": false,
-          "why": "QK-Clip fits A, but in B the logits are already small because of QK-norm, so clipping them treats a symptom that is not there. B needs a numerics fix."
+          "why": "QK-Clip fits A, but in B the logits are already small because of QK-norm, so clipping them treats a symptom that is not there. Not every spike is a logit problem; B needs a numerics fix."
         }
       ],
       "explanation": "Read the diagnostics before picking a fix. Steadily rising per-head max logits mean $q$ and $k$ weights are growing: QK-Clip (or QK-norm) addresses that by rescaling $W_q, W_k$ by $\\sqrt{\\gamma_h}$ each, $\\gamma_h = \\tau/S^h_{\\max}$, after the step. Rare, non-deterministic spikes that vanish on replay of the same data point to a numerical pathology. Step 3.5 Flash traced its spikes to rare extreme intermediate outliers in the bf16 Polar Express (Newton-Schulz) iteration and cast only that iteration to float16, after which the spikes did not recur.",

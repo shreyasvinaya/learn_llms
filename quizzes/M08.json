@@ -24,7 +24,7 @@
           "why": "The MLP is applied to each token independently, so it cannot detect order either."
         },
         {
-          "text": "The same three output vectors, just in a different order.",
+          "text": "The same three output vectors, permuted the same way the input tokens were.",
           "correct": true,
           "why": "Correct. Scores depend only on token contents, so permuting the inputs permutes the outputs: attention is permutation-equivariant."
         }
@@ -39,12 +39,12 @@
       "prompt": "Muse Glimmer 30B (2026) repeats [local, local, local, global] attention layers and applies RoPE **only** to the 2,048-token sliding-window layers. Its global layers have no positional encoding. How do the global layers still respect word order?",
       "options": [
         {
-          "text": "They do not need to: global layers are bidirectional, so order is irrelevant to them.",
+          "text": "They do not need to: global layers attend bidirectionally over the whole context, so order is irrelevant to them.",
           "correct": false,
           "why": "Every layer of a decoder-only model is causal, global layers included; otherwise next-token prediction would leak the answer. NoPE removes the rotation, not the mask."
         },
         {
-          "text": "From the causal mask's implicit signal and from position information the RoPE layers already wrote into the residual stream.",
+          "text": "From the causal mask's implicit signal and the position the RoPE layers already wrote into the residual stream.",
           "correct": true,
           "why": "Correct. NoPE layers read hidden states that earlier RoPE (or linear-attention) layers have made position-aware, and the causal mask itself leaks position (token $i$ sees exactly $i$ tokens)."
         },
@@ -84,7 +84,7 @@
           "why": "GPT-2's attention gets position only from the absolute embedding added at the input; nothing relative is built in."
         },
         {
-          "text": "It cannot: positions 1,024 and up have no embedding row, so you must truncate.",
+          "text": "It cannot: positions 1,024 and up have no row in the learned table, so you must cut the input to 1,024.",
           "correct": true,
           "why": "Correct. Learned absolute positions impose a hard ceiling at $T_{\\max}$."
         }
@@ -212,12 +212,12 @@
           "why": "Correct: $s = \\max(1, \\ell/L)$, so short inputs run with the original frequencies."
         },
         {
-          "text": "Position interpolation works by showing the model angles it never saw during training.",
+          "text": "Position interpolation works by showing the model, during fine-tuning, the large angles it never saw in pretraining.",
           "correct": false,
           "why": "The opposite: PI squeezes positions so that every angle at the new length was already seen during training. Extrapolation is what produces unseen angles."
         },
         {
-          "text": "YaRN multiplies all frequencies by $s$ so the model sees more rotations.",
+          "text": "YaRN multiplies all frequencies by $s$, so the model completes more rotations across the longer context.",
           "correct": false,
           "why": "Multiplying frequencies would make angles even more out of range. Extension methods slow down (divide) the frequencies that need it."
         },
@@ -252,12 +252,12 @@
           "why": "ALiBi has no table; its penalty $m_h(i-j)$ is defined for any distance. That is exactly why it extrapolates in perplexity. The problem is what the penalty does to distant tokens."
         },
         {
-          "text": "ALiBi's linear distance penalty is a built-in recency bias, so heads struggle to retrieve information far back in a long context.",
+          "text": "Its linear distance penalty is a built-in recency bias, so heads struggle to retrieve tokens far back in a long context.",
           "correct": true,
           "why": "Correct. A slope of 1/2 penalizes a token 1,000 back by 500 logits; even the flattest slope costs ~3.9 logits at that distance. Good perplexity comes partly from ignoring distant tokens."
         },
         {
-          "text": "ALiBi cannot be used inside fused attention kernels such as FlashAttention, so long-context training is too slow.",
+          "text": "ALiBi's bias cannot be fused into attention kernels such as FlashAttention, so long-context training with it is far too slow.",
           "correct": false,
           "why": "FlashAttention-2 supports ALiBi slopes directly, and the bias is cheap to add. Kernel support was not the reason the field moved to RoPE."
         }

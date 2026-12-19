@@ -9,12 +9,12 @@
       "prompt": "In standard BF16 mixed-precision training with Adam, which breakdown gives the ~16 bytes per parameter of model states?",
       "options": [
         {
-          "text": "4 (FP32 weights) + 4 (FP32 grads) + 4 (Adam $m$) + 4 (Adam $v$)",
+          "text": "4 (FP32 weights) + 4 (FP32 grads) + 4 (Adam $m$) + 4 (Adam $v$), no BF16 copy",
           "correct": false,
           "why": "This is pure FP32 training. It also sums to 16, which is why people confuse them, but in mixed precision the weights used in the matmuls and the gradients are BF16, and the FP32 copy lives in the optimizer as master weights."
         },
         {
-          "text": "2 (BF16 weights) + 2 (BF16 grads) + 4 (FP32 master weights) + 4 (Adam $m$) + 4 (Adam $v$)",
+          "text": "2 (BF16 weights) + 2 (BF16 grads) + 4 (FP32 master) + 4 + 4 (Adam $m$, $v$)",
           "correct": true,
           "why": "Right. The optimizer keeps an FP32 master copy and two FP32 moments (12 bytes, the ZeRO paper's $K=12$), and the forward/backward use BF16 weights and produce BF16 gradients (2 + 2)."
         },
@@ -24,7 +24,7 @@
           "why": "Activations are not a per-parameter cost: they scale with tokens (sequence length × batch), not with $N$. And the standard recipe keeps Adam moments in FP32 (DeepSeek-V3's BF16 moments are a deliberate memory optimization, not the baseline)."
         },
         {
-          "text": "2 (BF16 weights) + 14 (KV cache)",
+          "text": "2 (BF16 weights) + 14 (KV cache for the training batch)",
           "correct": false,
           "why": "The KV cache is an inference structure (M18). During training the full sequence is processed in parallel; there is no KV cache to store."
         }
@@ -73,7 +73,7 @@
           "why": "ZeRO does not compress anything, and optimizer states are never communicated in ZeRO-1: each GPU updates only its own slice. The misconception is that sharded state must be moved around every step."
         },
         {
-          "text": "Because ZeRO-1 only communicates once every few steps",
+          "text": "Because ZeRO-1 synchronizes gradients only once every few optimizer steps",
           "correct": false,
           "why": "ZeRO-1 synchronizes every optimizer step exactly like DDP. Infrequent synchronization is a different family of methods (local SGD / DiLoCo) that changes the optimization math."
         },
@@ -83,9 +83,9 @@
           "why": "1.5× is ZeRO-3/FSDP, which also all-gathers the parameters a second time for the backward pass. ZeRO-1 and ZeRO-2 match DDP."
         },
         {
-          "text": "All-reduce = reduce-scatter + all-gather; ZeRO-1 does the two halves with the sharded optimizer step in between",
+          "text": "It splits DDP's all-reduce into a reduce-scatter and an all-gather, with the optimizer step between",
           "correct": true,
-          "why": "Right. Each GPU reduce-scatters the gradients to get the summed slice it owns, updates that slice, then all-gathers the updated weights. Same bytes as one all-reduce."
+          "why": "Right. Each GPU reduce-scatters the gradients to get the summed slice it owns, updates that slice, then all-gathers the updated weights. Reduce-scatter + all-gather = all-reduce, so the bytes are the same as one all-reduce."
         }
       ],
       "explanation": "All-reduce = reduce-scatter + all-gather. ZeRO-1/2 split the all-reduce into its two halves and put the (sharded) optimizer step in the middle, so the volume is $2\\Psi$ as in DDP. ZeRO-3 adds one more parameter all-gather (for backward), giving $3\\Psi$ = 1.5×."
@@ -142,7 +142,7 @@
           "why": "Each step moves only $S/P$ bytes, but there are $2(P-1)$ steps. The total per GPU is $\\approx 2S$, not $S/P$."
         },
         {
-          "text": "It grows like $\\log P$, because NCCL uses trees",
+          "text": "It grows like $\\log P$, because NCCL switches from rings to trees at large $P$",
           "correct": false,
           "why": "Tree algorithms reduce the latency term (number of steps) to $O(\\log P)$; the bandwidth term, bytes per GPU, is still about $2S$."
         }
@@ -157,9 +157,9 @@
       "prompt": "A team proposes TP=32 across 4 HGX H100 nodes (8 GPUs each, NVLink inside, 400 Gb/s InfiniBand per GPU between nodes) for a 32B dense model. What is the main problem?",
       "options": [
         {
-          "text": "Every layer then waits on activation all-reduces over InfiniBand, which is 10-20× slower than NVLink",
+          "text": "Every layer then waits on activation all-reduces over InfiniBand, about 9× slower than NVLink",
           "correct": true,
-          "why": "Right. In the lesson's 32B example the TP traffic is ~19 GB per GPU per micro-batch: ~42 ms on NVLink, ~376 ms on IB versus ~250 ms of compute. Keep TP inside the NVLink domain and cross nodes with PP or FSDP."
+          "why": "Right. Per direction, IB gives 50 GB/s per GPU and H100 NVLink about 450 GB/s. In the lesson's 32B example the TP traffic is ~19 GB per GPU per micro-batch: ~42 ms on NVLink, ~376 ms on IB versus ~250 ms of compute. Keep TP inside the NVLink domain and cross nodes with PP or FSDP."
         },
         {
           "text": "Megatron TP only supports degrees that are powers of 2 up to 8",
@@ -177,7 +177,7 @@
           "why": "TP splits each matmul, not the batch, so it imposes no batch-divisibility constraint. That constraint belongs to DP and PP micro-batching."
         }
       ],
-      "explanation": "TP all-reduces activation tensors (size $s\\cdot b\\cdot h$) 4 times per layer, on the critical path. Inside a node NVLink makes this cheap; across nodes InfiniBand is 10-20× slower (and 400 Gb/s is 50 GB/s, not 400 GB/s). Hence the rule TP ≤ GPUs per NVLink domain: 8 on HGX servers, up to 72 on GB200/GB300/Vera Rubin NVL72 racks, where the NVLink domain is the whole rack."
+      "explanation": "TP all-reduces activation tensors (size $s\\cdot b\\cdot h$) 4 times per layer, on the critical path. Inside a node NVLink makes this cheap; across nodes InfiniBand is about 9× slower per direction (400 Gb/s is 50 GB/s, against ~450 GB/s for H100 NVLink). Hence the rule TP ≤ GPUs per NVLink domain: 8 on HGX servers, up to 72 on GB200/GB300/Vera Rubin NVL72 racks, where the NVLink domain is the whole rack."
     },
     {
       "id": "M13-q07",
@@ -246,17 +246,17 @@
           "why": "The names are confusingly similar, which is the trap. SP lives inside a TP group and leaves attention computed on the full sequence per head-shard; CP splits attention itself across GPUs."
         },
         {
-          "text": "SP shards only norm/dropout/residual activations inside a TP group at no extra comm; CP splits every layer, attention included, and exchanges K/V",
+          "text": "SP shards norm/dropout activations inside a TP group at no extra comm; CP splits every layer, attention included, and exchanges K/V",
           "correct": true,
           "why": "Right. SP turns TP's all-reduce into reduce-scatter + all-gather (same volume). CP is an independent mesh dimension that needs ring or all-gather K/V exchange (or Ulysses all-to-all)."
         },
         {
-          "text": "SP is for training and CP is for inference",
+          "text": "SP is used in training to cut activation memory, while CP is only used at inference time to serve long prompts",
           "correct": false,
           "why": "Both are training techniques for reducing activation memory. (Context parallelism is also used in long-context inference, but that does not distinguish them.)"
         },
         {
-          "text": "CP needs no communication because each GPU only attends within its own chunk",
+          "text": "CP needs no communication, because with a causal mask each GPU attends only to the tokens in its own chunk",
           "correct": false,
           "why": "With causal attention, a query in chunk $i$ must attend to all keys in chunks $\\le i$. Dropping that would change the model; CP must pass or gather K/V."
         }
@@ -271,7 +271,7 @@
       "prompt": "Which statements about ZeRO-3 / FSDP are true? Select all that apply.",
       "options": [
         {
-          "text": "It all-gathers each layer's parameters before that layer's forward pass and again before its backward pass (unless you skip resharding after forward)",
+          "text": "It all-gathers each layer's parameters before its forward and again before its backward (unless you skip resharding after forward)",
           "correct": true,
           "why": "Correct. Parameters are sharded at rest; each layer is materialized just in time, then freed. Llama 3 skipped the reshard after forward to avoid the second all-gather."
         },
@@ -281,7 +281,7 @@
           "why": "Correct: two parameter all-gathers ($\\Psi$ each) plus a gradient reduce-scatter ($\\Psi$) = $3\\Psi$ vs DDP's $2\\Psi$."
         },
         {
-          "text": "It removes the need for activation recomputation because activations are sharded too",
+          "text": "It removes the need for activation recomputation, because FSDP shards each GPU's activations along with the parameters",
           "correct": false,
           "why": "ZeRO shards model states only. Each GPU still computes full layers on its own sequences and stores their activations; that is the most common misconception about FSDP."
         },
@@ -291,7 +291,7 @@
           "why": "Correct. Only one gradient all-reduce crosses groups per step."
         },
         {
-          "text": "It splits each matmul across GPUs like tensor parallelism",
+          "text": "It splits each matmul across GPUs like tensor parallelism, so each GPU computes only part of every layer's output",
           "correct": false,
           "why": "FSDP gathers the full weight before computing, so each GPU runs the whole matmul on its own data. Splitting the matmul is TP."
         }
@@ -414,12 +414,12 @@
           "why": "FSDP shards model states, not activations. Longer sequences raise activation memory, which is why EUROPA offloaded activations to Grace memory. Their benefit is more compute per byte of weights gathered."
         },
         {
-          "text": "The all-to-all blocks each MoE layer, so it stays on NVLink; FSDP gathers can hide behind compute, and longer sequences add compute but no gather bytes",
+          "text": "All-to-all blocks each MoE layer, so it stays on NVLink; FSDP gathers hide behind compute, and long sequences add compute, not gather bytes",
           "correct": true,
           "why": "Right. The token all-to-all is hard to overlap, so it must use the fast in-node links. FSDP prefetches the next layer's weights while the current layer computes, and the bytes gathered per layer do not depend on tokens, so 65K-token sequences give enough compute to hide them on slow InfiniBand."
         },
         {
-          "text": "Pipeline parallelism was ruled out because its stage-to-stage traffic is an all-to-all that slow InfiniBand cannot carry",
+          "text": "Pipeline parallelism was ruled out because its stage-to-stage traffic is an all-to-all among all ranks, which ~25 GB/s InfiniBand cannot carry",
           "correct": false,
           "why": "PP sends small point-to-point activations between neighbouring stages; it is usually the most InfiniBand-friendly axis. EUROPA skipped it because FSDP overlap was enough and steps without PP are shorter, which gives faster feedback; PP does not need all-to-all."
         }
@@ -432,7 +432,7 @@
       "difficulty": 3,
       "ref": "Worked example: sizing a 32B run",
       "prompt": "You must run the 32K-token long-context stage of a Qwen3-32B-shaped dense model (64 layers, $d=5120$, 64 query / 8 KV heads) on 1,024 H100 80 GB GPUs (128 nodes of 8). Propose a parallel layout (degrees of TP, CP, PP, DP/FSDP, recomputation) and justify it with rough memory and communication numbers.",
-      "reference_answer": "At 32K tokens the activations dominate: about 45·s·b·h bytes per layer ≈ 0.95 GB × 8 ≈ 7.6 GB per layer, ~485 GB per sequence for 64 layers without recomputation. Model states are 524 GB total. Layout: TP=8 inside each node with sequence parallelism (TP=8 matches the 8 KV heads and divides weights, grads and activations by 8, so activations drop to ~61 GB per sequence and weights+grads to ~16 GB per GPU). That still does not fit with other buffers, so add selective or full recomputation (full: the layer inputs are ~21 GB per 32K sequence, ÷8 with SP ≈ 2.7 GB per GPU, plus one layer's working set) and/or CP=2-4 with zig-zag load balancing and all-gather K/V (K/V is 1/8 of Q with GQA, so the all-gather is cheap relative to O(s²) attention compute). Keep PP=1 if memory allows, to avoid bubbles; otherwise PP=2-4 with interleaving across nodes. The rest is DP with ZeRO-1 or FSDP across nodes, e.g. TP=8 × CP=2 × DP=64. Keep the global batch in tokens about the same as before (fewer sequences, each 8× longer), check that the per-DP-rank batch still hides gradient communication, and expect lower MFU because attention FLOPs now rival the 6N term (Llama 3 went 43%→38%).",
+      "reference_answer": "At 32K tokens the activations dominate: about 45·s·b·h bytes per layer ≈ 0.95 GB × 8 ≈ 7.6 GB per layer, ~485 GB per sequence for 64 layers without recomputation. Model states are 524 GB total. Layout: TP=8 inside each node with sequence parallelism (TP=8 matches the 8 KV heads and divides weights, grads and activations by 8, so activations drop to ~61 GB per sequence and weights+grads to ~16 GB per GPU). That still does not fit with other buffers, so add selective or full recomputation (full: the layer inputs are ~21 GB per 32K sequence, ÷8 with SP ≈ 2.7 GB per GPU, plus one layer's working set) and/or CP=2-4 with zig-zag load balancing and all-gather K/V (with 8 KV heads, K and V together are 2,048 wide against Q's 8,192, so 1/4 of Q; the all-gather is cheap relative to O(s²) attention compute). Keep PP=1 if memory allows, to avoid bubbles; otherwise PP=2-4 with interleaving across nodes. The rest is DP with ZeRO-1 or FSDP across nodes, e.g. TP=8 × CP=2 × DP=64. Keep the global batch in tokens about the same as before (fewer sequences, each 8× longer), check that the per-DP-rank batch still hides gradient communication, and expect lower MFU because attention FLOPs now rival the 6N term (Llama 3 went 43%→38%).",
       "rubric": [
         "Identifies activations (not model states) as the binding constraint at 32K, with a roughly right magnitude (hundreds of GB per sequence without TP/recompute)",
         "Keeps TP ≤ 8 inside the NVLink node and uses sequence parallelism with it",
@@ -466,12 +466,12 @@
       "prompt": "You switch a 32B run from AdamW to Muon for the matrix weights and keep your ZeRO-1 code unchanged: it flattens all parameters into one buffer and gives each data-parallel rank an equal contiguous slice. What goes wrong, and what is the standard fix?",
       "options": [
         {
-          "text": "Nothing: ZeRO-1 only shards optimizer state, and Muon's momentum buffer can be sharded like Adam's moments",
+          "text": "Nothing goes wrong: ZeRO-1 only shards optimizer state, and Muon's one momentum buffer can be sharded exactly like Adam's two moments",
           "correct": false,
           "why": "Storing Muon's momentum in shards is fine; updating from a shard is not. Newton-Schulz orthogonalizes the whole matrix, so a rank holding a slice that cuts through a matrix cannot compute that matrix's update from its slice alone."
         },
         {
-          "text": "Slices cut through matrices that Newton-Schulz needs whole; give each rank whole matrices (or gather them first), balanced by Newton-Schulz cost",
+          "text": "Slices cut through matrices Newton-Schulz needs whole; give ranks whole matrices (or gather them), balanced by Newton-Schulz cost",
           "correct": true,
           "why": "Right. DeepSeek-V4 assigns complete matrices with knapsack balancing and padded buckets; Moonshot's Distributed Muon all-gathers each matrix inside the DP group; MAI Base 2 (2026) reshards momentum with one all-to-all so every GPU holds whole matrices, and a second all-to-all sends the updates back."
         },

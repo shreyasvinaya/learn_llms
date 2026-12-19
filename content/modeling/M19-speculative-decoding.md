@@ -12,7 +12,7 @@
 
 ## Watch first
 
-- [How LLMs Get Faster Without Changing Their Outputs | Speculative Decoding](https://www.youtube.com/watch?v=l8gWQlrVOKQ) — Jia-Bin Huang, ~25 min. Animated walk from draft-and-verify and the rejection-sampling proof to draft trees, Medusa, MTP, EAGLE-1/2/3, DFlash and DFlash 2. Watch first; it covers this whole lesson visually.
+- **Core:** [How LLMs Get Faster Without Changing Their Outputs | Speculative Decoding](https://www.youtube.com/watch?v=l8gWQlrVOKQ) — Jia-Bin Huang, ~25 min. Animated walk from draft-and-verify and the rejection-sampling proof to draft trees, Medusa, MTP, EAGLE-1/2/3, DFlash and DFlash 2. It covers this whole lesson visually.
 - [Speculative Decoding: When Two LLMs are Faster than One](https://www.youtube.com/watch?v=S-8yr_RibJ4) — Efficient NLP, ~13 min. A short, careful explanation of the acceptance rule and why the output distribution is preserved.
 - [Lecture 22: Hacker's Guide to Speculative Decoding in VLLM](https://www.youtube.com/watch?v=9wNAgpX6z_4) — GPU MODE (Cade Daniel), ~69 min. How a real engine combines continuous batching with speculation: proposer/scorer/verifier, proposal methods, dynamic speculation. Watch for the batch-size discussion.
 - [Speculative Decoding, Explained: Why EAGLE-3 Finally Scales | 20-Min Deep Dive](https://www.youtube.com/watch?v=aXdQ3JbRb98) — Papers by Hand, ~22 min. The EAGLE lineage in detail: feature-level drafting, dynamic trees, and EAGLE-3's training-time test.

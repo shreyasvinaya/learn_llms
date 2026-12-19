@@ -8,17 +8,17 @@
       "prompt": "You stack 10 linear layers (no activation functions between them) of width 4096. What can this network represent?",
       "options": [
         {
-          "text": "Only a single linear (affine) map; the 10 layers collapse into one matrix product.",
+          "text": "Only one affine map: the 10 layers collapse into one.",
           "correct": true,
-          "why": "Correct. $W_{10}\\cdots W_1 x$ is one matrix times $x$ (plus a combined bias). Depth adds nothing without a nonlinearity."
+          "why": "Correct. $W_{10}\\cdots W_1 x$ is one matrix times $x$ (plus a combined bias), a single matrix product. Depth adds nothing without a nonlinearity."
         },
         {
-          "text": "Any continuous function, because it is deep and wide.",
+          "text": "Any continuous function, because the network is deep and wide.",
           "correct": false,
           "why": "Depth and width only add expressive power when there is a nonlinearity between layers. Without one, the composition of linear maps is linear."
         },
         {
-          "text": "Polynomials up to degree 10, one degree per layer.",
+          "text": "Polynomials in $x$ up to degree 10, one extra degree per layer.",
           "correct": false,
           "why": "Multiplying weight matrices does not multiply the input by itself; the input still enters only to the first power. Degree-10 terms would need products of inputs, which linear layers never form."
         },
@@ -38,22 +38,22 @@
       "prompt": "Which statement correctly describes what the universal approximation theorem guarantees?",
       "options": [
         {
-          "text": "For any continuous function on a bounded region and any accuracy, there exist weights of a wide enough one-hidden-layer MLP (non-polynomial activation) that reach that accuracy.",
+          "text": "Weights exist for a wide enough one-hidden-layer MLP that approximate any continuous function on a bounded region to any accuracy.",
           "correct": true,
-          "why": "Correct. It is an existence result about expressiveness, nothing more."
+          "why": "Correct. It is an existence result about expressiveness, nothing more. It needs a non-polynomial activation, and it says nothing about how wide \"wide enough\" is."
         },
         {
-          "text": "Gradient descent on a wide enough MLP will find weights that approximate any continuous function.",
+          "text": "Gradient descent on a wide enough one-hidden-layer MLP will find weights that approximate any continuous function.",
           "correct": false,
           "why": "The theorem says nothing about optimization. Suitable weights exist, but nothing guarantees SGD finds them."
         },
         {
-          "text": "A one-hidden-layer MLP with about as many units as input dimensions approximates any function.",
+          "text": "A one-hidden-layer MLP with about as many hidden units as input dimensions can approximate any continuous function to any accuracy.",
           "correct": false,
           "why": "The theorem gives no useful bound on width; the number of units needed can grow exponentially with input dimension. This is part of why depth matters in practice."
         },
         {
-          "text": "A network that fits the training data well will also generalize to new data.",
+          "text": "A network wide enough to fit its training data to any accuracy will also generalize to new data from the same distribution.",
           "correct": false,
           "why": "Approximation is about representing one function; generalization from finite samples is a separate question the theorem does not address."
         }
@@ -147,9 +147,9 @@
       "prompt": "Hyper-Connections keep $n$ residual streams and mix them at every sub-block with a learned $n \\times n$ matrix $H^\\text{res}_\\ell$. DeepSeek's mHC (used in DeepSeek-V4) forces each $H^\\text{res}_\\ell$ to be doubly stochastic (non-negative, rows and columns sum to 1). What is the main reason?",
       "options": [
         {
-          "text": "Over depth the skip path is the product of the $H^\\text{res}_\\ell$. Doubly stochastic matrices are closed under products and have largest singular value 1, so that path never explodes or dies out.",
+          "text": "The skip path is a product of the $H^\\text{res}_\\ell$ over depth; doubly stochastic matrices are closed under products and have largest singular value 1, so it stays bounded.",
           "correct": true,
-          "why": "Correct. This restores the identity-path property of $x + F(x)$: the signal and gradient through the skip path keep a bounded size at any depth, while the streams can still exchange information."
+          "why": "Correct. Because the product never explodes or dies out, this restores the identity-path property of $x + F(x)$: the signal and gradient through the skip path keep a bounded size at any depth, while the streams can still exchange information."
         },
         {
           "text": "It makes $H^\\text{res}$ a permutation, so the streams are only reordered and the model stays equivalent to a plain residual network.",
@@ -157,7 +157,7 @@
           "why": "Permutations are only the corners of the doubly stochastic set. Sinkhorn-Knopp gives a soft matrix with real mixing between streams; if mHC were only a reordering, widening the stream would buy nothing."
         },
         {
-          "text": "It replaces RMSNorm: rows summing to 1 keep each stream at unit RMS, so no normalization layers are needed.",
+          "text": "It replaces RMSNorm: rows summing to 1 keep each stream at unit RMS, so the model needs no normalization layers at all.",
           "correct": false,
           "why": "Row sums of 1 make each output stream a weighted average of input streams; they do not set the RMS of a token's vector. mHC models still use RMSNorm on sub-block inputs."
         },
@@ -177,24 +177,24 @@
       "prompt": "Why do decoder-only LLMs not use BatchNorm?",
       "options": [
         {
-          "text": "Its statistics are computed across the batch, so a token's output depends on other sequences, training and inference behave differently, and token-by-token generation has no meaningful batch statistics.",
+          "text": "Its statistics span the batch, so a token's output depends on other sequences, and one-token-at-a-time decoding has no real batch statistics.",
           "correct": true,
-          "why": "Correct. Per-token norms (LayerNorm, RMSNorm) have none of these problems."
+          "why": "Correct. Training and inference also behave differently (batch statistics vs running averages). Per-token norms (LayerNorm, RMSNorm) have none of these problems."
         },
         {
-          "text": "BatchNorm cannot be differentiated, so backprop does not work through it.",
+          "text": "BatchNorm cannot be differentiated through the batch mean and variance, so backprop does not work through it.",
           "correct": false,
           "why": "BatchNorm is differentiable (Karpathy's 'Backprop Ninja' derives its backward by hand). The problem is batch coupling, not differentiability."
         },
         {
-          "text": "BatchNorm has too many parameters for a large model.",
+          "text": "BatchNorm learns a full $d \\times d$ scaling matrix in every layer, which is too many parameters for a large model with a wide residual stream.",
           "correct": false,
-          "why": "BatchNorm has 2 parameters per feature, the same as LayerNorm. Parameter count is not the issue."
+          "why": "BatchNorm learns only a scale and a shift per feature (2 parameters per feature), the same as LayerNorm, and no matrix. Parameter count is not the issue."
         },
         {
-          "text": "BatchNorm only works with ReLU, and LLMs use SwiGLU.",
+          "text": "BatchNorm only works with ReLU-style activations, and LLMs use SwiGLU, whose multiplicative gate breaks the batch statistics.",
           "correct": false,
-          "why": "BatchNorm works with any activation. Its problem for LLMs is that it normalizes over the batch dimension."
+          "why": "BatchNorm works with any activation, gated or not. Its problem for LLMs is that it normalizes over the batch dimension."
         }
       ],
       "explanation": "Other issues: padding in variable-length batches pollutes statistics, per-GPU micro-batches are small (noisy statistics), and syncing statistics across GPUs costs communication. LayerNorm and RMSNorm normalize each token over its own features.",
@@ -207,9 +207,9 @@
       "prompt": "Select every correct reason (or fact) for LLMs using RMSNorm.",
       "options": [
         {
-          "text": "It needs one reduction per token (sum of squares) instead of two (mean, then variance), which makes the memory-bound kernel cheaper.",
+          "text": "It needs one reduction per token (sum of squares) instead of two (mean, then variance), so the kernel is cheaper.",
           "correct": true,
-          "why": "Correct. Zhang and Sennrich report 7%-64% running-time reduction across models; in a big LLM the saving is a few percent of step time."
+          "why": "Correct. The norm kernel is memory-bound, so dropping a reduction helps. Zhang and Sennrich report 7%-64% running-time reduction across models; in a big LLM the saving is a few percent of step time."
         },
         {
           "text": "Its quality is comparable to LayerNorm, as shown by most major open LLM families since Llama using it at scale.",
@@ -222,7 +222,7 @@
           "why": "Correct. RMSNorm has only a gain vector."
         },
         {
-          "text": "It normalizes the residual stream itself, so the stream keeps unit RMS at every layer.",
+          "text": "It normalizes the residual stream itself, so the stream keeps unit RMS at every layer of the network.",
           "correct": false,
           "why": "In pre-norm models RMSNorm normalizes the input to each sub-block, not the stream. The stream grows with depth, which is why a final norm is needed before the head."
         },
@@ -295,22 +295,22 @@
       "prompt": "In a pre-norm transformer, which statement about the residual stream is correct?",
       "options": [
         {
-          "text": "Every sub-block reads a normalized copy and adds its output, so nothing rescales the stream; its norm tends to grow with depth, and a final norm is applied before the output head.",
+          "text": "Sub-blocks read a normalized copy and add their output; nothing rescales the stream, so its norm tends to grow with depth.",
           "correct": true,
-          "why": "Correct. This is why pre-norm models need a final norm and why output projections get small or depth-scaled init."
+          "why": "Correct. Because nothing rescales the stream, pre-norm models apply a final norm before the output head, and output projections get small or depth-scaled init."
         },
         {
-          "text": "Each sub-block overwrites the stream with its output, so only the last layer's output reaches the head.",
+          "text": "Each sub-block overwrites the stream with its own output, so only the final layer's output ever reaches the output head.",
           "correct": false,
           "why": "Residual adds never overwrite. The final state is the embedding plus the sum of every sub-block's write, which is why direct logit attribution and the logit lens work."
         },
         {
-          "text": "The RMSNorm before each sub-block keeps the stream at unit RMS at every layer.",
+          "text": "The RMSNorm before each sub-block rescales the stream in place, so the stream stays at unit RMS at every layer.",
           "correct": false,
           "why": "The pre-norm normalizes only the copy fed into the sub-block. The stream itself is never normalized until the final norm."
         },
         {
-          "text": "Attention writes to the stream and MLPs read from it, but MLPs never write.",
+          "text": "Attention sub-blocks write to the stream and MLP sub-blocks only read from it; the MLPs never add anything back.",
           "correct": false,
           "why": "Both attention and MLP sub-blocks read (through a norm and a projection) and write (by adding a projection of their output)."
         }
@@ -325,22 +325,22 @@
       "prompt": "Why do some labs (for example OLMo 2) exclude the token embedding table from weight decay?",
       "options": [
         {
-          "text": "Only rows of tokens present in a batch get gradient, so rare tokens' rows would be shrunk by decay at every step but rarely pushed back by gradients.",
+          "text": "Only rows of tokens in the batch get gradient, so decay shrinks rare tokens' rows every step with little pushback.",
           "correct": true,
-          "why": "Correct. OLMo 2 reports that removing weight decay from embeddings kept embedding norms healthy and improved stability."
+          "why": "Correct. Decay acts on every row at every step, but gradients push back only on rows whose tokens appear. OLMo 2 reports that removing weight decay from embeddings kept embedding norms healthy and improved stability."
         },
         {
-          "text": "Embeddings have no gradient, so weight decay would be the only update.",
+          "text": "The index lookup is not differentiable, so embeddings get no gradient and weight decay would be their only update.",
           "correct": false,
-          "why": "Embeddings do get gradients (the sum of adjoints at each position where the token appears); they are just sparse."
+          "why": "Embeddings do get gradients: the lookup selects rows, and each selected row receives the sum of the adjoints at the positions where its token appears. The gradients are sparse, not missing."
         },
         {
-          "text": "Weight decay cannot be applied to integer-indexed tables.",
+          "text": "Weight decay cannot be applied to integer-indexed tables; AdamW only decays the weights of dense matmuls.",
           "correct": false,
           "why": "The table holds ordinary float weights. AdamW can decay them; the question is whether you should."
         },
         {
-          "text": "Embeddings are frozen during pretraining.",
+          "text": "Embeddings stay frozen at their initial values during pretraining, so decay would only shrink fixed random vectors.",
           "correct": false,
           "why": "Embeddings are trained like every other parameter. Freezing happens only in some fine-tuning setups."
         }
@@ -379,17 +379,17 @@
       "prompt": "Why do Llama 3, Qwen3, DeepSeek-V3 and similar models pretrain with dropout set to 0?",
       "options": [
         {
-          "text": "They see trillions of tokens roughly once, so there is little overfitting to prevent, and dropout slows learning and costs memory and compute.",
+          "text": "Each token is seen about once, so there is little overfitting to prevent, and dropout costs loss per FLOP.",
           "correct": true,
-          "why": "Correct. Train and held-out loss stay close in single-epoch pretraining; Liu, Bauer and Manning (2025) found no-dropout better."
+          "why": "Correct. Train and held-out loss stay close in single-epoch pretraining, and dropout also slows learning and costs memory and compute. Liu, Bauer and Manning (2025) found no-dropout better."
         },
         {
-          "text": "Dropout is incompatible with RMSNorm.",
+          "text": "Dropout is incompatible with RMSNorm, because zeroed features distort the root-mean-square that the norm divides by.",
           "correct": false,
           "why": "Dropout works with any normalization. The 2017 Transformer used dropout together with LayerNorm. The reason is the data regime, not compatibility."
         },
         {
-          "text": "Dropout only works on convolutional networks.",
+          "text": "Dropout only works in convolutional networks; transformers have never been trained with it, even on small data.",
           "correct": false,
           "why": "Dropout was widely used in transformers (2017 Transformer, GPT-2 used p = 0.1). It was dropped later because of the single-epoch regime."
         },
@@ -425,9 +425,9 @@
       "prompt": "Beam (Reflection, 2026) uses a depth-scaled residual: after $n$ sub-layers the stream is $x_n = \\frac{1}{\\sqrt n}\\sum_{t=1}^{n} h_t$ instead of the plain sum $\\sum_t h_t$. Every sub-block reads the stream through an RMSNorm, and so does the output head. What does this rescaling change?",
       "options": [
         {
-          "text": "It keeps the stored stream from growing with depth, which helps numerics; every normalized read, and so the network's function, stays the same.",
+          "text": "It keeps the stored stream from growing with depth; every normalized read, and so the network's function, is unchanged.",
           "correct": true,
-          "why": "Correct. RMSNorm(c·x) = RMSNorm(x) for any c > 0 (up to ε). The depth-scaled stream is the plain stream times $1/\\sqrt n$, so every normalized read is identical; only the magnitude stored in the stream changes (e.g. RMS 1 instead of about $\\sqrt{104} \\approx 10$ after 104 independent unit writes)."
+          "why": "Correct. This helps numerics. RMSNorm(c·x) = RMSNorm(x) for any c > 0 (up to ε). The depth-scaled stream is the plain stream times $1/\\sqrt n$, so every normalized read is identical; only the magnitude stored in the stream changes (e.g. RMS 1 instead of about $\\sqrt{104} \\approx 10$ after 104 independent unit writes)."
         },
         {
           "text": "It fixes pre-norm dilution: late layers' writes now count for more than early layers' writes.",

@@ -330,29 +330,37 @@
       "type": "numeric",
       "difficulty": 3,
       "ref": "Worked example: a CPT plan for a 32B model",
-      "prompt": "The CPT run trains a model with $N' = 32.96 \\times 10^9$ parameters (after vocabulary extension) on $D = 53.3 \\times 10^9$ tokens. On H100s (989 TFLOP/s dense BF16) at 40% MFU, how many **thousand** GPU-hours does it need? Use $C = 6N'D$.",
-      "answer": 7.41,
+      "prompt": "The CPT run trains a model with $N' = 32.96 \\times 10^9$ parameters (after vocabulary extension) on $D = 53.3 \\times 10^9$ tokens. On H100s (989 TFLOP/s dense BF16) at 38% MFU and a planned goodput of 0.80, how many **thousand** paid GPU-hours does it need? Use $C = 6N'D$.",
+      "answer": 9.74,
       "tolerance": 0.03,
       "unit": "thousand GPU-hours",
       "common_errors": [
         {
-          "value": 5.55,
+          "value": 7.79,
+          "why": "You forgot goodput. 7.8K GPU-hours is the useful compute; restarts, checkpoint stalls and idle time mean you pay for useful / 0.80."
+        },
+        {
+          "value": 6.23,
+          "why": "You multiplied by goodput (0.80) instead of dividing. Paid hours are always more than useful hours."
+        },
+        {
+          "value": 7.31,
           "why": "You used only the 40B new-language tokens. Replay tokens cost the same compute: use the full 53.3B."
         },
         {
-          "value": 2.47,
+          "value": 3.25,
           "why": "You used $2N'D$ (forward only). Training is forward + backward, $6N'D$."
         },
         {
-          "value": 2.96,
-          "why": "You assumed 100% MFU. Divide by $0.40 \\times 989$ TFLOP/s."
+          "value": 3.7,
+          "why": "You assumed 100% MFU. Divide by $0.38 \\times 989$ TFLOP/s."
         },
         {
-          "value": 3.7,
+          "value": 4.87,
           "why": "You used the 1,979 TFLOP/s 'with sparsity' figure; dense BF16 is ~989 TFLOP/s."
         }
       ],
-      "explanation": "$C = 6 \\times 32.96\\times10^9 \\times 53.3\\times10^9 \\approx 1.05\\times10^{22}$ FLOPs. Per GPU: $0.4 \\times 989\\times10^{12} = 3.96\\times10^{14}$ FLOP/s. $1.05\\times10^{22}/3.96\\times10^{14} \\approx 2.67\\times10^7$ GPU-s ≈ 7.4K GPU-hours (≈29 h on 256 GPUs), about 0.36% of a 15T-token pretraining run."
+      "explanation": "$C = 6 \\times 32.96\\times10^9 \\times 53.3\\times10^9 \\approx 1.05\\times10^{22}$ FLOPs. Per GPU: $0.38 \\times 989\\times10^{12} = 3.76\\times10^{14}$ FLOP/s. $1.05\\times10^{22}/3.76\\times10^{14} \\approx 2.80\\times10^7$ GPU-s ≈ 7.8K useful GPU-hours. Divide by goodput 0.80: ≈ 9.7K paid GPU-hours (≈38 h on 256 GPUs), about 0.36% of the compute of a 15T-token pretraining run."
     },
     {
       "id": "M14-q13",
@@ -464,11 +472,11 @@
       "difficulty": 3,
       "ref": "Worked example: a CPT plan for a 32B model",
       "prompt": "You own a 32B base model pretrained on 15T tokens (WSD schedule, you kept the pre-decay checkpoint). A hospital network gives you 30B tokens of de-identified clinical notes and medical literature. Design the continual-pretraining plan: starting checkpoint and LR schedule, data mix and replay, rough token and GPU-hour budget, evaluation, and what you would do if general benchmarks drop too much.",
-      "reference_answer": "Start from the pre-decay (stable-phase) checkpoint at its stable LR, so no re-warm is needed and the final decay can be redone on the new mix; if only a decayed checkpoint existed, re-warm over ~1% of steps to a fraction (e.g. 30-60%) of the original peak. Mix: the 30B medical tokens, possibly 2-3 epochs of the highest-quality subset (Guo et al. found a high-quality subset over multiple epochs beats one noisy pass), plus replay of the original pretraining distribution at ~10-25% (medical English is a moderate shift; 5% for weak shifts, 25% for strong ones), plus some bridge data (general biomedical web, QA). E.g. 30B medical at 75% → 40B total for one epoch; with 2 epochs of a filtered subset maybe 60-80B tokens. Compute: 6 × 32.8e9 × 40e9 ≈ 7.9e21 FLOPs ≈ 5.5K H100-hours at 40% MFU (about a day on 256 GPUs). Schedule: stable LR for ~80-85% of tokens, then decay to ~0 on the best medical data plus replay; optionally average 2-3 anneals. No vocabulary extension needed (English). Evaluation at every checkpoint: medical benchmarks and held-out clinical perplexity (target), general benchmarks and held-out original-mix perplexity (forgetting), decontamination against medical evals; expect an early stability-gap dip and judge after the decay. If general scores drop too much: raise replay, lower the peak LR, shorten training, or interpolate weights with the base model; consider LoRA only if retention matters more than adaptation. Privacy: de-identification checks and no memorization of patient data (dedup, canary checks). Then SFT for clinical tasks and RAG for up-to-date guidelines.",
+      "reference_answer": "Start from the pre-decay (stable-phase) checkpoint at its stable LR, so no re-warm is needed and the final decay can be redone on the new mix; if only a decayed checkpoint existed, re-warm over ~1% of steps to a fraction (e.g. 30-60%) of the original peak. Mix: the 30B medical tokens, possibly 2-3 epochs of the highest-quality subset (Guo et al. found a high-quality subset over multiple epochs beats one noisy pass), plus replay of the original pretraining distribution at ~10-25% (medical English is a moderate shift; 5% for weak shifts, 25% for strong ones), plus some bridge data (general biomedical web, QA). E.g. 30B medical at 75% → 40B total for one epoch; with 2 epochs of a filtered subset maybe 60-80B tokens. Compute: 6 × 32.8e9 × 40e9 ≈ 7.9e21 FLOPs ≈ 5.8K useful H100-hours at 38% MFU, or about 7.3K paid GPU-hours at goodput 0.80 (about 28 hours on 256 GPUs). Schedule: stable LR for ~80-85% of tokens, then decay to ~0 on the best medical data plus replay; optionally average 2-3 anneals. No vocabulary extension needed (English). Evaluation at every checkpoint: medical benchmarks and held-out clinical perplexity (target), general benchmarks and held-out original-mix perplexity (forgetting), decontamination against medical evals; expect an early stability-gap dip and judge after the decay. If general scores drop too much: raise replay, lower the peak LR, shorten training, or interpolate weights with the base model; consider LoRA only if retention matters more than adaptation. Privacy: de-identification checks and no memorization of patient data (dedup, canary checks). Then SFT for clinical tasks and RAG for up-to-date guidelines.",
       "rubric": [
         "Chooses a sensible starting point and LR plan (pre-decay checkpoint without re-warm, or re-warm then re-decay) with a final decay/anneal",
         "Includes replay of general/pretraining data with a justified fraction (roughly 5-25%) and mentions data quality or bridge data",
-        "Gives a token budget and a compute estimate using 6ND with MFU that is within about 2x of a correct value",
+        "Gives a token budget and a compute estimate using 6ND, MFU and goodput that is within about 2x of a correct value",
         "Plans evaluation of both target-domain and general capabilities across checkpoints and mentions the stability gap or decontamination",
         "Names concrete remedies for excessive forgetting (more replay, lower LR, weight averaging with the base, or PEFT)"
       ],

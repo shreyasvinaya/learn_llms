@@ -14,14 +14,14 @@
 
 ## Watch first
 
-- [Stanford CS336 Language Modeling from Scratch | Spring 2025 | Lecture 7: Parallelism 1](https://www.youtube.com/watch?v=l1RJcDjzK8M) — Percy Liang and Tatsunori Hashimoto, Stanford Online, ~84 min. The cleanest introduction: collectives, DP, ZeRO/FSDP, TP and PP, and why the network hierarchy shapes everything.
+- **Core:** [Stanford CS336 Language Modeling from Scratch | Spring 2025 | Lecture 7: Parallelism 1](https://www.youtube.com/watch?v=l1RJcDjzK8M) — Percy Liang and Tatsunori Hashimoto, Stanford Online, ~84 min. The cleanest introduction: collectives, DP, ZeRO/FSDP, TP and PP, and why the network hierarchy shapes everything.
 - [Stanford CS336 Language Modeling from Scratch | Spring 2025 | Lecture 8: Parallelism 2](https://www.youtube.com/watch?v=LHpr5ytssLo) — Percy Liang and Tatsunori Hashimoto, Stanford Online, ~75 min. Implements the collectives and strategies with `torch.distributed`.
-- [Lecture 48: The Ultra Scale Playbook](https://www.youtube.com/watch?v=1E8GDR8QXKw) — Nouamane Tazi (Hugging Face), GPU MODE, ~3 h. A chaptered walk through all five parallelism axes, based on thousands of real scaling runs; the DP (0:51:50) and PP (2:11:20) chapters are the most useful.
-- [How Thousands of GPUs Train One AI: 5 Ways They Work Together](https://www.youtube.com/watch?v=SlNxNpaNPdA) — Jia-Bin Huang, ~40 min. Short animated overview of the five axes, including zig-zag ring attention, Zero Bubble and DualPipe; a good recap.
+- [Lecture 48: The Ultra Scale Playbook](https://www.youtube.com/watch?v=1E8GDR8QXKw) — Nouamane Tazi (Hugging Face), GPU MODE, ~3 h. All five parallelism axes, from thousands of real scaling runs; the DP (0:51:50) and PP (2:11:20) chapters are the most useful.
+- [How Thousands of GPUs Train One AI: 5 Ways They Work Together](https://www.youtube.com/watch?v=SlNxNpaNPdA) — Jia-Bin Huang, ~40 min. Animated overview of the five axes, including zig-zag ring attention, Zero Bubble and DualPipe.
 
 ## Why one GPU is not enough
 
-An H100 has 80 GB of memory and about 989 TFLOP/s of dense BF16 compute. Two walls stop you from training a 32B model on it: **memory** (the state does not fit) and **time** (it would take centuries). Distributed training splits memory and work across thousands of GPUs while keeping the math of single-GPU training.
+An H100 has 80 GB of memory and about 989 TFLOP/s of dense BF16 compute. Two walls stop you from training a 32B model on it: **memory** (the state does not fit) and **time** (it would take centuries). Distributed training splits memory and work across many GPUs and keeps the math of single-GPU training.
 
 ### Where the memory goes
 
@@ -50,9 +50,9 @@ Korthikanti et al. (2022) counted the stored tensors of a GPT-style layer (GeLU 
 
 $$\text{activation bytes per layer} = s\,b\,h\left(34 + \frac{5\,a\,s}{h}\right).$$
 
-The $34\,sbh$ part comes from the inputs of every matmul, the LayerNorm inputs, the GeLU input and the dropout masks. The $5as^2b$ part is the $s \times s$ attention score matrix, its softmax and its dropout mask, one per head. **FlashAttention (M09) removes the second term** because it never stores the $s \times s$ matrix; it saves only the output and a per-row log-sum-exp and recomputes scores in the backward pass.
+The $34\,sbh$ part is the inputs of every matmul, the LayerNorm and GeLU inputs and the dropout masks. The $5as^2b$ part is the per-head $s \times s$ score matrix, its softmax and its dropout mask. **FlashAttention (M09) removes the second term**: it stores only the output and a per-row log-sum-exp, and recomputes scores in backward.
 
-Modern blocks differ (SwiGLU, GQA, RMSNorm, no dropout), so redo the count for your block. For a Qwen3-32B layer in BF16 (2 bytes/element) with FlashAttention:
+Modern blocks differ (SwiGLU, GQA, RMSNorm, no dropout), so redo the count for your block. For a Qwen3-32B layer in BF16 with FlashAttention:
 
 | Saved tensor | Size (elements) | Bytes |
 |---|---|---|
@@ -69,7 +69,7 @@ At $s = 4096$, $b = 1$, $h = 5120$: $sbh = 2.1 \times 10^7$, so one layer stores
 
 ### Activation recomputation
 
-**Activation recomputation** (also called activation checkpointing or rematerialization) trades compute for memory: keep only some tensors in the forward pass and recompute the rest during the backward pass.
+**Activation recomputation** (also called activation checkpointing or rematerialization) trades compute for memory: keep only some forward tensors and recompute the rest in backward.
 
 - **Full recomputation** keeps only each layer's input ($2\,sbh$ bytes per layer) and reruns the layer's forward during backward. For the 32B example: $2 \times 2.1 \times 10^7 \times 64 \approx 2.7$ GB per sequence plus one layer's working set (~1 GB). The cost is one extra forward pass: about $8N$ FLOPs per token instead of $6N$, so roughly 33% more compute.
 - **Selective recomputation** (Korthikanti et al., 2022) recomputes only the cheap-to-recompute, expensive-to-store parts: originally attention softmax/dropout (FlashAttention now does this in-kernel), today often the SwiGLU activation or the norms. DeepSeek-V3 recomputes all RMSNorms and the MLA up-projections.
@@ -98,11 +98,11 @@ for blk in blocks:
 x.sum().backward()
 ```
 
-Recomputation splits two efficiency numbers. **MFU** (model FLOPs utilization) counts only the $6N$ FLOPs per token the model needs; **HFU** (hardware FLOPs utilization) also counts the recomputed FLOPs. Recomputation raises HFU but never MFU, so always compare runs by MFU.
+Recomputation splits two numbers. **MFU** (model FLOPs utilization) counts only the $6N$ FLOPs per token the model needs; **HFU** (hardware FLOPs utilization) also counts the recomputed FLOPs. Recomputation raises HFU but never MFU, so always compare runs by MFU.
 
 ## Collectives: the vocabulary of distributed training
 
-Every parallelism strategy is a pattern of a few communication operations called **collectives** (NCCL on NVIDIA GPUs). Every later section asks: which collective, how big, over which GPUs.
+Every parallelism strategy is a pattern of a few communication operations called **collectives** (NCCL on NVIDIA GPUs). For each one, ask: which collective, how big, over which GPUs.
 
 ### The five operations
 
@@ -128,7 +128,7 @@ flowchart LR
 
 ### The cost model
 
-A simple and useful model: sending $S$ bytes over a link takes $\alpha + S/B$ seconds, where $\alpha$ is latency (microseconds) and $B$ is bandwidth (bytes/s). For big tensors the $S/B$ term dominates.
+A simple model: sending $S$ bytes over a link takes $\alpha + S/B$ seconds, where $\alpha$ is latency (microseconds) and $B$ is bandwidth (bytes/s). For big tensors the $S/B$ term dominates.
 
 **Ring all-reduce.** Arrange the $P$ GPUs in a ring and split the buffer into $P$ chunks of $S/P$ bytes. Reduce-scatter takes $P-1$ steps; in each step every GPU sends one chunk to its neighbour and adds the chunk it receives. After $P-1$ steps, GPU $i$ holds the fully summed chunk $i$. The all-gather takes another $P-1$ steps that pass the finished chunks around. Bytes sent per GPU:
 
@@ -164,35 +164,35 @@ assert all(np.allclose(o, sum(bufs)) for o in out)
 
 ### The hardware: NVLink, InfiniBand and GPU generations
 
-Bandwidth is not uniform. GPUs in one server (a "node", usually 8 GPUs) talk over **NVLink/NVSwitch**; nodes talk over **InfiniBand** (IB) or RDMA over Converged Ethernet (RoCE), typically one 400 Gb/s NIC per GPU. Note bits vs bytes: 400 Gb/s is 50 GB/s.
+GPUs in one server (a "node", usually 8 GPUs) talk over **NVLink/NVSwitch**; nodes talk over **InfiniBand** (IB) or RDMA over Converged Ethernet (RoCE), typically one 400 Gb/s NIC per GPU. Note bits vs bytes: 400 Gb/s is 50 GB/s.
 
 | GPU | HBM | HBM bandwidth | Dense BF16 | NVLink per GPU |
 |---|---|---|---|---|
 | H100 SXM | 80 GB | 3.35 TB/s | ~989 TFLOP/s (1,979 with sparsity) | 900 GB/s |
 | H200 SXM | 141 GB | 4.8 TB/s | ~989 TFLOP/s (same compute as H100) | 900 GB/s |
-| H800 (China export H100) | 80 GB | — | same as H100 | 160 GB/s (as reported by DeepSeek) |
+| H800 (China export H100) | 80 GB | — | same as H100 | 400 GB/s spec (~160 achieved, per DeepSeek) |
 | B200 (HGX, 8 per server) | ~180 GB (1.4 TB per 8) | ~8 TB/s | ~2.25 PFLOP/s (36 PF sparse per 8 GPUs, dense is half) | 1.8 TB/s |
 | GB200 NVL72 (per GPU) | ~186 GB (372 GB per 2-GPU superchip) | ~8 TB/s (16 TB/s per superchip) | ~2.5 PFLOP/s (10 PF sparse per superchip) | 1.8 TB/s; 72 GPUs in one NVLink domain, 130 TB/s total |
 | GB300 NVL72 (Blackwell Ultra, per GPU, 2025) | 288 GB HBM3e | ~8 TB/s | ~2.5 PFLOP/s (same BF16 as GB200; the gain is FP4) | 1.8 TB/s, 72-GPU NVLink domain |
 | Vera Rubin NVL72 (per GPU, shipping since late 2026) | 288 GB HBM4 | 19.2 TB/s | 4 PFLOP/s (dense FP8 17.5 PF, dense NVFP4 35 PF) | 3 TB/s; 72-GPU domain, 216 TB/s total |
 
-Sources: NVIDIA product pages; halve "with sparsity" numbers for dense math. NVLink figures are bidirectional (900 GB/s on H100 = 450 GB/s each way). NVIDIA said in Nov 2026 that Rubin has shipped. Over GB300 it gives 1.6× BF16 and 2.4× HBM bandwidth; its big gains are in FP8/FP4, so precision choice (M12) matters more. (NVLink 6 is quoted as 3.6 TB/s elsewhere; the product page says 3 TB/s.)
+Sources: NVIDIA product pages; halve "with sparsity" numbers for dense math. NVLink figures are bidirectional (900 GB/s on H100 = 450 GB/s each way). NVIDIA said in Nov 2026 that Rubin has shipped. Over GB300 it gives 1.6× BF16 and 2.4× HBM bandwidth; its big gains are in FP8/FP4, so precision choice (M12) matters more.
 
-Non-NVIDIA options: Google's TPU 8t (216 GB, 9,600 chips per 3D-torus superpod), AMD's Helios rack (72 MI455X with 432 GB each), AWS Trainium3 (144 GB per chip), and Huawei Ascend 910C, on which TeleChat Xing 4 pretrained a 285B model with 8,192 cards (Nov 2026). Memory per chip varies 3×, so shard plans differ. The key ratio: NVLink (450-900 GB/s on Hopper) is roughly 10-20× faster than IB (50 GB/s per GPU). DeepSeek-V3 quotes NVLink 160 GB/s vs IB 50 GB/s, "roughly 3.2 times", on its H800 cluster, which is why it avoids tensor parallelism. NVL72 racks make the fast domain 72 GPUs instead of 8.
+Non-NVIDIA options: Google's TPU 8t (216 GB, 9,600 chips per 3D-torus superpod), AMD's Helios rack (72 MI455X with 432 GB each), AWS Trainium3 (144 GB per chip), and Huawei Ascend 910C, on which TeleChat Xing 4 pretrained a 285B model with 8,192 cards (Nov 2026). Memory per chip varies 3×, so shard plans differ. The key ratio, per direction: NVLink is ~9× faster than IB on H100 (450 vs 50 GB/s per GPU) but only ~3× on H800, where DeepSeek-V3 measured 160 GB/s vs 50 GB/s ("roughly 3.2 times"); that is why it avoids tensor parallelism. NVL72 racks make the fast domain 72 GPUs instead of 8.
 
 ## Data parallelism
 
 ### DDP: replicate and all-reduce
 
-**Data parallelism (DP)**: every GPU holds a full copy of the model, processes a different slice of the global batch, and averages gradients with an all-reduce before the optimizer step. The math equals single-GPU training with the global batch, because the gradient of a mean loss is the mean of per-shard gradients.
+**Data parallelism (DP)**: every GPU holds a full copy of the model, processes a different slice of the global batch, and averages gradients with an all-reduce before the optimizer step. The math equals single-GPU training with the global batch: the gradient of a mean loss is the mean of per-shard gradients.
 
-PyTorch's `DistributedDataParallel` (DDP) groups gradients into buckets (~25 MB by default) and launches each bucket's all-reduce as soon as backward has produced it, so communication overlaps with the rest of backward. Communication per step is $\approx 2 \times 2N$ bytes per GPU (BF16 gradients, ring all-reduce).
+PyTorch's `DistributedDataParallel` (DDP) groups gradients into ~25 MB buckets and all-reduces each bucket as soon as backward produces it, so communication overlaps the rest of backward. Each GPU sends $\approx 2 \times 2N$ bytes per step (BF16 gradients, ring all-reduce).
 
-DDP's limit: every GPU still stores all 16 bytes/param. For 32B that is 524 GB per GPU. Plain DP cannot train anything above roughly 4B parameters on an 80 GB GPU.
+DDP's limit: every GPU still stores all 16 bytes/param (524 GB for 32B), so plain DP tops out near 4B parameters on an 80 GB GPU.
 
 ### ZeRO stages 1-3 and FSDP
 
-**ZeRO** (Zero Redundancy Optimizer; Rajbhandari et al., 2019): with $N_d$ data-parallel replicas, optimizer states, gradients and parameters are stored $N_d$ times. Shard them instead, so each GPU owns $1/N_d$ of each, and fetch what you need just in time.
+**ZeRO** (Zero Redundancy Optimizer; Rajbhandari et al., 2019): with $N_d$ data-parallel replicas, optimizer states, gradients and parameters are stored $N_d$ times. Shard them instead, so each GPU owns $1/N_d$, and fetch what you need just in time.
 
 | Stage | What is sharded over $N_d$ GPUs | Bytes per param per GPU | 32B, $N_d = 64$ |
 |---|---|---|---|
@@ -205,14 +205,14 @@ DDP's limit: every GPU still stores all 16 bytes/param. For 32B that is 524 GB p
 
 - **ZeRO-1**: replace the gradient all-reduce by a reduce-scatter (each GPU gets the summed gradient for the slice it owns), run Adam on that slice, then all-gather the updated BF16 weights. Reduce-scatter + all-gather = all-reduce, so **ZeRO-1 and ZeRO-2 cost the same communication as DDP**: $2\Psi$ in the ZeRO paper's units.
 - **ZeRO-2**: also free each gradient bucket after its reduce-scatter, so full gradients never accumulate.
-- **ZeRO-3 / FSDP**: parameters are sharded too. Before each layer's forward, all-gather its weights; drop them after use; all-gather them again for backward; reduce-scatter its gradients. Volume $3\Psi$, i.e. **1.5× DDP**. Because the per-layer all-gathers are prefetched while the previous layer computes, the overhead is often small when the per-GPU batch is large enough.
+- **ZeRO-3 / FSDP**: parameters are sharded too. Before each layer's forward, all-gather its weights; drop them after use; all-gather them again for backward; reduce-scatter its gradients. Volume $3\Psi$, i.e. **1.5× DDP**. Prefetching each layer's all-gather during the previous layer's compute hides most of it when the per-GPU batch is large.
 
 **FSDP** (Fully Sharded Data Parallel; Zhao et al., 2023) is PyTorch's implementation of ZeRO-3. FSDP2 (`torch.distributed.fsdp.fully_shard`) shards each parameter along dimension 0 as a `DTensor`, which composes cleanly with TP. Two variants:
 
 - **HSDP** (hybrid sharding): shard within a group (say 64 GPUs) and replicate across groups. All-gathers stay inside the group (fast), and only a gradient all-reduce crosses groups.
 - **No reshard after forward**: keep gathered parameters until backward to save one all-gather, at the cost of memory. Llama 3 did this.
 
-**What ZeRO does not shard: activations.** ZeRO-3 over 1,024 GPUs leaves 0.5 GB of model state per GPU for a 32B model, but each GPU still runs full layers on its own sequences and needs the ~61 GB of activations per 4096-token sequence (3-4 GB with full recomputation). When activations do not fit even with recomputation, or when the per-GPU batch becomes too small to hide FSDP's communication, you need to split the model's computation itself.
+**What ZeRO does not shard: activations.** ZeRO-3 over 1,024 GPUs leaves 0.5 GB of model state per GPU for a 32B model, but each GPU still runs full layers on its own sequences and needs the ~61 GB of activations per 4096-token sequence (3-4 GB with full recomputation). When activations still do not fit, or the per-GPU batch gets too small to hide FSDP's traffic, split the computation itself.
 
 ### Sharding a matrix optimizer: Muon (2025-2026)
 
@@ -261,7 +261,7 @@ TP divides parameters, gradients, optimizer states *and* most activations by $t$
 
 ### Sequence parallelism
 
-Plain TP leaves some activations replicated on every TP rank: the inputs to the norms, dropout and residual adds (the $10\,sbh$ term in Korthikanti's Equation 2). **Sequence parallelism (SP)** (Korthikanti et al., 2022) shards these along the sequence dimension. The all-reduce after the row-parallel matmul becomes a reduce-scatter (output sharded by sequence), and the input to the next column-parallel matmul is rebuilt with an all-gather. Since reduce-scatter + all-gather = all-reduce, **SP costs no extra communication** and divides all activations by $t$:
+Plain TP leaves some activations replicated on every TP rank: the inputs to the norms, dropout and residual adds (the $10\,sbh$ term in Korthikanti's Equation 2). **Sequence parallelism (SP)** (Korthikanti et al., 2022) shards these along the sequence. The all-reduce after the row-parallel matmul becomes a reduce-scatter, and an all-gather rebuilds the input of the next column-parallel matmul. Since reduce-scatter + all-gather = all-reduce, **SP costs no extra communication** and divides all activations by $t$:
 
 $$\text{activations per layer with TP + SP} = \frac{s\,b\,h}{t}\left(34 + \frac{5as}{h}\right).$$
 
@@ -291,11 +291,11 @@ GPipe's problem is memory: it holds activations for all $m$ micro-batches at onc
 
 $$\text{bubble fraction} = \frac{p-1}{v \cdot m},$$
 
-at the cost of $v$ times more point-to-point messages. Example: $p=8$, $m=32$, $v=4$ gives 5.5% instead of 21.9%. Interleaving added over 10% throughput in that paper's 1T-parameter run on 3,072 A100s. Llama 3 modified it to allow any number of micro-batches and to balance memory between the first stage (embedding, most warm-up micro-batches) and the last (output layer and loss).
+at the cost of $v$ times more point-to-point messages. Example: $p=8$, $m=32$, $v=4$ gives 5.5% instead of 21.9%. Interleaving added over 10% throughput in that paper's 1T-parameter run on 3,072 A100s. Llama 3 modified it to allow any number of micro-batches and to balance memory between the first and last stages.
 
 ### Zero Bubble and DualPipe
 
-**Zero Bubble** (Qi et al., 2023) splits the backward pass into two parts: $B$ (gradient with respect to the layer's input, which the previous stage is waiting for) and $W$ (gradient with respect to the weights, which nobody waits for). Scheduling $W$ later fills bubbles. The ZB1P schedule's bubble is $(p-1)(F + B - 2W)$ vs $(p-1)(F+B)$ for 1F1B, using DeepSeek's notation where $F$, $B$, $W$ are the times of the three chunks.
+**Zero Bubble** (Qi et al., 2023) splits the backward pass into two parts: $B$ (gradient with respect to the layer's input, which the previous stage is waiting for) and $W$ (gradient with respect to the weights, which nobody waits for). Scheduling $W$ later fills bubbles. The ZB1P schedule's bubble is $(p-1)(F + B - 2W)$ vs $(p-1)(F+B)$ for 1F1B ($F$, $B$, $W$: times of the three chunks, DeepSeek's notation).
 
 **DualPipe** (DeepSeek-V3, 2024) feeds micro-batches from both ends of the pipeline and pairs each forward chunk with a backward chunk so one's computation hides the other's communication (critical for MoE all-to-all). Its bubble is $(p/2 - 1)(F\&B + B - 3W)$, where $F\&B$ is an overlapped forward-plus-backward chunk. The price: two copies of the parameters per GPU (each GPU holds a stage from each direction) and $p+1$ micro-batches of peak activations.
 
@@ -303,17 +303,17 @@ PP's costs: the bubble, the need for many micro-batches, stage imbalance and com
 
 ## Context parallelism and ring attention
 
-At 128K tokens, even TP=8 with SP leaves too many activations per GPU, and a single sequence is already a big batch. **Context parallelism (CP)** splits each sequence into $c$ chunks on $c$ GPUs, for every layer including attention. Everything except attention is per-token, so it needs no communication. Attention needs every query to see all earlier keys and values. Three ways:
+At 128K tokens, even TP=8 with SP leaves too many activations per GPU. **Context parallelism (CP)** splits each sequence into $c$ chunks on $c$ GPUs, for every layer including attention. Everything except attention is per-token, so it needs no communication. Attention needs every query to see all earlier keys and values. Three ways:
 
-- **Ring attention** (Liu et al., 2023): GPUs form a ring; each keeps its query chunk and passes its K/V chunk to the next GPU. In $c-1$ steps every query chunk meets every K/V chunk. Partial results are merged with the online-softmax trick from FlashAttention (M09), and sending the next K/V block overlaps with computing on the current one.
+- **Ring attention** (Liu et al., 2023): GPUs form a ring; each keeps its query chunk and passes its K/V chunk to the next GPU. In $c-1$ steps every query chunk meets every K/V chunk. Partial results merge with FlashAttention's online-softmax trick (M09), and the next K/V send overlaps compute on the current one.
 - **All-gather CP** (Llama 3): all-gather the full K and V, then compute attention for the local queries. The all-gather is exposed but simple and supports arbitrary (document) masks; with GQA, K/V are much smaller than Q, and attention compute is $O(S^2)$ versus $O(S)$ communication.
 - **Ulysses** (Jacobs et al., 2023, DeepSpeed): an all-to-all switches from sequence-sharded to head-sharded, each GPU runs full-sequence attention for $a/c$ heads, and another all-to-all switches back. The CP degree is limited by the number of (KV) heads.
 
-**Load balancing.** With a causal mask, the last chunk of the sequence does far more attention work than the first. Llama 3 splits the sequence into $2c$ chunks and gives rank $i$ chunks $i$ and $2c - 1 - i$ ("zig-zag"), so every rank gets one cheap and one expensive chunk.
+**Load balancing.** With a causal mask, the last chunk does far more attention work than the first. Llama 3 splits the sequence into $2c$ chunks and gives rank $i$ chunks $i$ and $2c - 1 - i$ ("zig-zag"), so every rank gets one cheap and one expensive chunk.
 
 Llama 3 405B used CP=16 (with TP=8, PP=16, DP=8) for its 131,072-token stage, at 38% MFU.
 
-**CP for 2026 attention variants.** What CP must exchange depends on the attention type (M09). DeepSeek-V4 trains to 1M tokens with *compressed* attention, which merges every $m$ consecutive KV entries into one. Its two-stage CP first sends each rank's last $m$ raw KV entries to the next rank (a compression block can straddle two ranks), then all-gathers the compressed KV, $m$ times smaller ($m = 4$ or 128), so all-gather CP becomes cheap. Linear-attention layers (Gated DeltaNet, KDA) carry a fixed-size recurrent state, so Kimi K3's CP all-gathers state fragments at a cost that does not grow with chunk length.
+**CP for 2026 attention variants.** What CP exchanges depends on the attention type (M09). DeepSeek-V4 trains to 1M tokens with *compressed* attention, which merges every $m$ consecutive KV entries into one. Its two-stage CP first sends each rank's last $m$ raw KV entries to the next rank (a compression block can straddle two ranks), then all-gathers the compressed KV, $m$ times smaller ($m = 4$ or 128), which is cheap. Linear-attention layers (Gated DeltaNet, KDA) carry a fixed-size recurrent state, so Kimi K3's CP all-gathers state fragments at a cost that does not grow with chunk length.
 
 ## Expert parallelism
 
@@ -333,11 +333,11 @@ DeepSeek released these kernels as DeepEP; its 2026 V2 rewrite runs on NCCL's Gi
 
 ### The device mesh
 
-Real runs combine strategies on a multi-dimensional **device mesh**. With $G$ GPUs:
+Real runs combine strategies on a **device mesh**. With $G$ GPUs:
 
 $$G = \text{DP} \times \text{PP} \times \text{CP} \times \text{TP} \quad (\text{EP usually reuses the DP×CP ranks for the expert layers}).$$
 
-"3D parallelism" is DP+TP+PP (Megatron, 2021); Llama 3 calls DP+TP+PP+CP "4D"; adding EP gives the "5D" of the Hugging Face Ultra-Scale Playbook. Map dimensions to hardware by how much and how often they communicate:
+"3D parallelism" is DP+TP+PP (Megatron, 2021); Llama 3 calls DP+TP+PP+CP "4D"; adding EP gives the "5D" of the Hugging Face Ultra-Scale Playbook. Map each dimension to hardware by how much and how often it communicates:
 
 ```mermaid
 flowchart LR
@@ -347,9 +347,9 @@ flowchart LR
   PP --> DP["DP/FSDP: big gradient sync once per step, overlapped<br/>outermost: across the whole cluster"]
 ```
 
-Llama 3's ordering was [TP, CP, PP, DP], innermost to outermost, for exactly this reason.
+Llama 3's ordering was [TP, CP, PP, DP], innermost to outermost, for this reason.
 
-In PyTorch the mesh is a first-class object. A 2D FSDP + TP setup (from the PyTorch TP tutorial, using FSDP2):
+In PyTorch the mesh is a first-class object. A 2D FSDP + TP setup (adapted from the PyTorch TP tutorial, using FSDP2):
 
 ```python
 from torch.distributed.device_mesh import init_device_mesh
@@ -359,9 +359,12 @@ from torch.distributed.tensor.parallel import ColwiseParallel, RowwiseParallel, 
 # 256 GPUs = 32 nodes x 8 GPUs: TP inside a node, FSDP across nodes
 mesh = init_device_mesh("cuda", (32, 8), mesh_dim_names=("dp", "tp"))
 for block in model.layers:  # model: your Transformer
+    # use_local_output=False keeps q/k/v as DTensors, so view(B, T, n_heads, head_dim)
+    # sees the global head count; the alternative is n_heads //= 8 and n_kv_heads //= 8
+    qkv = ColwiseParallel(use_local_output=False)
     parallelize_module(block, mesh["tp"], {
-        "attention.wq": ColwiseParallel(), "attention.wk": ColwiseParallel(),
-        "attention.wv": ColwiseParallel(), "attention.wo": RowwiseParallel(),
+        "attention.wq": qkv, "attention.wk": qkv,
+        "attention.wv": qkv, "attention.wo": RowwiseParallel(),
         "feed_forward.w1": ColwiseParallel(), "feed_forward.w3": ColwiseParallel(),
         "feed_forward.w2": RowwiseParallel(),
     })
@@ -399,15 +402,15 @@ Reference points (BF16 unless noted):
 | MAI Base 2, 2.8T-total / 80B-active MoE (Oct 2026) | 16k GB200 | 21% (BF16 peak; 89% goodput) |
 | Ai2's next Olmo, 72.6B-total / 4.1B-active MoE (Dec 2026) | 3,072 TPU v4 | ~30% peak (12% before tuning) |
 
-Check the Olmo 3 number yourself: $6 \times 32 \times 10^9 \times 1960 / 989 \times 10^{12} \approx 38\%$ from the $6N$ term alone; adding attention FLOPs at 8,192 tokens brings it to about the reported 41%. The 2026 MoE rows are lower: small active size means little matmul work per byte moved.
+Check the Olmo 3 number yourself: $6 \times 32 \times 10^9 \times 1960 / 989 \times 10^{12} \approx 38\%$ from the $6N$ term alone. Olmo 3 32B has $d_{attn} = 5{,}120$ and a 4,096-token sliding window in 3 of every 4 layers. Count PaLM's attention term only over the keys each query sees (causal mask; at most 4,096 in the 48 sliding layers): it adds about 7%, giving about the reported 41%. The 2026 MoE rows are lower: a small active size means little matmul work per byte moved.
 
-Where the other ~60% goes: communication not hidden behind compute, pipeline bubbles, memory-bound kernels (norms, activations, optimizer step, softmax), recomputation (lowers MFU, not HFU), data loading, stragglers and kernel launch overhead. Tools that move MFU: `torch.compile` for fusion, FlashAttention (FlashAttention-4, Mar 2026, reaches 71% of B200 peak), fused cross-entropy (avoids materializing 2.5 GB logits), low-precision matmuls (M12; Megatron Core's "fastest FP8" Blackwell recipe is MXFP8 with FP8 parameter all-gather; it calls NVFP4 "actively evolving"), communication/computation overlap, and larger micro-batches.
+The other ~60% goes to exposed communication, pipeline bubbles, memory-bound kernels, recomputation, data loading, stragglers and kernel launches. Tools that move MFU: `torch.compile` for fusion, FlashAttention (FlashAttention-4, Mar 2026, reaches 71% of B200 peak), fused cross-entropy (avoids materializing 2.5 GB logits), low-precision matmuls (M12; Megatron Core's "fastest FP8" Blackwell recipe is MXFP8 with FP8 parameter all-gather; it calls NVFP4 "actively evolving"), communication/computation overlap, and larger micro-batches.
 
 ## Fault tolerance and checkpointing
 
 One failed GPU stops a synchronous job. The best public data is from Llama 3 405B: in 54 days on up to 16K H100s there were **466 job interruptions, 419 unexpected**. About 78% of unexpected interruptions were confirmed or suspected hardware issues (GPU problems alone 58.7%). Six were **silent data corruption** (wrong results without a crash). Meta still reached more than 90% effective training time.
 
-Scale that to your run. Llama 3's rate is $419 / 54 / 16{,}384 \approx 4.7 \times 10^{-4}$ unexpected failures per GPU per day. On 2,048 GPUs that is about **0.97 failures per day**, a mean time between failures (MTBF) of ~25 hours.
+Llama 3's rate is $419 / 54 / 16{,}384 \approx 4.7 \times 10^{-4}$ unexpected failures per GPU per day. On 2,048 GPUs that is about **0.97 failures per day**, a mean time between failures (MTBF) of ~25 hours.
 
 **Checkpoint interval.** If writing a checkpoint stalls training for $\delta$ seconds and the MTBF is $M$, Young's (1974) approximation for the interval that minimizes expected lost time is
 
@@ -415,14 +418,9 @@ $$\tau \approx \sqrt{2\,\delta\,M}.$$
 
 With $\delta = 60$ s and $M = 25$ h, $\tau \approx 54$ min. Each failure then costs on average $\tau/2$ of recomputed work plus restart time. A full 32B checkpoint (BF16 weights + FP32 master + two FP32 moments, 14 bytes/param) is about 460 GB, written in parallel as one shard per GPU.
 
-Practices that keep effective training time high:
+Three practices matter most: **sharded, asynchronous checkpoints** (copy the shard to CPU memory in seconds, then write in the background with `torch.distributed.checkpoint.async_save`; Olmo 3 does this), **fast restarts** from pre-warmed spare nodes, and **hang detection** with NCCL watchdogs and the PyTorch NCCL flight recorder. M22 (Running the Cluster) covers procurement, acceptance tests, health checks, on-call, incidents and the loss-spike decision tree.
 
-- **Sharded, asynchronous checkpoints**: copy the shard to CPU memory (seconds), then write to storage in the background (`torch.distributed.checkpoint.async_save`; Olmo 3 does this).
-- **Fast restart**: pre-warmed spare nodes, cached containers, quick NCCL initialization.
-- **Hang detection**: NCCL watchdogs and the PyTorch NCCL flight recorder (Meta's main tool for diagnosing hangs at 16K GPUs).
-- **Health checks and straggler detection**: burn-in tests, removing slow nodes, watching for loss spikes from silent data corruption.
-
-Measure the result as **goodput**, the share of wall-clock time in which training progressed. Late-2026 references: Ai2's next Olmo spent 96.3% of 422 hours in training steps (2.0% on restarts, 1.7% on checkpoints and evals); MAI Base 2 reports 89%.
+Measure the result as **goodput**: useful training GPU-hours divided by paid GPU-hours. Restarts after failures are only one part of the loss; checkpoint stalls, hangs, stragglers, evals and an idle reserved cluster are the others. Plan a first 32B run at goodput 0.80 (range 0.75-0.85). Late-2026 references: Ai2's next Olmo spent 96.3% of 422 hours in training steps (2.0% on restarts, 1.7% on checkpoints and evals); MAI Base 2 reports 89%.
 
 ## Frameworks
 
@@ -431,7 +429,7 @@ Measure the result as **goodput**, the share of wall-clock time in which trainin
 - **DeepSpeed** (Microsoft): the original ZeRO stages, ZeRO-Offload/Infinity (CPU/NVMe offload) and Ulysses.
 - Also: **OLMo-core** (Ai2), **nanotron**/**picotron** (Hugging Face), **MaxText** (JAX/TPU).
 
-For a 30-40B dense model, FSDP2-based stacks (TorchTitan, OLMo-core) and Megatron-Core are both proven. If you train with Muon, check that your stack shards it by whole matrices (above) before you commit.
+For a 30-40B dense model, FSDP2-based stacks (TorchTitan, OLMo-core) and Megatron-Core are both proven. With Muon, check that your stack shards by whole matrices.
 
 ## Worked example: sizing a 32B run
 
@@ -441,39 +439,38 @@ Goal: pretrain a Qwen3-32B-shaped dense model ($N = 32.76$B) on $D = 15$T tokens
 
 $$C = 6ND = 6 \times 32.76 \times 10^9 \times 15 \times 10^{12} = 2.95 \times 10^{24} \text{ FLOPs}.$$
 
-At 40% MFU an H100 delivers $0.40 \times 989 \times 10^{12} = 3.96 \times 10^{14}$ FLOP/s. GPU-hours $= 2.95 \times 10^{24} / 3.96 \times 10^{14} / 3600 \approx 2.07$M. On 2,048 GPUs: ~1,011 hours ≈ **42 days** of pure training (add ~10% for failures and restarts). At \$2 per GPU-hour, about \$4.1M.
+At 40% MFU an H100 delivers $0.40 \times 989 \times 10^{12} = 3.96 \times 10^{14}$ FLOP/s. GPU-hours $= 2.95 \times 10^{24} / 3.96 \times 10^{14} / 3600 \approx 2.07$M. On 2,048 GPUs: ~1,011 hours ≈ **42 days** of pure training. At goodput 0.80 you pay for $2.07\text{M} / 0.80 \approx 2.6$M GPU-hours (~53 days), about \$5.2M at \$2 per GPU-hour. (A first run should plan 35-38% MFU; see M22.)
 
 **2. Model states.** 524 GB in total. Options:
 
 - FSDP (ZeRO-3) over 64 GPUs (8 nodes, HSDP across the 32 groups): 8.2 GB per GPU.
 - TP=8 + ZeRO-1 over DP=256: BF16 weights $2N/8 = 8.2$ GB, BF16 grads 8.2 GB, optimizer $12N/(8 \times 256) = 0.19$ GB, total ~16.6 GB.
 
-**3. Activations per 4,096-token sequence.** ~61 GB without recomputation (too much next to everything else on an 80 GB GPU). Options: full recomputation (~2.7 GB + one layer's ~1 GB working set, +33% FLOPs), or TP=8 + SP (7.6 GB, no recompute).
+**3. Activations per 4,096-token sequence.** ~61 GB without recomputation (too much for an 80 GB GPU). Options: full recomputation (~2.7 GB + one layer's ~1 GB working set, +33% FLOPs), or TP=8 + SP (7.6 GB, no recompute).
 
 **4. Batch layout.** Target global batch ~8M tokens = 2,048 sequences. With TP=8: DP = 256, so 8 sequences per DP rank per step: micro-batch 1, gradient accumulation 8.
 
 **5. Step time and communication (TP=8 + ZeRO-1 layout).**
 
 - Compute per step: $6N \times 8.4 \times 10^6 / (2048 \times 3.96 \times 10^{14}) \approx 2.0$ s.
-- DP gradient sync (reduce-scatter + all-gather of each GPU's 8.2 GB BF16 gradient shard over 256 ranks on IB at 50 GB/s): $2 \cdot \frac{255}{256} \cdot 8.2 / 50 \approx 0.33$ s, overlapped with the last micro-batch's backward. Fine.
-- TP all-reduces: 18.8 GB per GPU per micro-batch over NVLink, ~42 ms vs ~250 ms compute: ~15% if not overlapped. Fine inside a node; impossible across IB.
+- DP sync over 256 ranks on IB at 50 GB/s: reduce-scatter each GPU's 8.2 GB of BF16 gradients ($\frac{255}{256} \cdot 8.2 / 50 \approx 0.16$ s) and, after the optimizer step, all-gather the updated BF16 weights (0.16 s): 0.33 s in total. The last micro-batch's backward is only ~0.17 s (2/3 of 0.25 s): overlap the reduce-scatter with it and prefetch the all-gather into the next forward. Otherwise ~0.16 s (~8% of the step) is exposed.
+- TP all-reduces: 18.8 GB per GPU per micro-batch over NVLink, ~42 ms vs ~250 ms compute: ~17% if not overlapped. Fine inside a node; impossible across IB.
 
-**6. Long-context stage (32K tokens).** Activations grow 8×: ~485 GB per sequence without recompute, ~61 GB with TP=8 + SP. Add CP=2-4 (zig-zag, all-gather K/V, which with 8 KV heads is 1/8 the size of Q) and/or selective recomputation. Attention FLOPs now rival the $6N$ term, so expect lower MFU (Llama 3: 43% → 38%).
+**6. Long-context stage (32K tokens).** Activations grow 8×: ~485 GB per sequence without recompute, ~61 GB with TP=8 + SP. Add CP=2-4 (zig-zag, all-gather K/V: with 8 KV heads, K and V together are 2,048 wide vs Q's 8,192, so 1/4 of Q) and/or selective recomputation. Attention FLOPs now rival the $6N$ term, so expect lower MFU (Llama 3: 43% → 38%).
 
-**7. Reliability.** ~1 unexpected failure per day at Llama 3's rate. Checkpoint hourly with async sharded saves; budget 5-10% of wall-clock for failures.
+**7. Reliability.** ~1 unexpected failure per day at Llama 3's rate. Checkpoint hourly with async sharded saves. Restarts cost perhaps 5-10%, only one part of goodput loss: plan 0.80 overall (M22). A first run can land lower: Olmo 3 used ~0.98M GPU-hours against ~0.72M planned (ratio ~0.73).
 
 Both layouts work for a 32B dense model. FSDP with recomputation is simpler; TP+PP matters more as models and contexts grow. Real reference: Olmo 3 32B's first 5.5T tokens took ~9.5 days on 512 H100s plus ~35 days on 1,024, crash recoveries included.
 
 ## How frontier labs do it
 
-- **DeepSeek-V3 (Dec 2024)**: 2,048 H800s; PP=16 with DualPipe, EP=64, ZeRO-1, no TP, FP8. This "PP + EP + ZeRO-1, little TP" pattern is still common in 2026: Step 3.5 Flash (StepFun, Feb 2026, 196B total / 11B active) used PP=8 (virtual stages), EP=8 and ZeRO-1 on 4,096 H800s; ERNIE 5.0 (Baidu, Feb 2026) used TP=4, PP=12, EP=64, ZeRO-1 and CP.
-- **DeepSeek-V4 (Apr 2026), GLM-5 (Feb 2026), Kimi K3 (Jul 2026)** rewrote ZeRO for Muon (see above). V4 adds two-stage CP for compressed attention up to 1M tokens ([arXiv 2606.19348](https://arxiv.org/abs/2606.19348)); K3 adds "pipeline ZeRO-2" with gradients offloaded to CPU ([arXiv 2607.24653](https://arxiv.org/abs/2607.24653)).
+- **DeepSeek-V3 (Dec 2024)**: 2,048 H800s; PP=16 with DualPipe, EP=64, ZeRO-1, no TP, FP8. The "PP + EP + ZeRO-1, little TP" pattern is still common in 2026: Step 3.5 Flash (StepFun, Feb 2026, 196B total / 11B active) used PP=8 (virtual stages), EP=8 and ZeRO-1 on 4,096 H800s; ERNIE 5.0 (Baidu, Feb 2026) used TP=4, PP=12, EP=64, ZeRO-1 and CP.
+- **DeepSeek-V4 (Apr 2026), GLM-5 (Feb 2026), Kimi K3 (Jul 2026)** rewrote ZeRO for Muon. V4 adds two-stage CP for compressed attention up to 1M tokens ([arXiv 2606.19348](https://arxiv.org/abs/2606.19348)); K3 adds "pipeline ZeRO-2" with gradients offloaded to CPU ([arXiv 2607.24653](https://arxiv.org/abs/2607.24653)).
 - **Mistral Large 4 (autumn 2026)**, 1T total / 52B active: 3,840 GB200s, 36% MFU, 94.1% goodput; wide EP over the NVLink domain, activation offload to the Grace CPU, ZeRO-2. [Technical report](https://huggingface.co/mistralai/Mistral-Large-4-1T-A52B/blob/main/assets/technical_report.pdf)
 - **MAI Base 2 (Microsoft AI, Oct 2026)**, 2.8T total / 80B active, 16k GB200s: MoE-layer MFU rose from 24% to 35%; plan for MoE MFU well below the dense 40%. [Post](https://microsoft.ai/news/frontier-pre-training-at-microsoft-ai/)
-- **EUROPA 952B MoE on JUPITER (Nov 2026)**, 32.8B active, on GH200 nodes with only ~25 GB/s of InfiniBand per GPU: 384-way FSDP, EP=4 inside each node (the all-to-all stays on NVLink), no PP, 65,536-token sequences so compute hides the weight gathers, activations offloaded to Grace memory; 90 → ~1,300 tokens/s per GPU. Watch for FSDP2 side streams holding cached memory (20.9 GiB) the compute stream cannot reuse. [PyTorch blog](https://pytorch.org/blog/training-a-1t-parameter-moe-on-eu-public-infrastructure-with-pytorch-and-torchtitan/)
-- **Meta and NVIDIA on Vera Rubin (Dec 2026)**: an 816B MoE benchmark in TorchTitan on 64 GPUs of one rack (FSDP2 + CP + EP=64, MXFP8, CPU offload) reached 4× the per-GPU throughput of the first GB300 baseline: 2× from software, 2× from Rubin (forced-balanced routing, unlike the baseline).
-- **What NVL72 racks changed**: TP, EP and CP groups can span 72 GPUs, so "TP ≤ 8" becomes "TP and EP inside the NVLink domain".
-- **RL infrastructure is its own distributed system.** DeepSeek's DSec (Sep 2026) runs over 380,000 sandboxes at once ([arXiv 2609.22978](https://arxiv.org/abs/2609.22978)). Thinking Machines (Nov 2026) keeps the same NVFP4 expert numerics from pretraining through RL rollouts. Budget CPUs, sandboxes and rollout GPUs (M17).
+- **EUROPA 952B MoE on JUPITER (Nov 2026)**, 32.8B active, on GH200 nodes with only ~25 GB/s of InfiniBand per GPU: 384-way FSDP, EP=4 inside each node (the all-to-all stays on NVLink), no PP, 65,536-token sequences so compute hides the weight gathers, activations offloaded to Grace memory; 90 → ~1,300 tokens/s per GPU. [PyTorch blog](https://pytorch.org/blog/training-a-1t-parameter-moe-on-eu-public-infrastructure-with-pytorch-and-torchtitan/)
+- **Meta and NVIDIA on Vera Rubin (Dec 2026)**: an 816B MoE in TorchTitan on one 64-GPU rack (FSDP2 + CP + EP=64, MXFP8, CPU offload) ran 4× faster per GPU than the first GB300 baseline.
+- **RL infrastructure is its own distributed system**: DeepSeek's DSec (Sep 2026) runs over 380,000 sandboxes at once ([arXiv 2609.22978](https://arxiv.org/abs/2609.22978)). Budget CPUs, sandboxes and rollout GPUs (M17).
 
 ## Common mistakes and misconceptions
 
@@ -483,16 +480,30 @@ Both layouts work for a 32B dense model. FSDP with recomputation is simpler; TP+
 - "More TP is always better because it splits everything" → TP puts blocking collectives in every layer. Beyond one NVLink domain (8 GPUs on HGX, 72 on NVL72) it is slower than the compute it saves; use PP or FSDP across it.
 - "Pipeline parallelism is free if the model is split evenly" → The bubble is $(p-1)/m$ of ideal time; with too few micro-batches, a deep pipeline wastes most of the step.
 - "High GPU utilization in `nvidia-smi` means good MFU" → It only says a kernel was running. Recomputation, memory-bound kernels and waiting on communication all hide behind 100% "utilization".
-- "ZeRO works with any optimizer" → ZeRO cuts flat buffers through the middle of matrices, which is fine for element-wise Adam but breaks Muon, whose update needs whole matrices. Give ranks whole matrices (DeepSeek-V4, FlexShard) or gather or all-to-all them before Newton-Schulz.
+- "ZeRO works with any optimizer" → ZeRO cuts flat buffers through matrices: fine for element-wise Adam, but Muon's update needs whole matrices. Give ranks whole matrices (DeepSeek-V4, FlexShard) or gather them before Newton-Schulz.
 - "Failures are rare at this scale" → At Llama 3's rate, a 2,048-GPU job has about one unexpected interruption per day. Design checkpoints and restarts in.
 
 ## Lab
 
-**L12 · LLM Sizing Calculator** (`labs/l12_sizing/`). You write the functions behind this lesson's worked example: parameter count for a dense or MoE config, training FLOPs ($6ND$), Chinchilla-optimal tokens, GPU-hours and cost from peak FLOP/s and MFU, model-state memory per GPU for DDP and ZeRO-1/2/3 (16 bytes/param split as 2 + 2 + 12), and KV-cache bytes. Then `plan()` applies them to a Qwen3-32B-shaped run. Its demo uses 36T tokens and \$2.50 per GPU-hour, so its totals (about 5.0M GPU-hours, ~100 days on 2,048 GPUs) exceed the 15T-token example above. Stretch goals add activation memory (the Korthikanti formula), TP/PP degrees and attention FLOPs.
+**L12 · LLM Sizing Calculator** (`labs/l12_sizing/`). You write the functions behind this lesson's worked example: parameter count, training FLOPs ($6ND$), GPU-hours and cost from peak FLOP/s and MFU, model-state memory per GPU for DDP and ZeRO-1/2/3 (2 + 2 + 12 bytes/param), activation memory per GPU (the table above, with no, selective or full recomputation and TP+SP) and KV-cache bytes. `plan()` applies them to a Qwen3-32B-shaped run on 36T tokens (about 5.0M GPU-hours, ~100 days on 2,048 GPUs), more than the 15T-token example above.
 
 ```bash
 uv run pytest tests/labs/test_l12_sizing.py                       # reference solution
 LAB_TARGET=exercise uv run pytest tests/labs/test_l12_sizing.py   # your attempt
+```
+
+**L17 · Parallelism by Hand: DDP, ZeRO and Tensor Parallel** (`labs/l17_parallelism/`). On CPU with `torch.distributed` (gloo), you build this lesson's core pieces: DDP with bucketed all-reduce, ZeRO-1 and ZeRO-3 sharding, and a column/row-parallel MLP, each checked against one process.
+
+```bash
+uv run pytest tests/labs/test_l17_parallelism.py                       # reference solution
+LAB_TARGET=exercise uv run pytest tests/labs/test_l17_parallelism.py   # your attempt
+```
+
+**L19 · FlashAttention, Mixed Precision and Profiling** (`labs/l19_flash_profiling/`). You profile a training step with `torch.profiler`, find a planted data-loader stall and compute MFU from measured FLOPs; you also build tiled FlashAttention and compare bf16 and fp32 accumulation.
+
+```bash
+uv run pytest tests/labs/test_l19_flash_profiling.py                       # reference solution
+LAB_TARGET=exercise uv run pytest tests/labs/test_l19_flash_profiling.py   # your attempt
 ```
 
 ## Read more
@@ -506,35 +517,23 @@ LAB_TARGET=exercise uv run pytest tests/labs/test_l12_sizing.py   # your attempt
 - [Ring Attention with Blockwise Transformers for Near-Infinite Context](https://arxiv.org/abs/2310.01889) — Liu et al., 2023. The ring form of context parallelism.
 - [The Llama 3 Herd of Models](https://arxiv.org/abs/2407.21783) — Llama Team, 2024. Section 3.3: 4D parallelism, MFU, CP and reliability statistics.
 - [DeepSeek-V3 Technical Report](https://arxiv.org/abs/2412.19437) — DeepSeek-AI, 2024. Section 3: DualPipe, EP kernels, memory savings, FP8.
-- [TorchTitan: One-stop PyTorch native solution for production ready LLM pre-training](https://arxiv.org/abs/2410.06511) — Liang et al., 2024. Composable FSDP2/TP/PP/CP; code at [github.com/pytorch/torchtitan](https://github.com/pytorch/torchtitan).
+- [TorchTitan: One-stop PyTorch native solution for production ready LLM pre-training](https://arxiv.org/abs/2410.06511) — Liang et al., 2024. Composable FSDP2/TP/PP/CP on DTensor.
 - [The Ultra-Scale Playbook](https://huggingface.co/spaces/nanotron/ultrascale-playbook) — Hugging Face, 2025. Interactive guide to 5D parallelism with calculators and benchmarks.
-- [Frontier pre-training at Microsoft AI](https://microsoft.ai/news/frontier-pre-training-at-microsoft-ai/) — Microsoft AI, Oct 2026. Real MoE MFU and goodput at 16k GB200s, and all-to-all Muon resharding.
-- [Training a 1T-Parameter MoE on EU public infrastructure](https://pytorch.org/blog/training-a-1t-parameter-moe-on-eu-public-infrastructure-with-pytorch-and-torchtitan/) — EUROPA consortium, PyTorch blog, Nov 2026. FSDP + in-node EP, CPU offload and FlexShard Muon, step by step.
 
 ## Key terms
 
-- **Model states** — Parameters, gradients and optimizer states; 16 bytes/param for mixed-precision Adam.
 - **Activation recomputation** — Discarding forward activations and recomputing them in backward: less memory, more FLOPs.
-- **Collective** — A communication operation over a group of GPUs (all-reduce, reduce-scatter, all-gather, broadcast, all-to-all).
-- **Ring all-reduce** — All-reduce as reduce-scatter + all-gather around a ring; each GPU sends $2(P-1)S/P$ bytes.
 - **Data parallelism (DP/DDP)** — Full model replica per GPU, different data, gradients averaged by all-reduce.
 - **ZeRO-1/2/3** — Sharding optimizer states / + gradients / + parameters across data-parallel ranks.
 - **FSDP / FSDP2** — PyTorch's ZeRO-3; FSDP2 shards parameters as DTensors via `fully_shard`.
-- **HSDP** — Hybrid sharding: FSDP within a group, replication across groups.
-- **Whole-matrix sharding** — Assigning complete weight matrices to ranks so Muon can orthogonalize them.
 - **Tensor parallelism (TP)** — Splitting each weight matrix across GPUs (column then row split), with all-reduces inside every layer.
 - **Sequence parallelism (SP)** — Sharding the non-matmul activations of a TP group along the sequence dimension, at no extra communication.
 - **Pipeline parallelism (PP)** — Splitting layers into stages on different GPUs and streaming micro-batches through them.
 - **Pipeline bubble** — Idle time in a pipeline schedule; $(p-1)/m$ of ideal time for GPipe/1F1B, $(p-1)/(vm)$ interleaved.
-- **1F1B** — Pipeline schedule alternating one forward and one backward per stage, storing at most $p$ micro-batches of activations.
-- **DualPipe** — DeepSeek-V3's bidirectional pipeline schedule that overlaps compute and communication.
 - **Context parallelism (CP)** — Splitting each sequence across GPUs for all layers, exchanging K/V for attention (ring or all-gather).
 - **Expert parallelism (EP)** — Placing MoE experts on different GPUs, with all-to-all dispatch and combine.
-- **Device mesh** — A multi-dimensional grid of GPUs, one axis per parallelism type.
 - **MFU** — Model FLOPs utilization: useful model FLOP/s divided by peak hardware FLOP/s.
 - **HFU** — Hardware FLOPs utilization: like MFU but also counting recomputed FLOPs.
 - **NVLink / InfiniBand** — Fast GPU interconnect inside a node or rack / network between nodes (typically 50 GB/s per GPU).
-- **Silent data corruption** — A hardware fault that produces wrong numbers without crashing.
-- **Goodput** — Share of wall-clock time in which training made progress.
-- **Offloading** — Keeping activations, gradients or optimizer state in CPU memory and moving them to the GPU when needed.
+- **Goodput** — Useful training GPU-hours divided by paid GPU-hours; plan 0.80 for a first run.
 - **MTBF** — Mean time between failures; sets the checkpoint interval via $\tau \approx \sqrt{2\delta M}$.

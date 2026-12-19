@@ -9,22 +9,22 @@
       "prompt": "In SFT you set the labels of system and user tokens to `-100`. What is the main effect of this on training?",
       "options": [
         {
-          "text": "The prompt still conditions every prediction, but the model gets no gradient for generating prompt tokens, so it learns to write replies, not user turns.",
+          "text": "Prompt tokens stay in the input as context but add no loss, so the model learns to write replies, not user turns.",
           "correct": true,
-          "why": "Correct. Masking removes prompt tokens from the loss only; they stay in the input, so the reply is still predicted from the full context."
+          "why": "Correct. Masking removes prompt tokens from the loss only; they stay in the input, so the reply is still predicted from the full context. The model just gets no gradient for generating prompt text."
         },
         {
-          "text": "The model no longer sees the prompt tokens, so each reply is learned without its context.",
+          "text": "The model no longer sees the prompt tokens in attention, so each reply is learned without the question it answers.",
           "correct": false,
           "why": "This confuses the loss mask with the attention mask. `-100` labels change which positions are scored, not what the model can attend to; the prompt is fully visible as context."
         },
         {
-          "text": "It makes training faster because masked tokens skip the forward pass.",
+          "text": "Training gets faster, because masked tokens skip the forward and backward pass and only reply tokens cost compute.",
           "correct": false,
           "why": "Masked tokens still go through the full forward and backward pass because later tokens attend to them. The cost per token is unchanged; only the loss terms are dropped."
         },
         {
-          "text": "It is only needed when the dataset has padding; without padding it changes nothing.",
+          "text": "It matters only when rows have padding; on unpadded rows a loss on prompt tokens is harmless and changes nothing.",
           "correct": false,
           "why": "This mixes up padding masking with prompt masking. Without padding, an unmasked loss still trains the model to generate user and system text and lets a long repeated system prompt dominate the gradient."
         }
@@ -39,22 +39,22 @@
       "prompt": "After SFT with a ChatML template, your model writes a good answer and then keeps going with `user` text and another answer until it hits `max_tokens`. Which data bug is the most likely cause?",
       "options": [
         {
-          "text": "The learning rate was too low, so the model did not learn the answers.",
+          "text": "The learning rate was too low, so the model never learned where an answer ends and kept sampling base-model text.",
           "correct": false,
-          "why": "The answers are good, so the content was learned. A low learning rate would give weak answers, not a specific failure to stop."
+          "why": "Learning rate is a training setting, not a data bug. The answers are good, so the content was learned; at the same learning rate the model would also learn to emit the stop token if it were in the labels."
         },
         {
-          "text": "The `<|im_end|>` token after each assistant reply was given label `-100`, so the model never learned to emit its stop token.",
+          "text": "The `<|im_end|>` after each assistant reply had label `-100`, so the model never learned to emit its stop token.",
           "correct": true,
           "why": "Correct. The end-of-turn token is the model's only way to stop. If it is masked, the model is never trained to produce it and keeps generating."
         },
         {
-          "text": "The user turns were masked, so the model never learned what a user turn looks like.",
+          "text": "The user turns were masked with `-100`, so the model never learned what a user turn looks like or where it begins.",
           "correct": false,
           "why": "Masking user turns is correct practice. The model writing user text here means it fails to stop; it learned user-like text from pretraining, not from SFT labels."
         },
         {
-          "text": "Packing was used, so the model learned to continue into the next document.",
+          "text": "Packing was used, so the model saw one example run straight into the next and learned to keep going after a reply.",
           "correct": false,
           "why": "Correct packing (document mask, restarting positions) does not cause this, and even naive packing would not remove the stop token from the labels. The direct cause is a masked end-of-turn token."
         }
@@ -69,24 +69,24 @@
       "prompt": "You pack three SFT examples into one 4,096-token row for a RoPE model. The attention mask is a correct block-causal (document) mask, but position ids run 0..4095 across the whole row instead of restarting per document. What is the most accurate statement?",
       "options": [
         {
-          "text": "Each document's logits change a lot, because RoPE encodes absolute positions and the second document now sits at positions 1,700+.",
+          "text": "Each document's logits change a lot, because RoPE encodes absolute positions and the second document now sits at positions 1,700 and later instead of near 0.",
           "correct": false,
           "why": "RoPE rotates queries and keys by their positions, but the score $q_i^\\top k_j$ depends only on the offset $i - j$. Inside one masked document all offsets are the same as when it is alone, so a constant shift changes nothing in exact arithmetic."
         },
         {
-          "text": "In exact arithmetic nothing changes, because RoPE scores depend only on $i - j$ within a document; you still restart positions because absolute-position models and padding-free kernels (which find document starts from position-id resets) need it, and BF16 rounding of large angles breaks bit-exact equality.",
+          "text": "Nothing changes in exact math (RoPE scores depend only on $i - j$); restart anyway for absolute-position models, padding-free kernels and BF16 exactness.",
           "correct": true,
-          "why": "Correct. RoPE is relative, so the mask alone prevents leakage and the shift is harmless mathematically. Restarting is still the convention: Hugging Face's padding-free FlashAttention path derives `cu_seqlens` from where position ids restart, learned absolute embeddings need it, and it keeps packed and unpacked runs numerically identical."
+          "why": "Correct. RoPE is relative, so the mask alone prevents leakage and the shift is harmless mathematically. Restarting is still the convention: Hugging Face's padding-free FlashAttention path derives `cu_seqlens` from where position ids restart, learned absolute embeddings need it, and BF16 rounding of the larger angles would otherwise break bit-exact equality between packed and unpacked runs."
         },
         {
-          "text": "The documents now attend to each other through the position ids.",
+          "text": "The documents now leak into each other through the shared position ids, even though the block-causal mask is correct.",
           "correct": false,
           "why": "Position ids never create attention paths; only the mask does. With a correct block-causal mask there is no cross-document attention."
         },
         {
-          "text": "The loss becomes undefined, because cross-entropy needs positions to restart.",
+          "text": "The loss becomes undefined, because the shifted cross-entropy needs positions that restart at 0 in each document.",
           "correct": false,
-          "why": "Cross-entropy does not use position ids at all. The loss is computed normally."
+          "why": "Cross-entropy does not use position ids at all. It compares each logit row with the next token's label, so the loss is computed normally."
         }
       ],
       "explanation": "RoPE applies rotation $R_i$ to the query at position $i$ and $R_j$ to the key at $j$; since $R_i^\\top R_j = R_{j-i}$, the score depends only on the offset. A constant shift of a whole document therefore cancels inside a correctly masked document (only floating-point rounding of the larger angles differs: about $10^{-5}$ to $10^{-4}$ in the FP32 attention scores at a 1,700-token shift, more in BF16). Correct packing still restarts position ids, because (1) models with absolute position embeddings need it, (2) padding-free kernels use position-id resets to find document boundaries, and (3) it keeps packed logits equal to unpacked ones, the test in lab L09."
@@ -99,22 +99,22 @@
       "prompt": "Why does LoRA initialize $B = 0$ and $A$ randomly, rather than both randomly?",
       "options": [
         {
-          "text": "So that $BA = 0$ at step 0 and the adapted model is exactly the pretrained model at the start of fine-tuning.",
+          "text": "So that $BA = 0$ at step 0 and the adapted model starts exactly at the pretrained model.",
           "correct": true,
           "why": "Correct. Fine-tuning then starts from the pretrained function. Because $A$ is random, the gradient for $B$ is nonzero, so training can still move."
         },
         {
-          "text": "Because a zero matrix uses less memory than a random one.",
+          "text": "Because a zero matrix is stored sparsely, so $B$ uses almost no memory until training fills it.",
           "correct": false,
-          "why": "A zero matrix and a random matrix of the same shape use the same memory. The reason is the function at step 0, not storage."
+          "why": "LoRA stores $B$ as an ordinary dense tensor, so a zero matrix and a random matrix of the same shape use the same memory. The reason is the function at step 0, not storage."
         },
         {
-          "text": "So that $A$ and $B$ get identical gradients and train symmetrically.",
+          "text": "So that $A$ and $B$ get identical gradients at step 0 and then train symmetrically.",
           "correct": false,
           "why": "Zero init breaks symmetry on purpose. If both were zero, both gradients would be zero and nothing would train; random $A$ is what makes $B$'s gradient nonzero."
         },
         {
-          "text": "Because $B = 0$ makes the product $BA$ full rank.",
+          "text": "Because $B = 0$ keeps the product $BA$ full rank, so the update can reach any direction.",
           "correct": false,
           "why": "A zero product has rank 0. LoRA's update has rank at most $r$ by construction; initialization does not change that."
         }
@@ -129,22 +129,22 @@
       "prompt": "What is the practical purpose of scaling the LoRA update by $\\alpha / r$?",
       "options": [
         {
-          "text": "It makes the adapter output smaller as $r$ grows, so high-rank adapters always learn more slowly.",
+          "text": "It shrinks the adapter output as $r$ grows, so high-rank adapters always learn more slowly and forget less.",
           "correct": false,
           "why": "The intent is the opposite: to keep the update size roughly constant as $r$ changes. Without the factor, a larger $r$ makes $BAx$ larger at the same learning rate."
         },
         {
-          "text": "It keeps the size of the update, and so the best learning rate, roughly independent of rank, so you can change $r$ without re-tuning.",
+          "text": "It keeps the best learning rate roughly independent of rank, so you can change $r$ without re-tuning.",
           "correct": true,
-          "why": "Correct. With Adam each entry moves by about the learning rate, so $BAx$ grows with $r$; dividing by $r$ cancels that. Thinking Machines found identical early learning curves across ranks with this scaling."
+          "why": "Correct. With Adam each entry moves by about the learning rate, so $BAx$ grows with $r$; dividing by $r$ keeps the update size, and so the best learning rate, roughly constant. Thinking Machines found identical early learning curves across ranks with this scaling."
         },
         {
-          "text": "It is required so that the merged weight $W_0 + BA$ has the same rank as $W_0$.",
+          "text": "It is needed so that the merged weight $W_0 + BA$ keeps the same rank as $W_0$.",
           "correct": false,
           "why": "Scaling by a constant does not change rank. The merge uses $W_0 + \\frac{\\alpha}{r}BA$ simply because that is the trained function."
         },
         {
-          "text": "It converts the adapter from FP32 to BF16 precision.",
+          "text": "It casts the adapter output from FP32 to BF16, so it can be added to the frozen BF16 weights.",
           "correct": false,
           "why": "A scalar multiplier has nothing to do with number format. Precision is set by the dtype of $A$, $B$ and the activations."
         }
@@ -159,7 +159,7 @@
       "prompt": "Late in post-training you add a tool-use skill to your 32B chat model. You have 20k expert demonstrations but no stronger teacher model. Plain SFT on the demonstrations reaches the target tool-use score, but IFEval and MMLU drop. Which change best keeps the new skill while forgetting less?",
       "options": [
         {
-          "text": "Use a 10× lower learning rate and 10× more epochs of SFT, so each step moves the weights less.",
+          "text": "Use a 10× lower learning rate and 10× more SFT epochs, so each step moves the weights less from the base.",
           "correct": false,
           "why": "Forgetting tracks how far the final model sits from the base (KL on the new task), not the step size. SFT still fits someone else's text, so smaller steps over more epochs tend to end up about as far from the base once they reach the target score."
         },
@@ -174,7 +174,7 @@
           "why": "A teacher identical to the student gives zero KL at every token, so there is no signal. Self-distillation works only because the teacher copy sees privileged context (a demonstration or a verified trace) that the student does not."
         },
         {
-          "text": "Self-distillation: the model with a demonstration in context teaches the same model without it, on the student's own samples.",
+          "text": "Self-distillation: the model with a demonstration in context teaches itself without it, on its own samples.",
           "correct": true,
           "why": "Correct. Training on the model's own samples is on-policy, and on-policy updates find a solution close to the base. The demonstration in context gives the teacher copy the information the student lacks, so no reward or bigger model is needed."
         }
@@ -189,22 +189,22 @@
       "prompt": "You will run LoRA SFT on a 32B model. Full fine-tuning would use a peak learning rate of $1 \\times 10^{-5}$. Which setup matches 2025 best practice?",
       "options": [
         {
-          "text": "LoRA on `q_proj` and `v_proj` only, learning rate $1 \\times 10^{-5}$.",
+          "text": "LoRA on `q_proj` and `v_proj` only, as in the original paper, learning rate $1 \\times 10^{-5}$.",
           "correct": false,
           "why": "This copies the 2021 paper's GPT-3 setup. Later work found attention-only LoRA clearly underperforms MLP LoRA for LLM fine-tuning, and LoRA needs a higher learning rate than full fine-tuning."
         },
         {
-          "text": "LoRA on all linear layers including the MLP, learning rate about $1 \\times 10^{-4}$.",
+          "text": "LoRA on all linear layers, MLP included, learning rate about $1 \\times 10^{-4}$.",
           "correct": true,
           "why": "Correct. Target all projections (especially gate/up/down) and use about 10× the full fine-tuning learning rate."
         },
         {
-          "text": "LoRA on the MLP only, learning rate $1 \\times 10^{-6}$, to avoid forgetting.",
+          "text": "LoRA on the MLP only, learning rate $1 \\times 10^{-6}$, to limit forgetting.",
           "correct": false,
           "why": "MLP targets are good, but a learning rate 10× *below* full fine-tuning would barely move the adapter. Forgetting is already limited by the frozen base."
         },
         {
-          "text": "LoRA on the embedding layer only, learning rate $1 \\times 10^{-3}$.",
+          "text": "LoRA on the embedding layer only, learning rate $1 \\times 10^{-3}$, so the body stays untouched.",
           "correct": false,
           "why": "The embedding is a lookup table and holds little of the computation the model needs to adapt. Embedding-only LoRA is used for new tokens, not for SFT."
         }
@@ -219,22 +219,22 @@
       "prompt": "A 7B student trained by SFT on teacher-written reasoning traces does well on the first steps of a problem, but once it makes one small error it rarely recovers. Which method targets this weakness most directly?",
       "options": [
         {
-          "text": "More epochs of SFT on the same teacher traces.",
+          "text": "More epochs of SFT on the same teacher traces, so the correct steps after an error are memorized more firmly.",
           "correct": false,
           "why": "The problem is that the student never trains on its own prefixes. More epochs on teacher prefixes increase memorization, not recovery from the student's own errors."
         },
         {
-          "text": "On-policy distillation: the student samples responses and the teacher scores each token, so the student learns what to do in the states it actually reaches.",
+          "text": "On-policy distillation: the student samples, the teacher scores each token, so it learns in the states it reaches.",
           "correct": true,
           "why": "Correct. This fixes exposure bias: training happens on the student's own (sometimes wrong) prefixes, with dense per-token teacher feedback."
         },
         {
-          "text": "Logit distillation on teacher-generated text with temperature $\\tau = 2$.",
+          "text": "Logit distillation on teacher-generated text with temperature $\\tau = 2$, so each token gets richer soft targets.",
           "correct": false,
           "why": "Soft targets help, but if the text is still teacher-generated, the student still never sees its own mistakes as context. The fix is on-policy sampling, not softer labels."
         },
         {
-          "text": "Model merging of the student with the teacher.",
+          "text": "Merge the student with the teacher's weights, so the student inherits the teacher's ability to recover from errors.",
           "correct": false,
           "why": "Merging needs the same architecture and a shared starting point; a 7B student and a larger teacher cannot be averaged. It also does not address training-distribution mismatch."
         }
@@ -249,7 +249,7 @@
       "prompt": "A code expert and a math expert were both fine-tuned from the same base. You merge them by a plain average $\\theta = \\tfrac{1}{2}(\\theta_{code} + \\theta_{math})$. Why does each skill often come out weaker than in its expert?",
       "options": [
         {
-          "text": "Averaging is task arithmetic with $\\lambda = 0.5$: each task vector is halved, and where the two vectors disagree in sign they partly cancel.",
+          "text": "It is task arithmetic with $\\lambda = 0.5$: each task vector is halved, and opposite-sign entries partly cancel.",
           "correct": true,
           "why": "Correct. $\\tfrac{1}{2}(\\theta_{code} + \\theta_{math}) = \\theta_{base} + 0.5\\tau_{code} + 0.5\\tau_{math}$. Halving plus sign conflicts (interference) cost accuracy; TIES and DARE address the interference."
         },
@@ -259,12 +259,12 @@
           "why": "The question says both share the same base, which is exactly when merging tends to stay in one basin. Different initializations would make the merge fail badly, not just weaken it."
         },
         {
-          "text": "Averaging doubles the norm of the weights, which saturates the activations.",
+          "text": "Averaging doubles the norm of the weights, which saturates the activations and flattens both skills.",
           "correct": false,
           "why": "An average of two vectors has norm at most the larger of the two, never double. Norm blow-up is not the mechanism."
         },
         {
-          "text": "Averaging changes the tokenizer, so code tokens are encoded differently.",
+          "text": "Averaging changes the tokenizer, so code tokens are encoded differently than in the code expert.",
           "correct": false,
           "why": "Merging touches only weights; the tokenizer is shared and unchanged. Models with different tokenizers cannot be merged this way at all."
         }
@@ -279,22 +279,22 @@
       "prompt": "During SFT on a diverse chat set, validation loss (on held-out reference answers) starts rising after epoch 1, while win rates from an LLM judge on held-out prompts keep improving through epoch 3. What should you conclude?",
       "options": [
         {
-          "text": "The judge is broken; validation loss is the ground truth, so stop at epoch 1.",
+          "text": "The judge is broken; validation loss on held-out answers is the ground truth, so keep the epoch-1 checkpoint.",
           "correct": false,
           "why": "Validation loss measures how well the model predicts one specific reference wording. A model can get worse at that while giving better answers. InstructGPT saw exactly this pattern."
         },
         {
-          "text": "The model is under-training; raise the learning rate.",
+          "text": "The model is under-training and the judge is noisy; raise the learning rate and train for more epochs.",
           "correct": false,
-          "why": "Rising validation loss with falling training loss is not under-training. The evidence says the model is fitting its own style better, not failing to learn."
+          "why": "Rising validation loss with falling training loss is not under-training, and a judge that improves steadily over three epochs is not just noise. The evidence says the model is fitting its own style better, not failing to learn."
         },
         {
-          "text": "This is expected: validation loss is a weak proxy in SFT. Choose the checkpoint with generation-based evals, while checking for regressions such as memorized phrasing or lost base skills.",
+          "text": "This is expected: validation loss is a weak proxy in SFT. Pick the checkpoint with generation-based evals.",
           "correct": true,
-          "why": "Correct. InstructGPT's SFT overfit on validation loss after 1 epoch, yet 16 epochs improved RM score and human ratings. Decide with generation-based evals plus capability regression checks."
+          "why": "Correct. InstructGPT's SFT overfit on validation loss after 1 epoch, yet 16 epochs improved RM score and human ratings. Decide with generation-based evals, and check for regressions such as memorized phrasing or lost base skills."
         },
         {
-          "text": "Packing is leaking information between examples, which inflates validation loss.",
+          "text": "Packing is leaking information between examples, which inflates validation loss but not the judge's win rates.",
           "correct": false,
           "why": "Cross-document leakage would affect train and eval alike and would not explain improving judge scores. There is no evidence of a packing bug here."
         }
@@ -319,17 +319,17 @@
           "why": "Correct. With learned or sinusoidal absolute positions a document at offset 1,700 is a different input than at offset 0. (With RoPE alone the shift cancels inside a masked document, but the question asks for every scheme.)"
         },
         {
-          "text": "Label `-100` on the first token of each document, so it is not predicted from the previous document's last token.",
+          "text": "Label `-100` on each document's first token, so it is not predicted from the previous document.",
           "correct": true,
           "why": "Correct. Alone, a document's first token has no prediction target before it; in a packed row the shifted loss would otherwise score it from unrelated context."
         },
         {
-          "text": "Sorting all documents in the row by length, shortest first.",
+          "text": "Sorting the documents in each row by length, shortest first, so attention spans grow in order.",
           "correct": false,
           "why": "The order of documents inside a row does not matter once the mask and positions are correct. Sorting is a bin-packing heuristic for less padding, not a correctness requirement."
         },
         {
-          "text": "Using a separate optimizer step for each document in the row.",
+          "text": "A separate optimizer step for each document in the row, so their gradients never mix.",
           "correct": false,
           "why": "Packing exists so that many documents share one forward/backward pass and one step. Separate steps would undo the speed-up and are not needed for correctness."
         }
@@ -479,22 +479,22 @@
       "prompt": "You have three RL-trained specialists (math+code, agentic coding, chat/instruction following), all trained from the same 32B SFT checkpoint, and you want one model. DeepSeek-V4 and Kimi K3 would not TIES-merge their weights; they would use multi-teacher on-policy distillation (MOPD). What is the main reason, and its main cost?",
       "options": [
         {
-          "text": "The student trains on its own samples and each prompt is scored token by token by its domain's teacher, so every skill gets an exact dense signal and no conflicting weights are averaged; the cost is running teacher forward passes (logits) during training.",
+          "text": "Each domain's teacher scores the student's own samples token by token, so no conflicting weights are averaged; the cost is teacher forward passes during training.",
           "correct": true,
           "why": "Correct. Merging dilutes and interferes when specialists drift apart in RL. MOPD keeps each teacher exact on its domain. DeepSeek-V4 pays for it with teacher scheduling: samples sorted by teacher so at most one teacher head is on the GPU at a time."
         },
         {
-          "text": "MOPD is cheaper than merging, because the teacher logits are computed once offline and reused for the whole run.",
+          "text": "MOPD is cheaper than merging, because the teacher logits are computed once offline and reused for every step of the run.",
           "correct": false,
           "why": "On-policy means the teacher must score the student's *current* samples, which change every step, so teacher logits are computed online. Merging needs no training at all and is the cheaper option."
         },
         {
-          "text": "Weight merging is impossible after RL, because RL changes the tokenizer and architecture.",
+          "text": "Weight merging is impossible after RL, because RL changes the tokenizer and architecture, so only distillation can combine them.",
           "correct": false,
           "why": "RL changes only weights; tokenizer and architecture stay the same. Merging RL experts is possible (Command A's \"RL soup\"); it just loses some of each skill."
         },
         {
-          "text": "MOPD lets the student exceed each teacher on its own domain, which merging cannot.",
+          "text": "MOPD lets the student exceed each teacher on its own domain, which merging cannot; the cost is a longer RL stage afterward.",
           "correct": false,
           "why": "OPD pulls the student toward the teacher; it does not raise the ceiling above the teacher (\"Demystifying On-Policy Distillation\", 2026). To go past the teachers you need more RL."
         }

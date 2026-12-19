@@ -8,7 +8,7 @@
       "prompt": "You read a 2026 open-weight MoE tech report. Which piece of information is it **least** likely to give you?",
       "options": [
         {
-          "text": "The total and active parameter counts",
+          "text": "The total and active parameter counts, often in a config table",
           "correct": false,
           "why": "Almost every report gives these, usually in the first paragraph or a config table (for example DeepSeek-V4-Pro: 1.6T total, 49B active). They are needed to describe the model at all."
         },
@@ -96,7 +96,7 @@
       "prompt": "Report A says its model scores 78.6 on BrowseComp. Report B says its model scores 69.0. What must you check before you conclude that model A is better?",
       "options": [
         {
-          "text": "Nothing: BrowseComp is a fixed benchmark, so the scores are comparable",
+          "text": "Nothing: BrowseComp is a fixed public test set, so any two reported scores are comparable",
           "correct": false,
           "why": "A fixed test set does not mean fixed settings. Qwen3.5 itself scores 69.0 with simple context folding and 78.6 with a discard-all strategy: the same model gives both numbers."
         },
@@ -106,12 +106,12 @@
           "why": "The date is not the issue. Version matters for some benchmarks (Terminal-Bench 2.0 vs 4.0), but the larger effects come from effort level, tool access and context strategy, which are independent of release date."
         },
         {
-          "text": "The effort level, tool access, context-management strategy, harness and benchmark version used in each report",
+          "text": "The effort level, tool access, context strategy, harness and benchmark version of each",
           "correct": true,
           "why": "Right. In 2026 each of these can move scores by 10 points or more. Compare two numbers only when all settings match."
         },
         {
-          "text": "The parameter counts, because a bigger model's score must be discounted",
+          "text": "The parameter counts, because a bigger model's score must be discounted for its size",
           "correct": false,
           "why": "Size matters for cost, not for whether two scores are comparable. A score is a measurement of a system under settings; you compare like with like first, then think about cost."
         }
@@ -126,22 +126,22 @@
       "prompt": "DeepSeek-V3.2's DSA lets each query attend to the top 2,048 earlier tokens chosen by a light indexer. StepFun's Step 5 Preview (2026) uses a DSA-style indexer in its global layers, but it scores **blocks of 8 tokens** and keeps the top 512 blocks (4,096 tokens). What does scoring blocks instead of single tokens buy?",
       "options": [
         {
-          "text": "The global layers become linear attention, so their KV cache stops growing with context",
+          "text": "The global layers become linear attention: blocks are summarized into a fixed-size state, so the KV cache stops growing",
           "correct": false,
           "why": "Selection does not change what is cached: every earlier token still has its keys and values, and the indexer must score all of them. Only a fixed-size state (Gated DeltaNet, KDA) stops the cache from growing."
         },
         {
-          "text": "The global layers turn into a sliding window over the most recent 4,096 tokens",
+          "text": "The global layers turn into a sliding window over the most recent 4,096 tokens, since 512 blocks of 8 cover that span",
           "correct": false,
           "why": "A window is chosen by position. The blocks are chosen by indexer scores, by content, so a block 900K tokens back can still be read. Step 5's local layers are the ones with a (512-token) window."
         },
         {
-          "text": "The indexer and top-k selection handle 8x fewer candidates, so their cost falls about 8x, and each query still reads content-chosen tokens from anywhere in the context",
+          "text": "The indexer and top-k handle 8x fewer candidates, so their cost falls about 8x; selection stays content-based",
           "correct": true,
-          "why": "Right. StepFun reports that block size 8 cuts indexer and top-k cost 8x. Selection stays content-based, as in DSA."
+          "why": "Right. StepFun reports that block size 8 cuts indexer and top-k cost 8x. Selection stays content-based, as in DSA, so each query can still read chosen tokens from anywhere in the context."
         },
         {
-          "text": "The indexer pass becomes O(L), so attention cost is linear in context length end to end",
+          "text": "The indexer pass becomes O(L) instead of O(L^2), so attention cost is linear in context length end to end",
           "correct": false,
           "why": "Each query still scores every earlier block, so the indexer stays O(L^2) in total. Blocks divide that cost by 8; they do not change its order."
         }
@@ -156,22 +156,22 @@
       "prompt": "DeepSeek-V4 interleaves CSA and HCA layers. Which description is correct?",
       "options": [
         {
-          "text": "CSA keeps every token's KV entry and selects the top-k; HCA keeps every token and attends densely",
+          "text": "CSA keeps every token's KV entry and selects the top-k with an indexer; HCA keeps every token and attends densely",
           "correct": false,
           "why": "This describes DSA plus plain dense attention, i.e. V3.2. V4's change is that both layer types compress KV entries first: 4 tokens into one entry in CSA, 128 tokens into one in HCA."
         },
         {
-          "text": "CSA compresses every 4 tokens into one KV entry and then selects the top-k entries; HCA compresses every 128 tokens into one entry and attends to all of them",
+          "text": "CSA merges every 4 tokens into one KV entry, then picks the top-k; HCA merges every 128 tokens and attends to all",
           "correct": true,
           "why": "Right. CSA = compress lightly, then select sparsely. HCA = compress heavily, then attend densely. A 128-token sliding window adds local detail. At 1M tokens this gives V4-Pro about 10% of V3.2's KV cache."
         },
         {
-          "text": "CSA and HCA are two linear-attention variants with fixed-size recurrent states",
+          "text": "CSA and HCA are two linear-attention variants whose fixed-size recurrent states replace the KV cache",
           "correct": false,
           "why": "V4 does not use linear attention. Its KV cache still grows with context length, but much more slowly because of compression. Linear hybrids are the Qwen and Kimi approach."
         },
         {
-          "text": "HCA is used only during training and removed at inference to save memory",
+          "text": "HCA's 128x-compressed entries are used only to speed up training and are removed at inference to save memory",
           "correct": false,
           "why": "Both layer types are part of the served model. The memory saving comes from compression at inference, which is the point of the design."
         }
@@ -215,24 +215,24 @@
       "prompt": "How did DeepSeek's post-training pipeline change from V3.2 to V4?",
       "options": [
         {
-          "text": "V4 dropped RL and went back to SFT on distilled traces only",
+          "text": "V4 dropped RL and went back to SFT on reasoning traces distilled from its specialist models",
           "correct": false,
           "why": "RL is still central: each V4 specialist is trained with SFT and then GRPO. What changed is how the specialists are combined."
         },
         {
-          "text": "V4 replaced RL with offline DPO on human preference pairs",
+          "text": "V4 replaced RL with offline DPO on human preference pairs, scored by a separate scalar reward model",
           "correct": false,
           "why": "The V4 report does not use offline DPO. It handles preferences with a generative reward model (the actor itself, judging with rubrics) inside RL."
         },
         {
-          "text": "V4 trains domain specialists (SFT then GRPO) and distills more than ten of them into one student by on-policy distillation with a full-vocabulary reverse KL",
+          "text": "V4 trains domain specialists (SFT then GRPO), then distills them into one student by on-policy distillation",
           "correct": true,
-          "why": "Right. V3.2 ran one mixed RL stage over all domains. V4 trains specialists separately, then the student samples its own outputs and learns to match the teachers on them."
+          "why": "Right. V3.2 ran one mixed RL stage over all domains. V4 trains specialists separately, then distills more than ten of them into one student: the student samples its own outputs and learns to match the teachers on them (reverse KL over the full vocabulary)."
         },
         {
-          "text": "V4 averaged the weights of its specialist models into one model",
+          "text": "V4 trains domain specialists (SFT then GRPO), then averages their weights into one model (a model soup)",
           "correct": false,
-          "why": "Weight merging (model soups) is the older, cheaper way to combine specialists. V4 uses on-policy distillation, which gives a dense per-token signal on the student's own states."
+          "why": "Weight merging (model soups) is the older, cheaper way to combine specialists, and the specialist step is right. But V4 combines them by on-policy distillation, which gives a dense per-token signal on the student's own states."
         }
       ],
       "explanation": "The 2026 pattern (DeepSeek-V4, Kimi K3, Nemotron 3 Ultra) is: short SFT, specialist RL, then multi-teacher on-policy distillation. M15 teaches the OPD loss; M17 the RL part.",
@@ -261,22 +261,22 @@
       "prompt": "Qwen3 (May 2025) put a thinking and a non-thinking mode in one model. What was the dominant design by late 2026?",
       "options": [
         {
-          "text": "Separate thinking and instruct models, as in Qwen3-2507",
+          "text": "Separate thinking and instruct models, as in Qwen3-2507, because one model doing both modes cost quality",
           "correct": false,
           "why": "The split was a 2025 step, made because one model doing both cost quality. It did not last as the main design."
         },
         {
-          "text": "One model with graded effort levels (for example low / high / max), each level trained as a specialist and merged by on-policy distillation",
+          "text": "One model with graded effort levels, each trained with its own signal, then merged by on-policy distillation",
           "correct": true,
-          "why": "Right. DeepSeek-V4, Kimi K3, Qwen3.8-27B and Mistral Large 4 all ship effort levels in one model; K3 trains 3 effort levels per domain as separate experts and merges them."
+          "why": "Right. DeepSeek-V4 (Non-think / High / Max), Kimi K3 (low / high / max), Qwen3.8-27B and Mistral Large 4 all ship effort levels in one model; K3 trains 3 effort levels per domain as separate experts and merges them."
         },
         {
-          "text": "Thinking always on, with no way to turn it off",
+          "text": "Thinking always on, with the model itself deciding how long to think and no user control over it",
           "correct": false,
           "why": "The 2026 models in this lesson all expose a control (non-think mode, `reasoning_effort`, or effort levels), because users need cheap answers for easy queries."
         },
         {
-          "text": "Thinking moved out of the model into a separate verifier model",
+          "text": "Thinking moved out of the served model into a separate verifier model that checks each answer",
           "correct": false,
           "why": "Verifiers and generative reward models are used in training, but the reasoning itself is still produced by the served model."
         }
@@ -291,12 +291,12 @@
       "prompt": "Which layer layout did Qwen3-Next-80B-A3B introduce, which then became the main Qwen layout in Qwen3.5 and Qwen3.6?",
       "options": [
         {
-          "text": "All layers use full softmax attention with GQA",
+          "text": "All layers use full softmax attention with GQA and QK-norm, as in the Qwen3 dense models",
           "correct": false,
           "why": "That is the Qwen3 layout. Qwen3-Next replaced three of every four attention layers with linear-attention layers."
         },
         {
-          "text": "Alternating dense and 128-token sliding-window attention layers",
+          "text": "Alternating dense and 128-token sliding-window attention layers, with a learned attention sink",
           "correct": false,
           "why": "That is gpt-oss. Sliding windows keep softmax attention but limit its range; Qwen3-Next uses a recurrent linear layer instead."
         },
@@ -306,7 +306,7 @@
           "why": "Right. The 3:1 hybrid keeps a fixed-size state in most layers, so only one layer in four has a growing KV cache. Qwen3.5-397B-A17B uses 15 x (3 GDN + 1 gated attention)."
         },
         {
-          "text": "Mamba-2 layers interleaved with MoE and a few attention layers",
+          "text": "Mamba-2 state-space layers interleaved with MoE layers and a few full-attention layers",
           "correct": false,
           "why": "That is NVIDIA's Nemotron 3 family. Qwen uses Gated DeltaNet, a different linear sequence mixer."
         }
@@ -321,22 +321,22 @@
       "prompt": "Mistral Large 4's first design cut the KV cache 16x (sliding windows, cross-layer KV sharing, YOCO) with negligible perplexity loss. What did they find, and what is the lesson for your own model?",
       "options": [
         {
-          "text": "The design was fine; they removed it only to simplify the code",
+          "text": "The design was fine on every eval they ran; they removed the sliding windows only to simplify the serving code",
           "correct": false,
           "why": "The report says the opposite: SFT on intermediate checkpoints showed poor agentic scores (SWE-bench, BrowseComp), which they named the 'agentic penalty'."
         },
         {
-          "text": "Perplexity rose sharply later in training, so they reverted",
+          "text": "Long-document perplexity rose sharply in the second pretraining phase, so they reverted. Lesson: track long-context loss, not only average loss",
           "correct": false,
-          "why": "Perplexity and knowledge benchmarks stayed as expected. That is the point: the problem was invisible to the usual pretraining metrics."
+          "why": "The report says perplexity loss was negligible; the design was not reverted for a loss problem. That is the point: the problem was invisible to the usual pretraining metrics and showed up only after SFT on agentic, long-context tasks."
         },
         {
-          "text": "Agentic, long-context tasks after SFT were much worse; they did model surgery back to (almost) full attention, then converted to DSA. Lesson: judge attention layouts on long-context and post-SFT agentic evals, not on loss",
+          "text": "Post-SFT agentic and long-context scores were much worse, so they did model surgery. Lesson: judge layouts on those evals, not on loss",
           "correct": true,
-          "why": "Right. Models with equal language-modeling loss can differ a lot on agentic tasks. MiniMax-M2 found the same with a sliding-window hybrid (RULER-128K 72.0 vs 90.0)."
+          "why": "Right. Before the second pretraining phase they removed the sliding windows and cross-layer KV sharing (kept YOCO), trained on, and later converted to DSA. Models with equal language-modeling loss can differ a lot on agentic tasks. MiniMax-M2 found the same with a sliding-window hybrid (RULER-128K 72.0 vs 90.0)."
         },
         {
-          "text": "The design failed only because of a kernel bug in YOCO",
+          "text": "The design failed only because of a kernel bug in YOCO; once it was fixed, the 16x KV cut held on every eval",
           "correct": false,
           "why": "They kept YOCO in the final model. The regression came from too little attention capacity at long range (sliding windows and KV sharing), not from a bug."
         }
@@ -351,22 +351,22 @@
       "prompt": "MiniMax-M2 and Mistral Large 4 dropped sliding-window layouts after agentic and long-context losses. Yet MiMo-V2-Flash, Step 3.5 Flash, Beam and Amazon Ergo all ship 128- to 512-token windows in 2026. Which conclusion fits the evidence best?",
       "options": [
         {
-          "text": "Sliding windows always hurt agentic tasks; the newer models simply accept the loss to get cheaper serving",
+          "text": "Sliding windows always hurt agentic tasks; the newer models simply accept that loss in exchange for a much smaller KV cache",
           "correct": false,
           "why": "This generalizes two negative results to every layout. MiMo-V2-Flash's 32B ablation found SWA-128 with a learned sink at or above all-global attention, including on the MRCR long-context test (34.4 vs 32.5), so there was no loss to accept."
         },
         {
-          "text": "Windows must be large to be safe, so 512 tokens or more fixes the problem",
+          "text": "Windows must be large to be safe, so 512 tokens or more fixes the agentic and long-context problem",
           "correct": false,
           "why": "Intuitive but wrong here: in MiMo's ablation the 512-token window with a sink fell to 19.6 on MRCR, far below the 128-token window (34.4). Window size is not a monotonic safety knob."
         },
         {
-          "text": "The outcome depends on the configuration: a learned sink or output gate made a 128-token window work in MiMo's ablation, so copy a proven layout exactly and still re-test it at 128K and on agentic tasks after SFT",
+          "text": "It depends on the configuration (sink or gate, window size, extra KV cuts); copy a proven layout, then re-test it at 128K and after SFT",
           "correct": true,
-          "why": "Right. The sink (or gate), the window size, and extra KV cuts (Mistral also used cross-layer KV sharing) decide the result, and only long-context and post-SFT agentic evals reveal it."
+          "why": "Right. A learned sink or output gate made a 128-token window work in MiMo's ablation. The sink (or gate), the window size, and extra KV cuts (Mistral also used cross-layer KV sharing) decide the result, and only long-context and post-SFT agentic evals reveal it."
         },
         {
-          "text": "Short-context benchmarks such as MMLU are enough to choose a layout, as long as a sink is used",
+          "text": "Short-context benchmarks such as MMLU are enough to choose a layout, as long as every sliding-window layer has a learned sink",
           "correct": false,
           "why": "MiMo's SWA-512 with a sink matched on MMLU (58.3) yet collapsed on long context. Judging on short-context scores is exactly the trap Mistral Large 4 and MiniMax-M2 describe."
         }
@@ -381,7 +381,7 @@
       "prompt": "Which of these do 2025-2026 closed-lab system or model cards (Anthropic, OpenAI, Google) disclose? Select all that apply.",
       "options": [
         {
-          "text": "Parameter counts of the flagship models",
+          "text": "Total and active parameter counts of the flagship models, to help users size deployments",
           "correct": false,
           "why": "Anthropic, OpenAI and Google did not disclose parameter counts. Numbers you see online for their models are rumors or guesses from price and speed; write 'not disclosed'. The 2026 exceptions among closed labs are other companies: Microsoft (MAI Base 2: 2.8T total / 80B active) and xAI (a '1.5T-scale' Grok family)."
         },
@@ -401,7 +401,7 @@
           "why": "Correct. Cards list data categories (public web, public and private datasets, opted-in user data, synthetic data) and processing steps, plus a cutoff date, but no token counts or mixes."
         },
         {
-          "text": "The RL algorithm and its hyperparameters",
+          "text": "The RL algorithm and its hyperparameters, since the cards describe reasoning training",
           "correct": false,
           "why": "Cards say that RL is used (for reasoning, with effort levels) and describe reward-hack monitoring, but not the algorithm or hyperparameters. Those details come only from open reports."
         }
@@ -416,22 +416,22 @@
       "prompt": "Why is Meta's Muse Glimmer 30B (August 2026) one of the published blueprints for this guide's target?",
       "options": [
         {
-          "text": "It is a 1T-parameter MoE that can be pruned to 30B",
+          "text": "It is a 1T-parameter MoE whose experts can be pruned down to a dense 30B model with little loss",
           "correct": false,
           "why": "Muse Glimmer is a dense 29.6B model trained at that size. Pruning a large model is a different technique (for example Ministral 3's cascade distillation)."
         },
         {
-          "text": "It is a dense ~30B model with a full published recipe: 3:1 local:global attention with a 2,048-token window, gated attention, distillation pretraining from a larger teacher, and a speculative drafter",
+          "text": "It is a dense ~30B model with a published recipe: 3:1 local:global and gated attention, distillation pretraining, a drafter",
           "correct": true,
-          "why": "Right. It matches the learner's size and documents architecture, pretraining (KL to the teacher's top-256 logits for 95% of training), mid-training, post-training and serving."
+          "why": "Right. It matches the learner's size and documents architecture (a 2,048-token local window, gated attention), pretraining (KL to the teacher's top-256 logits for 95% of training), mid-training, post-training and serving (a DFlash block-diffusion drafter)."
         },
         {
-          "text": "It is the only model trained without any distillation",
+          "text": "It is the only open 30B model pretrained purely on cross-entropy, with no distillation from a teacher, so its recipe is clean to copy",
           "correct": false,
           "why": "The opposite: its pretraining is mostly logit distillation from Muse Spark, with cross-entropy only for the last 5%."
         },
         {
-          "text": "It uses a linear-attention hybrid like Qwen3.5",
+          "text": "It uses a 3:1 linear-attention hybrid like Qwen3.5, so its KV cache stays small at long context",
           "correct": false,
           "why": "All its layers use softmax attention; three of four are local (2,048-token window) and one is global. Qwen4-35B-A3B is the linear-hybrid blueprint at this size."
         }
@@ -451,7 +451,7 @@
           "why": "Right. A lookup of hashed bigrams and trigrams is almost free in compute. The table is large, but the Qwen4 README says it can be offloaded to host memory with asynchronous prefetching."
         },
         {
-          "text": "Faster attention at long context, because the table replaces the KV cache",
+          "text": "Faster attention at long context, because the table stores n-gram keys and values and replaces most of the KV cache",
           "correct": false,
           "why": "The table is indexed by local token n-grams, not by position in a long context. Long-context cost is handled by Gated DeltaNet and Qwen Sparse Attention."
         },
@@ -461,7 +461,7 @@
           "why": "The tokenizer is unchanged. The n-gram table is an extra embedding injected at layer 2; it does not change how text is split into tokens."
         },
         {
-          "text": "More active expert FLOPs, which raises quality at proportionally higher compute",
+          "text": "More active expert FLOPs per token, like turning on more MoE experts, which raises quality at a proportionally higher training and serving cost",
           "correct": false,
           "why": "This mixes up the two sparsity axes. MoE is conditional compute (more FLOPs if you activate more experts); N-gram tables are conditional memory (more parameters, almost no FLOPs)."
         }

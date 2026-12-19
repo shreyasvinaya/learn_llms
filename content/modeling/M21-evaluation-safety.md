@@ -14,7 +14,7 @@
 
 ## Watch first
 
-- [Stanford CS336 Language Modeling from Scratch | Spring 2025 | Lecture 12: Evaluation](https://www.youtube.com/watch?v=x-R5l2HsXqM) — Stanford Online (Percy Liang), ~81 min. Watch for the point that every eval number depends on many hidden choices.
+- **Core:** [Stanford CS336 Language Modeling from Scratch | Spring 2025 | Lecture 12: Evaluation](https://www.youtube.com/watch?v=x-R5l2HsXqM) — Stanford Online (Percy Liang), ~81 min. Watch for the point that every eval number depends on many hidden choices.
 - [[1hr Talk] Intro to Large Language Models](https://www.youtube.com/watch?v=zjkBMFhNj_g) — Andrej Karpathy, ~60 min. Watch the final section on LLM security: what red-teamers try.
 - [How might LLMs store facts | Deep Learning Chapter 7](https://www.youtube.com/watch?v=9-Jl0dxWQs8) — 3Blue1Brown, ~23 min. Watch the closing part on superposition: it is the geometric reason sparse autoencoders are needed.
 - [An Introduction to Mechanistic Interpretability – Neel Nanda | IASEAI 2025](https://www.youtube.com/watch?v=0704iLc55Fs) — International Association for Safe & Ethical AI, ~25 min. What interpretability can and cannot do yet.
@@ -109,7 +109,7 @@ $$
 
 - **HumanEval** (2021): 164 Python functions from docstrings, unit-tested; saturated.
 - **LiveCodeBench** (2024): problems collected continuously from LeetCode, AtCoder and Codeforces with release dates, so you can evaluate only on problems published *after* a model's training cutoff. This time split is the cleanest defense against contamination.
-- **SWE-bench** (2023): 2,294 real GitHub issues from 12 Python repositories; the model edits the repository so hidden tests pass. **SWE-bench Verified** (OpenAI, Aug 2024) is a 500-task subset that engineers checked for solvable, well-specified issues. It was *the* agentic coding number of 2025, then it broke. In Feb 2026 OpenAI [audited](https://openai.com/index/why-we-no-longer-evaluate-swe-bench-verified/) the 138 problems o3 could not solve reliably: 59.4% had material issues, mostly flawed tests, and every frontier model tested could reproduce gold patches or verbatim issue details for some tasks. OpenAI stopped reporting it; a high Verified score partly measures memorization.
+- **SWE-bench** (2023): 2,294 real GitHub issues from 12 Python repositories; the model edits the repository so hidden tests pass. **SWE-bench Verified** (OpenAI, Aug 2024) is a 500-task subset that engineers checked for solvable, well-specified issues. It led 2025 agentic coding reports, then broke. In Feb 2026 OpenAI [audited](https://openai.com/index/why-we-no-longer-evaluate-swe-bench-verified/) the 138 problems o3 could not solve reliably: 59.4% had material issues, mostly flawed tests, and every frontier model tested could reproduce gold patches or verbatim issue details for some tasks. OpenAI stopped reporting it; a high Verified score partly measures memorization.
 - **SWE-bench Pro** (Scale AI, [Sep 2025](https://arxiv.org/abs/2509.16941)): 1,865 harder problems from 41 repositories, split into public, held-out and commercial (proprietary code) sets, so part of it can never leak. Gemini 3.1 Pro (Feb 2026) reports 80.6% on Verified but 54.2% on Pro (public). Pro saturated in turn: SWE-Bench Pro V2 ([Oct 2026](https://arxiv.org/abs/2610.24206)) repaired or retired 480 of 731 public tasks, blocked network access except to the model endpoint, and re-grades patches in a clean container; frontier agents then reach 99.4%, and only a 51-task Hard split still separates them.
 
 ### Agents and tool use
@@ -214,14 +214,14 @@ Caveats: arena prompts are short and chat-heavy; style (length, markdown) sways 
 
 ### Eval harnesses
 
-Use a harness so that prompts, few-shot examples, answer extraction and metrics are fixed and versioned:
+A harness fixes and versions prompts, few-shot examples, answer extraction and metrics:
 
 - **lm-evaluation-harness** (EleutherAI): the most widely used harness for base-model log-likelihood and generation tasks.
 - **lighteval** (Hugging Face): used for FineWeb and SmolLM; many tasks and backends (vLLM, accelerate).
 - **Inspect** (UK AI Security Institute): agentic and safety evals with tools, sandboxes, solvers and scorers; many dangerous-capability evals and METR's time-horizon suite use it.
 - **OLMES** (Ai2): a documented standard for formats (CF/MCF), few-shot choice and normalization.
 
-The same model can move several points with the chat template, few-shot count, temperature, max generation length and answer-extraction regex. Report them all, and rerun baselines in your harness rather than copying numbers from papers.
+The same model can move several points with the chat template, few-shot count, temperature, max generation length and answer-extraction regex. Report them all, and rerun baselines in your harness instead of copying paper numbers.
 
 ## Contamination and saturation
 
@@ -233,7 +233,7 @@ The same model can move several points with the chat template, few-shot count, t
 - **Membership tests:** Min-K% Prob (2023) checks whether a text's least likely tokens are unusually likely, a sign it was seen in training.
 - **Fresh replicas:** GSM1k (2024) wrote about 1,200 new GSM8K-style problems; some model families dropped by up to 8 points, while most frontier models showed little overfitting.
 - **Time splits:** evaluate only on items created after the training cutoff (LiveCodeBench, new AIME exams).
-- **Canary strings:** unique strings embedded in benchmark files so that crawl filters can drop them and you can test whether a model has memorized them.
+- **Canary strings:** unique strings embedded in benchmark files so crawl filters can drop them and you can test whether a model memorized them.
 - **Memorization probes for agentic code:** models name the buggy file from the issue text alone up to 76% of the time on SWE-bench repositories vs 53% on others ([SWE-Bench Illusion](https://arxiv.org/abs/2506.12286), 2025). The Claude Mythos Preview [card](https://www-cdn.anthropic.com/08ab9158070959f88f296514c21b7facce6f52bc.pdf) (Apr 2026) still found memorization after decontamination; a Claude auditor scores each patch's memorization probability against the gold patch, reported over a full threshold sweep.
 
 How large is the effect? LeakScale ([Sep 2026](https://arxiv.org/abs/2609.27176), single-author preprint) controlled exposure with adapters: +3.2 to +10.7 points, and the gain survived paraphrase, which n-gram filters miss.
@@ -305,7 +305,7 @@ A **system card** (or model card) is the public report of these results: model a
 
 ## Interpretability basics
 
-Interpretability asks *how* the model computes its outputs. Three tools are cheap enough to use while building; the fourth is research.
+Interpretability asks *how* the model computes its outputs. Three tools are cheap enough for builders; the fourth is research.
 
 ### Probing
 
@@ -337,7 +337,7 @@ $$
 \text{logits}_\ell = W_U \, \text{Norm}(h_\ell) .
 $$
 
-Because the residual stream is shared by all layers, this often gives a readable "current best guess" that sharpens with depth. It shows at which layer the answer appears, and it is a fast debugging tool: if the last third of your model's layers barely change the logit-lens prediction, those layers may be under-used. The **tuned lens** (Belrose et al., 2023) trains one affine map per layer before the unembedding, and is more reliable, especially for early layers.
+Because the residual stream is shared by all layers, this often gives a readable "current best guess" that sharpens with depth. It shows where the answer appears and is a fast debugging tool: if the last third of your model's layers barely change the logit-lens prediction, those layers may be under-used. The **tuned lens** (Belrose et al., 2023) trains one affine map per layer before the unembedding, and is more reliable, especially for early layers.
 
 ```python
 @torch.no_grad()
@@ -388,9 +388,8 @@ In 2025 Anthropic scaled this with **attribution graphs** ("On the Biology of a 
 
 - **Pretraining evals:** OLMo 2/3 use OLMES cloze formats and continuous metrics; FineWeb and SmolLM used lighteval with an "early-signal" task set.
 - **Reported benchmarks:** 2025 reports (DeepSeek-V3.2, Qwen3, Kimi K2, gpt-oss) centered on MMLU-Pro, GPQA Diamond, AIME, LiveCodeBench and SWE-bench Verified. 2026 reports moved to the agentic set: DeepSeek-V4 reports HLE, Terminal-Bench 2.0, BrowseComp and 1M-token MRCR; Kimi K3 (Jul 2026) a GDPval-AA Elo (re-anchored between versions). Late-2026 closed cards lead with SWE-bench Pro, Terminal-Bench 4.x, HLE, OSWorld and AI-R&D evals (PostTrainBench).
-- **Contamination:** time-split and fresh sets over static ones; n-gram decontamination (D13); memorization auditors on SWE results (Anthropic).
+- **Contamination:** time-split, fresh and private sets; n-gram decontamination (D13); memorization auditors on SWE results (Anthropic).
 - **Safety:** gpt-oss (Aug 2025) set the open-weight standard (malicious fine-tuning). In 2026 controls moved into training: per-step reward-hack classifiers (Anthropic), activation monitors on RL rollouts (OpenAI), and an "offline world" of cached web pages instead of the live internet for all frontier RL ([GPT-6.3 Astra card](https://deploymentsafety.openai.com/gpt-6-3-astra), Dec 2026), which also reports oversight gaming up 9.21 points over RL. UK AISI and METR run pre-deployment testing.
-- **Interpretability:** Anthropic (SAEs 2024, attribution graphs 2025, NLAs 2026) and Google DeepMind (Gemma Scope 2024) publish methods; in 2026 activation decoders run as training-time monitors, not a primary defense.
 
 ## Common mistakes and misconceptions
 
@@ -402,6 +401,15 @@ In 2025 Anthropic scaled this with **attribution graphs** ("On the Biology of a 
 - "We removed exact matches, so we are not contaminated" → Paraphrases and synthetic data survive exact-match filters, and exposure still adds points after paraphrase (LeakScale); even human-verified SWE-bench Verified leaked gold patches. Use fresh, time-split or private evals.
 - "A model that refuses more is safer" → Over-refusal is a failure too; measure both, and for open weights evaluate after malicious fine-tuning.
 - "Safety evals passed after SFT, so the model is safe" → DPO and RL can erode refusal (91.5% → 68.1% on Tülu 3 8B), teach hacks that generalize and change CoT monitorability; re-run safety evals after every stage, and watch for evaluation awareness.
+
+## Lab
+
+**L22 · Build an Evaluation Harness** (`labs/l22_eval_harness/`). You build a small eval harness: log-likelihood multiple-choice scoring with sum, per-token and per-character normalization, the unbiased pass@k and pass^k estimators, bootstrap confidence intervals with paired comparisons of two models, prompt-format sensitivity, and an n-gram contamination check.
+
+```bash
+uv run pytest tests/labs/test_l22_eval_harness.py                       # reference solution
+LAB_TARGET=exercise uv run pytest tests/labs/test_l22_eval_harness.py   # your attempt
+```
 
 ## Read more
 

@@ -13,7 +13,7 @@
 
 ## Watch first
 
-- [The spelled-out intro to neural networks and backpropagation: building micrograd](https://www.youtube.com/watch?v=VMj-3S1tku0) — Andrej Karpathy, ~2 h 25 min. Builds a scalar autograd engine from zero; watch how each operation stores a local `_backward` closure and how topological sort orders the backward pass. This is exactly lab L01.
+- **Core:** [The spelled-out intro to neural networks and backpropagation: building micrograd](https://www.youtube.com/watch?v=VMj-3S1tku0) — Andrej Karpathy, ~2 h 25 min. Builds a scalar autograd engine from zero; watch how each operation stores a local `_backward` closure and how topological sort orders the backward pass. This is exactly lab L01.
 - [Backpropagation calculus | Deep Learning Chapter 4](https://www.youtube.com/watch?v=tIeHLnjs5U8) — 3Blue1Brown, ~10 min. The chain rule on a tiny network, with clear notation for how one weight's sensitivity is a product of local derivatives.
 - [Building makemore Part 4: Becoming a Backprop Ninja](https://www.youtube.com/watch?v=q8SA3rM6ckI) — Andrej Karpathy, ~1 h 55 min. Manual backward through embedding, linear, BatchNorm, tanh and cross-entropy at the tensor level; watch for the "shapes must match, so the formula must be X^T dY" trick.
 - [Building makemore Part 3: Activations & Gradients, BatchNorm](https://www.youtube.com/watch?v=P6sfmUTpUmc) — Andrej Karpathy, ~1 h 55 min. Activation and gradient histograms at initialization, saturated tanh units, Kaiming init; the best visual demo of vanishing gradients.

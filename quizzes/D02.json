@@ -8,9 +8,9 @@
       "prompt": "You are building the main English web corpus for a 32B model from Common Crawl. Which file type should you extract text from?",
       "options": [
         {
-          "text": "WARC, re-extracting text from the raw HTML with a good extractor",
+          "text": "WARC, re-extracting the text from the raw HTML",
           "correct": true,
-          "why": "Right. WARC has the full HTML, so you control extraction and keep structure (code blocks, tables, math). FineWeb measured a better model from trafilatura-on-WARC than from WET."
+          "why": "Right. WARC has the full HTML, so you control extraction with a good extractor and keep structure (code blocks, tables, math). FineWeb measured a better model from trafilatura-on-WARC than from WET."
         },
         {
           "text": "WET, because it is already plain text and 8% of the size",
@@ -18,12 +18,12 @@
           "why": "Convenience is the trap. WET text keeps menus and boilerplate and loses structure; it is fine for quick experiments but measurably worse for the main corpus."
         },
         {
-          "text": "WAT, because it has the metadata and links",
+          "text": "WAT, because it holds each page's metadata, headers and links",
           "correct": false,
           "why": "WAT holds JSON metadata (headers, meta tags, links), not the page text. It is useful for link graphs and URL analysis, not as a text source."
         },
         {
-          "text": "The CDXJ index, because it lists every URL",
+          "text": "The CDXJ index, because it lists every URL in the crawl",
           "correct": false,
           "why": "The index tells you where records are (file and byte offsets); it contains no page content. You use it to fetch specific WARC records, not as a corpus."
         }
@@ -97,12 +97,12 @@
       "prompt": "Your team plans an open-weight 32B release. One engineer wants to (a) collect reasoning traces from a closed frontier model's API as SFT data and (b) use the same API as the grader (reward model) for RL. What should the data policy say?",
       "options": [
         {
-          "text": "Neither: both use closed-model outputs, which provider terms forbid for building competing models; in 2026 such campaigns were detected and publicly attributed, and closed APIs now protect their reasoning",
+          "text": "Neither: provider terms forbid using closed-model outputs, grades included, to build competing models",
           "correct": true,
-          "why": "Right. Traces and grades are both model outputs. Anthropic (Feb 2026) named labs that harvested Claude's reasoning and rubric grading 'as a reward model for reinforcement learning', and OpenAI and Anthropic both added technical defenses later in 2026. Use open-weight models whose licences allow it."
+          "why": "Right. Traces and grades are both model outputs, and provider terms forbid using them to build competing models. Anthropic (Feb 2026) named labs that harvested Claude's reasoning and rubric grading 'as a reward model for reinforcement learning'; such campaigns were detected and publicly attributed, and OpenAI and Anthropic both added technical defenses to protect reasoning later in 2026. Use open-weight models whose licences allow it."
         },
         {
-          "text": "(a) is risky, but (b) is fine because a grade is a number, not copied text",
+          "text": "(a) is risky, but (b) is fine, because a grade is only a number and copies none of the model's text",
           "correct": false,
           "why": "The misconception is that only copied text counts. A grade or preference is still an output of the service, used to build your model. Anthropic named reward-model use explicitly in its February 2026 report."
         },
@@ -112,7 +112,7 @@
           "why": "The format does not change the terms: summaries are outputs too. Anthropic also reports (Oct 2026) that summarized reasoning is less useful for distillation than full traces, so you would take the legal risk for less benefit."
         },
         {
-          "text": "Both are fine if requests are spread over many accounts so that no single account hits rate limits",
+          "text": "Both are fine if the requests are spread over many accounts so that no single account hits its rate limits",
           "correct": false,
           "why": "This is the detected pattern, not a safe harbour. Anthropic found about 24,000 fraudulent accounts and proxy networks by volume concentration, repeated prompt structure and synchronized traffic, and named the labs behind them."
         }
@@ -152,22 +152,22 @@
       "prompt": "FineWeb is released under ODC-BY and DCLM-Baseline under CC-BY-4.0. What do these licenses give you?",
       "options": [
         {
-          "text": "Rights in the compilation (selection, metadata); each web page inside keeps its own copyright, and Common Crawl's terms still apply",
+          "text": "Rights in the compilation only (selection, metadata); each page inside keeps its own copyright",
           "correct": true,
-          "why": "Right. The dataset authors can only license what they own: their selection and annotations, not the underlying pages."
+          "why": "Right. The dataset authors can only license what they own: their selection and annotations, not the underlying pages. Common Crawl's terms of use still apply on top."
         },
         {
-          "text": "Full rights to every document inside, for any purpose",
+          "text": "Full rights to every document inside, for any purpose, because the authors released the whole dataset openly",
           "correct": false,
           "why": "This is the most common misreading. The authors do not own the web pages, so they cannot license them. Only corpora like Common Pile, where every document is openly licensed or public domain, give rights in the content."
         },
         {
-          "text": "Nothing; these licenses do not apply to datasets",
+          "text": "Nothing; these licenses are written for software and creative works, not for datasets",
           "correct": false,
           "why": "ODC-BY is written for databases and CC-BY-4.0 covers databases too. They do apply, but to the compilation, with an attribution requirement."
         },
         {
-          "text": "Permission to train, but only for non-commercial models",
+          "text": "Permission to train on the content, but only for non-commercial models and research",
           "correct": false,
           "why": "Neither ODC-BY nor CC-BY has a non-commercial clause; that is CC-BY-NC. The real limit is not commercial use but that the content's own copyright is untouched."
         }
@@ -182,9 +182,9 @@
       "prompt": "What is the main engineering lesson of Bartz v. Anthropic (2025)?",
       "options": [
         {
-          "text": "How you acquire data matters: training on lawfully bought books was held fair use, but downloading pirated copies was not",
+          "text": "Acquisition matters: training on lawfully bought books was fair use; downloading pirated copies was not",
           "correct": true,
-          "why": "Right. The court split acquisition from training. The piracy part led to a $1.5B settlement, approved in July 2026."
+          "why": "Right. The court split acquisition from training: how you acquire data matters as much as what you do with it. The piracy part led to a $1.5B settlement, approved in July 2026."
         },
         {
           "text": "All training on copyrighted books is illegal in the US",
@@ -192,7 +192,7 @@
           "why": "The opposite holding on training: the court found training on lawfully acquired books 'exceedingly transformative' and fair use. The liability came from the pirated copies."
         },
         {
-          "text": "Any data is safe once it has been used for training, because training is transformative",
+          "text": "Any data is safe once it has been used for training, because training itself is transformative and so fair use",
           "correct": false,
           "why": "Transformative training did not cure the pirated acquisition. Where the copies came from is judged on its own."
         },
@@ -247,7 +247,7 @@
           "why": "Right. robots.txt controls future crawls only; archived data is not removed. You decide whether to apply today's opt-outs to old crawls."
         },
         {
-          "text": "robots.txt is technically enforced, so a non-compliant crawler cannot fetch the pages",
+          "text": "robots.txt is technically enforced by web servers, so a non-compliant crawler cannot fetch the blocked pages",
           "correct": false,
           "why": "robots.txt is a voluntary convention (RFC 9309). Nothing technical stops a crawler that ignores it; enforcement comes from law, reputation and services like Cloudflare's bot blocking."
         },
@@ -262,12 +262,12 @@
           "why": "Right. It is a separate control token so sites can separate search indexing from AI training."
         },
         {
-          "text": "The IETF AIPREF draft lets a site state a per-use preference such as `train-ai=n, search=y`, but in December 2026 it is still an Internet-Draft, so you also keep honouring `Disallow`",
+          "text": "The IETF AIPREF draft adds per-use preferences such as `train-ai=n, search=y`, but it is still a draft, so you also keep honouring `Disallow`",
           "correct": true,
-          "why": "Right. AIPREF targets robots.txt's coarseness (per crawler, not per use) with `train-ai`, `ai-use` and `search` categories. It is not an RFC yet, so it adds to the existing signals and does not replace them."
+          "why": "Right. AIPREF targets robots.txt's coarseness (per crawler, not per use) with `train-ai`, `ai-use` and `search` categories. In December 2026 it is still an Internet-Draft, not an RFC, so it adds to the existing signals and does not replace them."
         },
         {
-          "text": "If robots.txt allows crawling, the site's terms of service cannot restrict AI use",
+          "text": "If robots.txt allows crawling, the site's terms of service cannot add any restriction on AI use",
           "correct": false,
           "why": "ToS are separate from robots.txt, and they often disagree: the same audit found 45% of C4 restricted by terms of service. Track both."
         }
@@ -282,9 +282,9 @@
       "prompt": "A colleague argues: 'GDPR does not apply to our model, because once training is done the personal data is gone and the weights are anonymous.' What does EDPB Opinion 28/2024 say?",
       "options": [
         {
-          "text": "Models trained on personal data are not automatically anonymous; anonymity is assessed case by case against a high bar",
+          "text": "Models trained on personal data are not automatically anonymous; this is judged case by case",
           "correct": true,
-          "why": "Right. If personal data can be extracted (for example by memorization or targeted prompts), the model may itself contain personal data, so GDPR duties can continue."
+          "why": "Right. Anonymity is assessed case by case against a high bar. If personal data can be extracted (for example by memorization or targeted prompts), the model may itself contain personal data, so GDPR duties can continue."
         },
         {
           "text": "The colleague is right: weights are numbers, so they cannot contain personal data",
@@ -292,7 +292,7 @@
           "why": "Memorization shows models can reproduce training text, including names and contact details. The EDPB rejected an automatic 'weights are anonymous' rule."
         },
         {
-          "text": "GDPR forbids training on any web data that contains personal data",
+          "text": "GDPR forbids training on any web data that contains personal data, whatever the lawful basis",
           "correct": false,
           "why": "Too strong. The EDPB said legitimate interest can be a lawful basis if the three-step test (interest, necessity, balancing) is passed, with mitigations like minimization and redaction."
         },
@@ -358,22 +358,22 @@
       "prompt": "A teammate proposes: 'FineWeb (15T) + DCLM-Baseline (4T) + Nemotron-CC (6.3T) gives us 25T tokens of English web, more than enough.' What is wrong?",
       "options": [
         {
-          "text": "All three are built from Common Crawl and overlap heavily, so their union after dedup is far smaller than the sum",
+          "text": "All three come from Common Crawl and overlap heavily, so their deduplicated union is far smaller",
           "correct": true,
-          "why": "Right. The same popular pages appear in all three. You must dedup across corpora before counting unique tokens."
+          "why": "Right. The same popular pages appear in all three, so the union after dedup is far smaller than the sum. You must dedup across corpora before counting unique tokens."
         },
         {
-          "text": "Nothing; different teams always produce disjoint data",
+          "text": "Nothing; the three teams used different filters, so the corpora are disjoint and their sizes add up",
           "correct": false,
           "why": "Different filters on the same source give overlapping subsets. Assuming disjointness double-counts and hides repetition."
         },
         {
-          "text": "You cannot legally combine datasets with different licenses",
+          "text": "You cannot legally combine datasets released under different licenses into one training mix",
           "correct": false,
           "why": "Combining ODC-BY and CC-BY-4.0 compilations is usually fine with attribution. The real problem here is overlap, not license compatibility."
         },
         {
-          "text": "Token counts from different tokenizers can never be compared",
+          "text": "Token counts from different tokenizers can never be compared, so the 25T sum is meaningless",
           "correct": false,
           "why": "Tokenizer differences change counts by maybe 10-20%, a minor correction. The much larger error comes from overlap."
         }
@@ -388,22 +388,22 @@
       "prompt": "Your code crawl finds many GitHub repositories with no LICENSE file. How should you treat them?",
       "options": [
         {
-          "text": "As 'all rights reserved' by default; decide an explicit policy (include under fair use/TDM with opt-outs, or exclude) and record it in the data card",
+          "text": "As 'all rights reserved'; set an explicit include-or-exclude policy and record it in the data card",
           "correct": true,
-          "why": "Right. Without a license, copyright law gives no reuse permission by default. Some corpora include such files (The Stack v2 includes unlicensed files) and some exclude them; either way the decision must be explicit."
+          "why": "Right. Without a license, copyright law gives no reuse permission by default. Some corpora include such files under fair use or TDM with opt-outs honoured (The Stack v2 includes unlicensed files) and some exclude them; either way the decision must be explicit."
         },
         {
-          "text": "As public domain, because the author did not claim any rights",
+          "text": "As public domain, because the author published the code openly and did not attach a license or claim any rights",
           "correct": false,
           "why": "Copyright arises automatically on creation; no notice or license file is needed. 'No license' means no permission granted, not public domain."
         },
         {
-          "text": "As MIT-licensed, because that is GitHub's default",
+          "text": "As MIT-licensed, because that is the license GitHub applies when a repository has none",
           "correct": false,
           "why": "GitHub has no default license. Its terms allow viewing and forking on GitHub, not general reuse."
         },
         {
-          "text": "As GPL, because open code on GitHub is copyleft by default",
+          "text": "As GPL, because open code published on GitHub is treated as copyleft by default",
           "correct": false,
           "why": "There is no copyleft default either. Inferring any license from the platform is the error; only the repository's actual license counts."
         }
@@ -449,9 +449,9 @@
       "prompt": "You plan to add 1T tokens of web text rephrased by an open-weight LLM (for example a Nemotron-CC-v2.1-style corpus). Which licensing point must go into your source inventory?",
       "options": [
         {
-          "text": "The generator model and its license, because synthetic data can carry the generator's terms into models trained on it",
+          "text": "The generator model and its license, because its terms can carry over to models trained on the data",
           "correct": true,
-          "why": "Right. The Nemotron-CC-v2.1 card warns that a model trained on it may be subject to the Qwen, DeepSeek and Phi-4 licenses, because those models generated parts of the data."
+          "why": "Right. Synthetic data can carry the generator's terms into models trained on it. The Nemotron-CC-v2.1 card warns that a model trained on it may be subject to the Qwen, DeepSeek and Phi-4 licenses, because those models generated parts of the data."
         },
         {
           "text": "Nothing: generated text is new text, so it has no license questions",
@@ -459,7 +459,7 @@
           "why": "The generator's license terms can attach to its outputs and to models trained on them, and the source pages that were rephrased still have their own rights. Generated text is not automatically free."
         },
         {
-          "text": "Only the license of the original web pages; the generator does not matter",
+          "text": "Only the license of the original web pages; the generator is just a tool and adds no terms of its own",
           "correct": false,
           "why": "The original pages matter, but so does the generator: model licenses (Qwen, DeepSeek, Phi-4 and others) can set terms on outputs and derived models."
         },

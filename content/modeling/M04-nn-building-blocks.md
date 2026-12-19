@@ -14,10 +14,10 @@
 
 ## Watch first
 
+- **Core:** [Stanford CS336 Lang. Modeling from Scratch | Spring 2025 | Lec. 3: Architectures, Hyperparameters](https://www.youtube.com/watch?v=ptFiH_bHnJw) — Tatsunori Hashimoto, Stanford Online, ~1 h 27 min. A survey of what real LLMs chose for norms, activations, gating, MLP ratio and embeddings, with the evidence behind each choice. (Embedding is disabled for this video, so the link checker reports a WARN; the link works in a browser.)
 - [Let's build GPT: from scratch, in code, spelled out.](https://www.youtube.com/watch?v=kCc8FmEb1nY) — Andrej Karpathy, ~1 h 56 min. Watch the second half: the feed-forward block, residual connections, LayerNorm (and the switch to pre-norm), and dropout are added one at a time, each with its effect on the loss.
 - [How might LLMs store facts | Deep Learning Chapter 7](https://www.youtube.com/watch?v=9-Jl0dxWQs8) — 3Blue1Brown, ~22 min. The MLP block as up-projection, nonlinearity and down-projection, explained geometrically; good intuition for what the 2/3 of parameters that sit in MLPs are doing.
 - [LLaMA explained: KV-Cache, Rotary Positional Embedding, RMS Norm, Grouped Query Attention, SwiGLU](https://www.youtube.com/watch?v=Mn_9W1nCFLo) — Umar Jamil, ~1 h 10 min. Watch the RMSNorm and SwiGLU parts; the rest belongs to M06-M09.
-- [Stanford CS336 Lang. Modeling from Scratch | Spring 2025 | Lec. 3: Architectures, Hyperparameters](https://www.youtube.com/watch?v=ptFiH_bHnJw) — Tatsunori Hashimoto, Stanford Online, ~1 h 27 min. A survey of what real LLMs chose for norms, activations, gating, MLP ratio and embeddings, with the evidence behind each choice. (Embedding is disabled for this video, so the link checker reports a WARN; the link works in a browser.)
 
 ## Linear layers and MLPs
 

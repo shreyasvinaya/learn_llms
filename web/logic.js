@@ -239,12 +239,23 @@ export function freeIsCorrect(score) {
 // ---------------------------------------------------------------------------------------
 // Progress and Leitner deck
 
+/** First box for a question answered right the first time, by difficulty (1 easy .. 3 hard). */
+export const FIRST_BOX = { 1: 4, 2: 3, 3: 2 };
+const LEGACY_BOX = 2; // unknown difficulty: treat as hard, the shortest gap after a right answer
+
+const intervalMs = (box) => INTERVALS_DAYS[box - 1] * DAY_MS;
+
 export function emptyProgress() {
   return { version: PROGRESS_VERSION, lessons: {}, questions: {}, deck: {} };
 }
 
-/** Validate data from localStorage or an imported file. Throws on bad input. */
-export function normalizeProgress(raw) {
+/**
+ * Validate data from localStorage or an imported file. Throws on bad input.
+ * Old saved progress (before correct answers made cards) still loads: a question that was
+ * answered right and never missed has no card, so it gets a box-2 card dated from its last
+ * answer. Then mastery and review treat it like any other card.
+ */
+export function normalizeProgress(raw, now = Date.now()) {
   if (raw == null) return emptyProgress();
   if (typeof raw !== "object" || Array.isArray(raw)) throw new Error("Progress must be a JSON object.");
   if (raw.version !== PROGRESS_VERSION) throw new Error(`Unsupported progress version: ${raw.version}`);
@@ -255,7 +266,13 @@ export function normalizeProgress(raw) {
     const due = Number(card?.due);
     if (box >= 1 && box <= INTERVALS_DAYS.length && Number.isFinite(due)) deck[qid] = { box: Math.round(box), due };
   }
-  return { version: PROGRESS_VERSION, lessons: obj(raw.lessons), questions: obj(raw.questions), deck };
+  const questions = obj(raw.questions);
+  for (const [qid, q] of Object.entries(questions)) {
+    if (deck[qid] || !q?.everCorrect) continue;
+    const last = Number.isFinite(q.last) ? q.last : now;
+    deck[qid] = { box: LEGACY_BOX, due: last + intervalMs(LEGACY_BOX) };
+  }
+  return { version: PROGRESS_VERSION, lessons: obj(raw.lessons), questions, deck };
 }
 
 export function lessonOf(qid) {
@@ -264,11 +281,16 @@ export function lessonOf(qid) {
 }
 
 /**
- * Record one answer. A miss puts the question in box 1 (due tomorrow). A correct answer to a
- * due card moves it up one box. Correct answers before the card is due change nothing.
+ * Record one answer. Every answered question gets a card.
+ * - A miss puts the card in box 1 (due tomorrow).
+ * - A right answer to a question with no card makes one: an easy question (difficulty 1) starts
+ *   in box 4, medium (2) in box 3, hard (3) in box 2; it is due after that box's interval.
+ *   Unknown difficulty counts as hard.
+ * - A right answer to a due card moves it up one box. Right answers before the card is due
+ *   change nothing.
  * Mutates and returns `p`.
  */
-export function recordAnswer(p, qid, correct, now = Date.now()) {
+export function recordAnswer(p, qid, correct, now = Date.now(), difficulty = null) {
   const q = (p.questions[qid] ??= { attempts: 0, correct: 0, everCorrect: false });
   q.attempts += 1;
   q.last = now;
@@ -279,10 +301,13 @@ export function recordAnswer(p, qid, correct, now = Date.now()) {
   }
   const card = p.deck[qid];
   if (!correct) {
-    p.deck[qid] = { box: 1, due: now + INTERVALS_DAYS[0] * DAY_MS };
-  } else if (card && card.due <= now) {
+    p.deck[qid] = { box: 1, due: now + intervalMs(1) };
+  } else if (!card) {
+    const box = FIRST_BOX[difficulty] ?? LEGACY_BOX;
+    p.deck[qid] = { box, due: now + intervalMs(box) };
+  } else if (card.due <= now) {
     const box = Math.min(card.box + 1, INTERVALS_DAYS.length);
-    p.deck[qid] = { box, due: now + INTERVALS_DAYS[box - 1] * DAY_MS };
+    p.deck[qid] = { box, due: now + intervalMs(box) };
   }
   return p;
 }
@@ -305,10 +330,23 @@ export function boxCounts(p) {
   return counts;
 }
 
-/** Share of a lesson's questions answered correctly at least once and not in box 1. */
-export function lessonMastery(p, qids) {
+/** True when a card is overdue by more than its own interval: its knowledge has faded. */
+export function isFaded(card, now = Date.now()) {
+  return now > card.due + intervalMs(card.box);
+}
+
+/**
+ * Share of a lesson's questions that are mastered now. A question counts only when it was
+ * answered right, its card is not in box 1, and its review is not overdue by more than the
+ * card's own interval (now <= due + interval). So mastery fades when reviews are skipped,
+ * and comes back with a right answer in review.
+ */
+export function lessonMastery(p, qids, now = Date.now()) {
   if (!qids.length) return 0;
-  const ok = qids.filter((id) => p.questions[id]?.everCorrect && p.deck[id]?.box !== 1);
+  const ok = qids.filter((id) => {
+    const card = p.deck[id];
+    return p.questions[id]?.everCorrect && card && card.box !== 1 && !isFaded(card, now);
+  });
   return ok.length / qids.length;
 }
 
@@ -329,10 +367,65 @@ export function setRead(p, lesson, read, now = Date.now()) {
   return p;
 }
 
-/** First lesson (curriculum order) that is not both read and quizzed. */
+const STREAM_RANK = { core: 0, modeling: 1, data: 2 };
+
+/**
+ * Lessons in study order. A lesson always comes after all its prereqs. Among the lessons whose
+ * prereqs are done, pick the smallest key (phase, depth, stream, order, position in the input):
+ * - phase: from curriculum.json (missing = 0);
+ * - depth: the longest prereq chain inside the same phase, so the modeling and data streams
+ *   take turns within a phase instead of one stream running first;
+ * - stream: core, then modeling, then data.
+ * Prereqs that are not in `lessons` are ignored. A cycle cannot stop the walk: what is left
+ * is added in key order. Pure and deterministic; returns a new array.
+ */
+export function studyOrder(lessons) {
+  const byId = new Map(lessons.map((l) => [l.id, l]));
+  const pos = new Map(lessons.map((l, i) => [l.id, i]));
+  const phase = (l) => (Number.isFinite(l.phase) ? l.phase : 0);
+  const pre = (l) => (l.prereqs ?? []).filter((id) => byId.has(id) && id !== l.id);
+  const depth = new Map();
+  const depthOf = (l, seen = new Set()) => {
+    if (depth.has(l.id)) return depth.get(l.id);
+    if (seen.has(l.id)) return 0; // cycle
+    seen.add(l.id);
+    const same = pre(l).map((id) => byId.get(id)).filter((x) => phase(x) === phase(l));
+    const d = same.length ? 1 + Math.max(...same.map((x) => depthOf(x, seen))) : 0;
+    depth.set(l.id, d);
+    return d;
+  };
+  const key = (l) => [phase(l), depthOf(l), STREAM_RANK[l.stream] ?? 3, l.order ?? 0, pos.get(l.id)];
+  const cmp = (a, b) => {
+    const ka = key(a);
+    const kb = key(b);
+    for (let i = 0; i < ka.length; i++) if (ka[i] !== kb[i]) return ka[i] < kb[i] ? -1 : 1;
+    return 0;
+  };
+  const out = [];
+  const done = new Set();
+  let left = [...lessons].sort(cmp);
+  while (left.length) {
+    const k = left.findIndex((l) => pre(l).every((id) => done.has(id)));
+    const l = left[k < 0 ? 0 : k];
+    out.push(l);
+    done.add(l.id);
+    left = left.filter((x) => x !== l);
+  }
+  return out;
+}
+
+/** First lesson in study order that is not both read and quizzed. */
 export function nextLessonId(lessons, p) {
-  const l = lessons.find((x) => !(p.lessons[x.id]?.read && p.lessons[x.id]?.best != null));
+  const l = studyOrder(lessons).find((x) => !(p.lessons[x.id]?.read && p.lessons[x.id]?.best != null));
   return l ? l.id : null;
+}
+
+/** The lessons just before and after `id` in study order: {prev, next} (null at the ends). */
+export function neighbours(lessons, id) {
+  const order = studyOrder(lessons);
+  const i = order.findIndex((l) => l.id === id);
+  if (i < 0) return { prev: null, next: null };
+  return { prev: order[i - 1] ?? null, next: order[i + 1] ?? null };
 }
 
 /** Group exam answers by lesson: {lesson: {correct, total}}. */

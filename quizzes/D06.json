@@ -9,24 +9,24 @@
       "prompt": "The Stack v2 labels every file as permissive, non-permissive or no-license. Which files does it keep for training?",
       "options": [
         {
-          "text": "Only permissively licensed files (MIT, Apache-2.0, BSD).",
+          "text": "Only permissively licensed files (MIT, Apache-2.0, BSD); files with no detected license are dropped as too risky.",
           "correct": false,
           "why": "This is the stricter policy many people assume. The Stack v2 also keeps files with no detected license, and handles the risk with an opt-out process."
         },
         {
-          "text": "Permissive and no-license files; non-permissive (copyleft or commercial) files are dropped, and opt-out requests are honored.",
+          "text": "Permissive and no-license files; non-permissive files are dropped and opt-out requests are honored.",
           "correct": true,
-          "why": "Correct. About 97% of repositories had no repository-level license, so ScanCode file-level detection decided the label; 1,561 repositories were removed by opt-out."
+          "why": "Correct. Non-permissive means copyleft or commercial. About 97% of repositories had no repository-level license, so ScanCode file-level detection decided the label; 1,561 repositories were removed by opt-out."
         },
         {
-          "text": "All public files, because anything on GitHub is public and free to use.",
+          "text": "All public files, since code posted on public GitHub may be reused for training whatever its license says.",
           "correct": false,
           "why": "Public is not the same as licensed for reuse. Copyleft and commercial licenses were excluded, and no license legally means all rights reserved."
         },
         {
-          "text": "Permissive and copyleft files, because GPL allows redistribution.",
+          "text": "Permissive and copyleft files, because GPL allows redistribution; only commercial and no-license files are dropped.",
           "correct": false,
-          "why": "GPL allows redistribution under conditions (share-alike), which is why The Stack v2 treats it as non-permissive and drops it."
+          "why": "GPL allows redistribution under conditions (share-alike), which is why The Stack v2 treats it as non-permissive and drops it. No-license files are kept, not dropped."
         }
       ],
       "explanation": "The Stack v2 classifies licenses with GHArchive repository metadata and ScanCode, keeps permissive and unlicensed files, drops non-permissive ones, and removes opted-out repositories. Decide your own license policy with legal counsel before building the dataset."
@@ -39,22 +39,22 @@
       "prompt": "FineMath's authors re-extracted math pages from raw Common Crawl instead of starting from FineWeb text. What was the main problem with FineWeb for math?",
       "options": [
         {
-          "text": "FineWeb's language filter removed math because equations are not English.",
+          "text": "FineWeb's language-ID filter removed most math pages, because pages full of equations score low as English.",
           "correct": false,
           "why": "Language ID works on the surrounding prose, which is usually English. The losses came from extraction and from a specific prose filter."
         },
         {
-          "text": "Common Crawl stores math pages as images, so text-based datasets never contain them.",
+          "text": "Common Crawl stores most rendered math as images, so text-only datasets like FineWeb never contain the equations.",
           "correct": false,
           "why": "Most math on the web is in MathJax, KaTeX or MathML markup inside the HTML, which a math-aware extractor can turn into LaTeX. Only some formulas are images."
         },
         {
-          "text": "FineWeb's extraction dropped or garbled rendered equations, and its C4 filter dropped pages containing '{', which removes pages with LaTeX source.",
+          "text": "FineWeb's extractor dropped or garbled equations, and its C4 filter removed pages containing '{', so LaTeX pages were lost.",
           "correct": true,
           "why": "Correct. Generic extractors lose MathJax/MathML, and prose filters treat braces and symbol-heavy lines as junk."
         },
         {
-          "text": "FineWeb deduplicated math pages too aggressively because many pages share the same formulas.",
+          "text": "FineWeb's MinHash near-dedup removed many math pages as duplicates, because so many pages share the same standard formulas.",
           "correct": false,
           "why": "Shared formulas are short and do not make whole pages near-duplicates under 5-gram MinHash. The loss was in extraction and filtering."
         }
@@ -168,24 +168,24 @@
       "prompt": "DeepSeek-Coder topologically sorts files by their import dependencies before concatenating a repository into one sample. What does this buy compared with training on isolated files?",
       "options": [
         {
-          "text": "It reduces the total number of tokens, because imported code is removed from the importing file.",
+          "text": "It cuts the total token count, because code that a file imports is removed from it and kept only once per repository.",
           "correct": false,
           "why": "Nothing is removed; files are only reordered and concatenated. Token count is unchanged (apart from path comments)."
         },
         {
-          "text": "It lets bidirectional attention see future files, which helps infilling.",
+          "text": "It lets bidirectional attention look ahead to files later in the sample, which is what fill-in-the-middle training needs.",
           "correct": false,
           "why": "Decoder-only models use causal attention. The point of the ordering is that definitions come *before* uses, so causal attention can see them."
         },
         {
-          "text": "It removes the need for near-deduplication, because sorted repositories are unique.",
+          "text": "It replaces near-deduplication, because two repositories sorted in dependency order can no longer be near-duplicates.",
           "correct": false,
           "why": "DeepSeek-Coder still near-deduplicates, at the repository level. Forks and vendored code would otherwise repeat."
         },
         {
-          "text": "The model learns to use definitions from other files of the same project, because each file appears after the files it imports, as in real completion context.",
+          "text": "The model learns to use definitions from other project files, because each file comes after the files it imports.",
           "correct": true,
-          "why": "Correct. Cross-file context is what real code completion and agentic coding need; dependency order puts definitions first so causal attention can use them."
+          "why": "Correct. This matches real completion context: cross-file context is what code completion and agentic coding need, and dependency order puts definitions first so causal attention can use them."
         }
       ],
       "explanation": "Isolated files teach single-function generation. Repository-level samples teach cross-file use. Dependency order (DeepSeek-Coder) matches inference context; random order (StarCoder2) is simpler and still exposes cross-file references. Both need long sequences."
@@ -198,22 +198,22 @@
       "prompt": "DeepSeekMath trained a fastText classifier on OpenWebMath positives, scored Common Crawl, then added a domain-discovery step (domains with more than 10% of pages collected were reviewed, and their math URLs added to the seed). Why was that step needed?",
       "options": [
         {
-          "text": "A classifier trained on one dataset mostly finds pages that look like that dataset; domain expansion adds math pages in other styles, so the next classifier has better recall.",
+          "text": "A classifier mostly finds pages like its seed set; adding math URLs from new domains lets the next one recall other styles.",
           "correct": true,
           "why": "Correct. The seed defines what the classifier can recognize; expanding the seed from discovered domains widens it over 4 iterations to 120B tokens."
         },
         {
-          "text": "fastText cannot run on more than one domain at a time.",
+          "text": "fastText cannot generalize from one website to another, so each newly found domain needed its own classifier and its own seed set.",
           "correct": false,
-          "why": "fastText scores any text; the classifier was run over 40B pages. The issue is what it was trained to recognize, not a technical limit."
+          "why": "fastText scores any text; one classifier was run over 40B pages. The issue is what it was trained to recognize, not a technical limit, and the next iteration still trains one classifier."
         },
         {
-          "text": "To remove math pages that contain benchmark questions.",
+          "text": "To find domains that host benchmark questions, so that their pages could be removed from the corpus before training.",
           "correct": false,
           "why": "That is decontamination, done separately with 10-gram exact matching. Domain discovery adds pages; it does not remove them."
         },
         {
-          "text": "To lower the precision of the classifier so more non-math text is included for diversity.",
+          "text": "To lower the classifier's precision on purpose, so more non-math text gets in and the corpus becomes more diverse.",
           "correct": false,
           "why": "The goal is to find more *math* (recall), not to include non-math text. Humans annotated which URL paths in discovered domains were math."
         }
@@ -228,22 +228,22 @@
       "prompt": "Chang et al. (2023) trained over 10,000 small models on 250+ languages. Which conclusion is consistent with their results and with the curse of multilinguality?",
       "options": [
         {
-          "text": "Adding other languages always helps every language, because more total data is better.",
+          "text": "Adding other languages helps every language, high- and low-resource alike, because more total data always helps the model.",
           "correct": false,
           "why": "High-resource languages consistently got worse with multilingual data, and at larger data sizes all languages got worse. Capacity is shared."
         },
         {
-          "text": "Moderate multilingual data helps low-resource languages (about as much as up to 33% more own-language data, mostly from syntactically similar languages), while high-resource languages lose a little.",
+          "text": "Moderate multilingual data helps low-resource languages, mostly via similar languages; high-resource ones lose a little.",
           "correct": true,
-          "why": "Correct. Transfer helps the small languages; capacity sharing costs the large ones. This is why language choice should be deliberate."
+          "why": "Correct. The gain was about as much as up to 33% more own-language data, mostly from syntactically similar languages. Transfer helps the small languages; capacity sharing costs the large ones. This is why language choice should be deliberate."
         },
         {
-          "text": "Shared vocabulary is the main reason multilingual data helps.",
+          "text": "Multilingual data helps mainly through shared vocabulary: languages that share the most tokens transfer the most.",
           "correct": false,
           "why": "They found syntactic similarity mattered most and shared vocabulary had only a marginal additional effect."
         },
         {
-          "text": "The curse disappears completely above 1B parameters, so a 32B model can add languages for free.",
+          "text": "The curse disappears above about 1B parameters, so a 32B model can add many languages at no cost to English.",
           "correct": false,
           "why": "Larger models suffer less, but tokens are still shared: each multilingual token is one not spent on English, code or math."
         }
@@ -258,22 +258,22 @@
       "prompt": "Why does FineWeb2 set language-ID confidence thresholds and heuristic filter thresholds separately for each language?",
       "options": [
         {
-          "text": "Score and statistic distributions differ across languages (word lengths, stop-word rates, classifier confidence), so English constants keep junk in some languages and delete good text in others.",
+          "text": "Word length, stop-word rate and ID confidence differ by language, so one English threshold misfilters other languages.",
           "correct": true,
-          "why": "Correct. Thresholds are set from each language's own distribution, e.g. language-ID confidence $\\max\\{0.3, \\min\\{0.9, \\text{median} - \\sigma\\}\\}$."
+          "why": "Correct. English constants keep junk in some languages and delete good text in others. Thresholds are set from each language's own distribution, e.g. language-ID confidence $\\max\\{0.3, \\min\\{0.9, \\text{median} - \\sigma\\}\\}$."
         },
         {
-          "text": "To make every language end up with the same number of tokens.",
+          "text": "To make every language end up with a similar number of tokens, so that sampling weights are not needed later on.",
           "correct": false,
           "why": "Filtering does not equalize sizes; Swahili still has far fewer tokens than French. Equalizing exposure is a sampling question (temperature, UniMax)."
         },
         {
-          "text": "Because GlotLID outputs scores only for low-resource languages.",
+          "text": "Because GlotLID gives confidence scores only for low-resource languages, so high-resource languages need other kinds of rules.",
           "correct": false,
           "why": "GlotLID scores all of its about 1,880 labels. The thresholds differ because the score distributions differ."
         },
         {
-          "text": "Because legal requirements differ by country.",
+          "text": "Because privacy and copyright law differ by country, so each language's filters must follow its own legal rules.",
           "correct": false,
           "why": "Thresholds are statistical, not legal. Legal and licensing issues are handled separately."
         }
@@ -288,22 +288,22 @@
       "prompt": "Your team switches its code source from The Stack v2 (plus StarCoder2's extra sources) to `stack-v3-train` (about 3.6T tokens). Which statement about the switch is right?",
       "options": [
         {
-          "text": "Stack v3 is a complete code mix, so you can drop StarCoder2's issues, PRs and documentation.",
+          "text": "Stack v3 is a complete code mix, so you can drop StarCoder2's extra sources: issues, PRs, Kaggle notebooks and docs.",
           "correct": false,
           "why": "Bigger is not complete. Stack v3 is source code and Jupyter notebooks only; issues, PRs, Kaggle notebooks and docs are not in it, and PRs and issues are the core 2026 source for agentic coding."
         },
         {
-          "text": "Stack v3 keeps only permissively licensed files, so you no longer need an opt-out policy.",
+          "text": "Stack v3 keeps only permissively licensed files, so you no longer need your own license policy or opt-out handling.",
           "correct": false,
           "why": "Stack v3 keeps the v2 policy: permissive and no-license files are kept, non-permissive files are dropped, and opt-outs are applied. Unlicensed code is still in it."
         },
         {
-          "text": "You get several times more fresh code (crawl finished August 2025), but you must add issues, PRs and docs yourself and recount unique tokens after each pipeline change, as the v3.1 duplicate-leak fix (4.9T to 3.6T tokens) shows.",
+          "text": "You get several times more, fresher code, but must add issues, PRs and docs yourself and recount unique tokens after pipeline changes.",
           "correct": true,
-          "why": "Correct. Stack v3 is about 4.6x v2's 775.5B-token train set and about two years newer, but it is code and notebooks only, and its own changelog shows how a partitioning bug inflated the count by about 36%."
+          "why": "Correct. Stack v3 is about 4.6x v2's 775.5B-token train set and about two years newer (crawl finished August 2025), but it is code and notebooks only, and its v3.1 changelog (4.9T to 3.6T tokens) shows how a partitioning bug inflated the count by about 36%."
         },
         {
-          "text": "Stack v3 needs no near-dedup on your side because it deduplicates only exact copies, which is all code needs.",
+          "text": "Stack v3 removes exact duplicates only, and that is all code needs, so you can skip near-dedup on your side too.",
           "correct": false,
           "why": "Code needs near-dedup (forks, vendored libraries, copied snippets). Stack v3 runs MinHash near-dedup at Jaccard 0.7 across all languages; its v3.1 fix was for exact duplicates that leaked through a partitioning bug."
         }
@@ -318,22 +318,22 @@
       "prompt": "Cohere's 'To Code, or Not To Code?' ablations (470M-2.8B parameters) compared text-only pretraining with pretraining that includes code. What did they find on non-code tasks?",
       "options": [
         {
-          "text": "Code hurt natural-language tasks, because it took tokens away from text.",
+          "text": "Code hurt natural-language tasks, because every code token took the place of a natural-language token.",
           "correct": false,
           "why": "This is the intuitive 'tokens are zero-sum' view, but the measured effect was positive: up to about 8.2% relative on natural-language reasoning."
         },
         {
-          "text": "Code improved natural-language reasoning (up to about 8.2% relative) and world knowledge (up to about 4.2% relative), not only code tasks.",
+          "text": "Code improved natural-language reasoning (up to about 8.2% relative) and world knowledge (up to about 4.2%).",
           "correct": true,
-          "why": "Correct. Code transferred to general reasoning, and keeping high-quality code in the cooldown helped further."
+          "why": "Correct. Both gains are relative to text-only pretraining. Code transferred to general reasoning, and keeping high-quality code in the cooldown helped further."
         },
         {
-          "text": "Code had no effect on non-code tasks; it only helped code benchmarks.",
+          "text": "Code had no measurable effect on non-code tasks; all of its measured gains were on code generation benchmarks.",
           "correct": false,
           "why": "Code benchmarks improved most (12x), but non-code reasoning and knowledge improved too."
         },
         {
-          "text": "Code only helped when it was more than 50% of the data.",
+          "text": "Code helped non-code tasks only when it made up more than half of the pretraining data.",
           "correct": false,
           "why": "No such threshold was reported; general models get gains with 10-25% code."
         }
@@ -358,7 +358,7 @@
           "why": "Correct. Low alphabetic fraction signals number tables, binary-like content or encoded data."
         },
         {
-          "text": "Remove files that do not compile with the default compiler.",
+          "text": "Remove files that do not compile or parse with the default compiler or interpreter for their language.",
           "correct": false,
           "why": "The Stack v2 does not require compilation (many files depend on the rest of their repository). DeepSeek-Coder used a compiler as one signal among others, but not as a hard rule for The Stack v2."
         },
@@ -368,7 +368,7 @@
           "why": "Correct. Encoded blobs and generated code teach little and repeat a lot."
         },
         {
-          "text": "Keep only files from repositories with at least 100 stars.",
+          "text": "Keep only files from repositories with at least 100 GitHub stars, to favor popular, well-maintained code.",
           "correct": false,
           "why": "Stars are used only to choose *which* near-duplicate to keep, not as a hard filter, which would discard most useful code."
         },
@@ -434,22 +434,22 @@
       "prompt": "Your 1T-token annealing stage should be 13% math (130B tokens). You want the best quality, so you propose using only FineMath-4+ (9.6B tokens). What is wrong with this plan, and what is the better plan?",
       "options": [
         {
-          "text": "Nothing is wrong: annealing data is meant to be repeated, so 13 epochs of the best data is ideal.",
+          "text": "Nothing is wrong: annealing data is meant to be repeated, so about 13 epochs of the best data is ideal.",
           "correct": false,
           "why": "Annealing does favor quality, but about 13.5 epochs is far past the roughly 4-epoch point where repeats stop helping, and it invites memorization of specific pages."
         },
         {
-          "text": "It needs about 13.5 epochs of FineMath-4+; blend top-tier sets (FineMath-4+, Nemotron-CC-Math-4+) at a few epochs with larger math sets and synthetic rewrites.",
+          "text": "It means about 13.5 epochs of FineMath-4+; blend top sets at a few epochs with larger math sets and synthetic rewrites.",
           "correct": true,
-          "why": "Correct. 130 / 9.6 is about 13.5 epochs; blending keeps each source near or below 4 epochs while keeping quality high."
+          "why": "Correct. 130 / 9.6 is about 13.5 epochs. Top-tier sets include FineMath-4+ and Nemotron-CC-Math-4+; blending keeps each source near or below 4 epochs while keeping quality high."
         },
         {
-          "text": "The plan is wrong because math should never exceed 5% of any stage.",
+          "text": "The share is wrong: math above 5% of a stage hurts general text, so cut math to 5% and keep FineMath-4+ only.",
           "correct": false,
           "why": "Published annealing stages use 13-15% math (SmolLM2, SmolLM3). The problem is the source size, not the share."
         },
         {
-          "text": "The plan is wrong because FineMath-4+ is lower quality than MegaMath, so use MegaMath only.",
+          "text": "FineMath-4+ is lower quality than MegaMath, so the fix is to switch to MegaMath only, which is easily large enough for 130B.",
           "correct": false,
           "why": "FineMath-4+ is one of the highest-quality open math sets; MegaMath is larger but lower on average. The fix is a blend, not a swap."
         }
@@ -464,14 +464,14 @@
       "prompt": "Your 32B model must be strong in Finnish and Norwegian, but native high-quality web text in those languages is scarce. You plan to translate high-quality English web text into both languages. Which plan best matches the 2026 evidence (MultiSynt/MT, Nemotron-Pretraining-Indic-v1, FineTranslations)?",
       "options": [
         {
-          "text": "Replace native Finnish and Norwegian data with translations, since translated high-quality text is better per token.",
+          "text": "Replace native Finnish and Norwegian data with translations, since translated high-quality text matched native baselines with fewer tokens.",
           "correct": false,
           "why": "Translation matched a native baseline with fewer tokens, but idiomatic and culturally grounded Norwegian tasks still favored native data. Dropping native text loses exactly that."
         },
         {
-          "text": "Score each translation with an LLM judge, repair low-scoring ones instead of dropping them, train a quality classifier on the translated text, keep native text in the mix, and check culture-specific tasks with more than multiple choice.",
+          "text": "Judge each translation, repair low scorers instead of dropping them, retrain the quality classifier on translations, keep native text, and test culture-specific tasks.",
           "correct": true,
-          "why": "Correct. Nemotron's judge-and-repair recovered 438.4B tokens; FineTranslations found an English web classifier did not help on model-generated text; MultiSynt/MT found native data still wins on culture-specific tasks and that multiple-choice benchmarks missed translation-quality differences."
+          "why": "Correct. Check culture-specific tasks with more than multiple choice. Nemotron's judge-and-repair recovered 438.4B tokens; FineTranslations found an English web classifier did not help on model-generated text; MultiSynt/MT found native data still wins on culture-specific tasks and that multiple-choice benchmarks missed translation-quality differences."
         },
         {
           "text": "Filter the translations with the FineWeb-Edu classifier, because it was trained on English-language quality and the translations came from English.",
@@ -479,7 +479,7 @@
           "why": "A classifier trained on human web text can be out of distribution on model-generated text. FineTranslations found the FineWeb-Edu classifier did not help on its translated text and had to train a new one."
         },
         {
-          "text": "Raise these languages' sampling temperature exponent to 1 so they get more tokens without translation.",
+          "text": "Raise these languages' sampling temperature exponent to 1, so they get more tokens from native data with no translation needed.",
           "correct": false,
           "why": "$\\alpha = 1$ is proportional sampling, which gives small languages the *least* weight. And no sampling rule creates data that does not exist; it only repeats it."
         }

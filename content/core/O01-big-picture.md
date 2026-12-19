@@ -13,7 +13,7 @@
 
 ## Watch first
 
-- [Deep Dive into LLMs like ChatGPT](https://www.youtube.com/watch?v=7xTGNNLPyMI) — Andrej Karpathy, ~3 h 31 min. The best single walk through the whole lifecycle. Watch for how he separates "base model = internet document simulator" from "assistant = SFT + RL on top".
+- **Core:** [Deep Dive into LLMs like ChatGPT](https://www.youtube.com/watch?v=7xTGNNLPyMI) — Andrej Karpathy, ~3 h 31 min. The best single walk through the whole lifecycle. Watch for how he separates "base model = internet document simulator" from "assistant = SFT + RL on top".
 - [[1hr Talk] Intro to Large Language Models](https://www.youtube.com/watch?v=zjkBMFhNj_g) — Andrej Karpathy, ~60 min. Shorter and older (2023) but the clearest mental model of "pretraining is expensive compression, fine-tuning is cheap alignment". Watch the cost numbers and the two-stage picture.
 - [Stanford CS336 Language Modeling from Scratch | Spring 2025 | Lecture 1: Overview and Tokenization](https://www.youtube.com/watch?v=SQ3fZ1sAqXI) — Percy Liang, Stanford Online, ~1 h 19 min. Watch the first half for the course map; it is close to this guide's map.
 - [How language model post-training is done today](https://www.youtube.com/watch?v=6yIMb0K-aS4) — Nathan Lambert (Interconnects AI), ~54 min. Watch for the SFT → preference tuning → RL with verifiable rewards pipeline from the Tülu 3 / OLMo team.
@@ -21,7 +21,7 @@
 
 ## The lifecycle in one picture
 
-A frontier LLM is not "a transformer trained on the internet". It is a pipeline of about nine stages. Each stage takes the previous checkpoint (or dataset) and changes one thing. Keep in mind *what each stage changes* and most design debates become easy to place.
+A frontier LLM is not "a transformer trained on the internet". It is a pipeline of about nine stages. Each stage takes the previous checkpoint (or dataset) and changes one thing. Know *what each stage changes* and most design debates become easy to place.
 
 ```mermaid
 flowchart LR
@@ -38,7 +38,7 @@ flowchart LR
     I -. feedback .-> F
 ```
 
-Read the arrows as "produces the input for". The dashed arrows matter just as much: evaluation results feed back into data choices and post-training. Real teams run this loop many times at small scale before they run it once at full scale (see O02).
+Read the arrows as "produces the input for". The dashed arrows matter as much: evaluation results feed back into data and post-training. Teams run this loop many times at small scale before they run it once at full scale (O02).
 
 ### Stage by stage: what changes
 
@@ -72,7 +72,7 @@ Pretraining minimizes next-token cross-entropy over a huge corpus:
 
 $$\mathcal{L}(\theta) = -\frac{1}{T}\sum_{t=1}^{T} \log p_\theta(x_t \mid x_{<t})$$
 
-where $\theta$ are the weights, $x_t$ is the token at position $t$, $x_{<t}$ are all tokens before it, and $T$ is the number of tokens in the batch. That is the whole objective. All the complexity is in *which* tokens, *how many*, and *how to keep a 32B-parameter model stable while you push $10^{24}$ FLOPs through it* (M12, M13).
+where $\theta$ are the weights, $x_t$ is the token at position $t$, $x_{<t}$ are all tokens before it, and $T$ is the number of tokens in the batch. All the complexity is in *which* tokens, *how many*, and *how to keep a 32B-parameter model stable while you push $10^{24}$ FLOPs through it* (M12, M13).
 
 ### Mid-training and continued pretraining (CPT)
 
@@ -138,7 +138,7 @@ Output:
 15.00T tokens -> 2.88e+24 FLOPs, 2,022,245 H100-hours, $4.04M at $2/h
 ```
 
-The $2/GPU-hour rental price is an assumption (DeepSeek's own conversion rate); yours may differ by 2x either way.
+The $2/GPU-hour rental price is an assumption (DeepSeek's own conversion rate); yours may differ by 2x either way. These are ideal hours. Real runs also lose time to restarts, hangs, checkpoint stalls and evals, so M22 plans a first 32B run at a *goodput* (useful GPU-hours / paid GPU-hours) of about 0.80.
 
 On newer chips only `peak_flops` changes. NVIDIA's Vera Rubin NVL72 (now available) gives 4 PFLOP/s dense BF16 but 17.5 PFLOP/s dense FP8 and 35 PFLOP/s dense NVFP4 per GPU ([product page](https://www.nvidia.com/en-us/data-center/vera-rubin-nvl72/)): most of the gain is in low precision, so your precision choice (M12, M13) now moves the estimate most.
 
@@ -155,7 +155,7 @@ DeepSeek-V3 is an MoE with 671B total and 37B active parameters, pretrained on 1
 
 At an assumed $2/GPU-hour that is about $5.58M. Two lessons:
 
-1. Pretraining is ~96% of the *final run's* compute. Post-training of a chat model can be almost free by comparison.
+1. Pretraining is ~96% of the *final run's* compute. Post-training a chat model can be almost free by comparison.
 2. The headline number excludes everything else: research, ablations, failed runs, data processing, salaries and the cluster itself. DeepSeek says so in the report. Always ask "cost of what?".
 
 Check the formula: $6 \times 37\text{B} \times 14.8\text{T} = 3.3 \times 10^{24}$ FLOPs. Divided by 2.664M GPU-hours gives an effective rate of about 343 TFLOP/s per GPU, which is about 35% of a 989 TFLOP/s BF16 peak (the H800 has the same compute peak as the H100; its interconnect is cut down). V3 ran most matmuls in FP8, whose peak is twice as high, so measured against the FP8 peak the utilization is about 17%. Either way, the formula and the reported hours agree within the usual error.
@@ -166,16 +166,16 @@ For reasoning models the picture shifts. DeepSeek's later Nature paper on R1 rep
 
 ### People
 
-Compute is only part of the cost. Rough, observable team sizes:
+Rough, observable team sizes:
 
 - The Llama 3 report credits several hundred contributors for a family that topped out at 405B dense trained on 15.6T tokens with about $3.8 \times 10^{25}$ FLOPs on up to 16K H100s.
 - Ai2's OLMo and Hugging Face's SmolLM teams are much smaller (tens of people) and still ship strong 3B-32B models, because they reuse open tools and spend their effort on data and ablations.
 
-A solo builder or a 3-5 person team can realistically do the data pipeline, a 1B-7B pretraining run, and post-training on top of an open base. A from-scratch 32B pretraining run needs at least a few people who own the infrastructure and can be paged at night (O02 has a team plan).
+A solo builder or a 3-5 person team can do the data pipeline, a 1B-7B pretraining run, and post-training on top of an open base. A from-scratch 32B pretraining run needs at least a few people who own the infrastructure and can be paged at night (O02 has a team plan).
 
 ## Base, instruct and reasoning models
 
-The same pretraining run usually produces three kinds of released model. Knowing which one you have avoids most "why does the model do X" confusion.
+The same pretraining run usually produces three kinds of released model.
 
 ### Base model
 
@@ -183,7 +183,7 @@ A base model is the checkpoint after pretraining (and usually mid-training). It 
 
 ### Instruct (chat) model
 
-An instruct model is base + SFT + preference optimization (and often some RL). It has learned a chat template with roles (system, user, assistant), stops when the answer is done, follows formatting requests and refuses some harmful requests. It answers directly.
+An instruct model is base + SFT + preference optimization (and often some RL). It has learned a chat template with roles (system, user, assistant), stops when the answer is done, follows formatting requests and refuses some harmful requests.
 
 ### Reasoning ("thinking") model
 
@@ -217,23 +217,23 @@ Prompt: `Q: What is 17 * 23?`
 - Instruct model: `17 × 23 = 391.` then stops (end-of-turn token).
 - Reasoning model: `<think> 17*23 = 17*20 + 17*3 = 340 + 51 = 391. Check: 23*17 = 230 + 161 = 391. </think> 391` — more tokens, more checks.
 
-Same knowledge, three behaviours. The behaviour is what post-training changed.
+Same knowledge, three behaviours: post-training changed the behaviour.
 
 ## The frontier landscape in 2025-2026
 
 ### Closed frontier labs
 
-Anthropic (Claude), OpenAI (GPT) and Google DeepMind (Gemini) release a new flagship every few months. Examples from 2026: Claude Opus 5 ([July 2026](https://www.anthropic.com/news/claude-opus-5)), GPT-5.5 ([April 2026](https://openai.com/index/introducing-gpt-5-5/)), Gemini 4 Argon ([model card, October 2026](https://deepmind.google/models/model-cards/gemini-4-argon/)) and Claude Fable 5.2 ([system card, November 2026](https://assets.claude.com/27d60918d218125e7504bc7354c4b4626ec56b11.pdf)). Check the vendors' model and system-card pages for current names.
+Anthropic (Claude), OpenAI (GPT) and Google DeepMind (Gemini) release a new flagship every few months. Examples from 2026: Claude Opus 5 ([July 2026](https://www.anthropic.com/news/claude-opus-5)), GPT-5.5 ([April 2026](https://openai.com/index/introducing-gpt-5-5/)), Gemini 4 Argon ([model card, October 2026](https://deepmind.google/models/model-cards/gemini-4-argon/)) and Claude Fable 5.2 ([system card, November 2026](https://assets.claude.com/27d60918d218125e7504bc7354c4b4626ec56b11.pdf)). Check vendors' pages for current names.
 
 In 2026 capability started to gate releases. Anthropic did not make Claude Mythos Preview (April 2026) generally available, mainly because of its cyber capabilities ([system card](https://www.anthropic.com/claude-mythos-preview-system-card)); Fable 5.2 and Mythos 5.2 are "two configurations" of one model, with stricter safeguards for everyone or more permissive ones for vetted users.
 
-What matters for you as a builder: closed labs publish almost no training details. Parameter counts, token counts, data mixes and RL recipes are not disclosed. The most a card says about architecture is a class: Google's Gemini 3 Pro and Gemini 4 Argon cards say "sparse mixture-of-experts transformer", trained on TPUs. Exceptions are rare: Microsoft AI called MAI Thinking 1 (June 2026) a "35B active parameter MoE with a 256K context window" built "with zero distillation" ([Build 2026 keynote](https://microsoft.ai/news/microsoft-build-2026-mai-keynote-transcript/)), the same active-compute class as your target. You learn from closed labs through their *behaviour* (evals, APIs) and their system cards (safety methods, eval results). You learn *how to build* from the open labs. Never infer model sizes from rumours.
+Closed labs publish almost no training details: no parameter counts, token counts, data mixes or RL recipes. At most a card names an architecture class: Google's Gemini 3 Pro and Gemini 4 Argon cards say "sparse mixture-of-experts transformer", trained on TPUs. Exceptions are rare: Microsoft AI called MAI Thinking 1 (June 2026) a "35B active parameter MoE with a 256K context window" built "with zero distillation" ([Build 2026 keynote](https://microsoft.ai/news/microsoft-build-2026-mai-keynote-transcript/)), the same active-compute class as your target. Learn *behaviour* from closed labs (evals, APIs, system cards) and *how to build* from open labs. Never infer model sizes from rumours.
 
 ### Open-weight labs
 
 These labs publish weights and usually a technical report, but not the training data:
 
-- **DeepSeek**: V3 (Dec 2024; 671B total / 37B active MoE, 14.8T tokens, FP8 training, multi-token prediction), R1 (Jan 2025; RL-first reasoning), V3.2 (Dec 2025; DeepSeek Sparse Attention, large agentic RL; [report](https://arxiv.org/abs/2512.02556)) and the V4 preview (Apr 2026; V4-Pro 1.6T total / 49B active and V4-Flash 284B / 13B, 1M-token context, more than 32T pretraining tokens, compressed sparse attention, "mHC" widened residuals, the Muon optimizer, specialists merged by on-policy distillation; [report](https://arxiv.org/abs/2606.19348)). V4.1-Flash (Sep 2026) went natively multimodal.
+- **DeepSeek**: V3 (Dec 2024; 671B total / 37B active MoE, 14.8T tokens, FP8 training, multi-token prediction), R1 (Jan 2025; RL-first reasoning), V3.2 (Dec 2025; DeepSeek Sparse Attention, large agentic RL; [report](https://arxiv.org/abs/2512.02556)) and the V4 preview (Apr 2026; V4-Pro 1.6T total / 49B active and V4-Flash 284B / 13B, 1M-token context, more than 32T pretraining tokens, compressed sparse attention, "mHC" widened residuals, the Muon optimizer; [report](https://arxiv.org/abs/2606.19348)). V4.1-Flash (Sep 2026) went natively multimodal.
 - **Qwen (Alibaba)**: Qwen3 (Apr-May 2025; dense 0.6B-32B and MoE 30B-A3B and 235B-A22B, about 36T pretraining tokens, 119 languages). From Qwen3.5 (Feb 2026; [397B-A17B card](https://huggingface.co/Qwen/Qwen3.5-397B-A17B)) the line is natively multimodal and *hybrid*: three Gated DeltaNet (linear-attention) layers for every one gated full-attention layer. Qwen3.6-27B (Apr 2026) and Qwen3.8-27B (Aug 2026) are dense 27B models with that layout; Qwen3.8-2.4T-A95B (Aug 2026) is the first Qwen-Max-class model with open weights, under a custom license ([card](https://huggingface.co/Qwen/Qwen3.8-2.4T-A95B)); Qwen4-35B-A3B (Dec 2026) is a 1M-context MoE. Since Qwen3, Qwen has published mostly model cards and blog posts; the main exception is a design report on the Qwen3.8-Next architecture (Aug 2026) in the [Qwen4 repo](https://github.com/QwenLM/Qwen4).
 - **Moonshot Kimi**: Kimi K2 (July 2025; 1T total / 32B active MoE, 15.5T tokens, trained with the MuonClip optimizer and zero loss spikes; [report](https://arxiv.org/abs/2507.20534)), K2 Thinking (Nov 2025), K2.5 (Jan 2026; multimodal agent), K3 (Jul 2026; 2.8T total / 104B active, 1M context; [report](https://arxiv.org/abs/2607.24653)) and K3.1 Pro (Nov 2026; more joint RL across hundreds of domains; [card](https://huggingface.co/moonshotai/Kimi-K3.1-Pro)).
 - **Zhipu GLM and MiniMax**: GLM-5 (Feb 2026; [report](https://arxiv.org/abs/2602.15763)) and the MiniMax-M2 series ([report](https://arxiv.org/abs/2605.26494)) are agent-focused MoEs whose reports describe their agentic RL systems in detail (GLM-5's is asynchronous; MiniMax calls its system Forge). GLM-5.2 (Jul 2026; 750B-A40B) moved to one rollout per prompt plus a value model ([SAO](https://arxiv.org/abs/2607.07508)); MiniMax-M4 (Dec 2026; 2.74T / 66B active) uses sparse attention in every layer from the start of pretraining and spent 20% and 21% of its pretraining compute on mid-training and RL ([report](https://arxiv.org/abs/2612.11484)).
@@ -245,7 +245,7 @@ Read the license first. Many strong 2025 releases (DeepSeek, Qwen3, gpt-oss) use
 
 ### Fully open labs
 
-These release weights *and* data, code, intermediate checkpoints and logs. For a learner they beat a stronger closed model, because you can see every decision:
+These release weights *and* data, code, intermediate checkpoints and logs. For a learner they beat a stronger closed model: you see every decision.
 
 - **Ai2 OLMo**: OLMo 2 (7B, 13B, 32B; [paper](https://arxiv.org/abs/2501.00656)); OLMo 3 (Nov 2025; 7B and 32B Base / Instruct / Think, Dolma 3 data, Dolci post-training data, full "model flow"; [report](https://arxiv.org/abs/2512.13961)).
 - **Hugging Face SmolLM3** (3B, 11.2T tokens, published training configs and a long "Smol Training Playbook").
@@ -256,7 +256,7 @@ These release weights *and* data, code, intermediate checkpoints and logs. For a
 
 ### What the gap looks like
 
-The best open-weight models trail the best closed models by months, not years. DeepSeek's own V4 report places V4-Pro "approximately 3 to 6 months" behind the closed frontier. Kimi K3's report (July 2026) likewise says it still trails the strongest closed models of the time (Claude Fable 5 and GPT-5.6 Sol) overall. A well-built 30-40B model in 2026 is far stronger than GPT-4-class models from 2023 on reasoning benchmarks, because of better data, long pretraining and RL. It will not match a trillion-parameter flagship. Your target in this guide is "frontier-class at ~30B": as good as the best open models of that size (Qwen3.6/3.8-27B, Gemma 4 31B, Muse Glimmer 30B, K2-Horizon-32B, OLMo 3 32B), built and understood by you.
+The best open-weight models trail the best closed models by months, not years. DeepSeek's own V4 report places V4-Pro "approximately 3 to 6 months" behind the closed frontier. Kimi K3's report (July 2026) says the same of itself versus Claude Fable 5 and GPT-5.6 Sol. A well-built 30-40B model in 2026 is far stronger than GPT-4-class models from 2023 on reasoning benchmarks, because of better data, long pretraining and RL. It will not match a trillion-parameter flagship. Your target in this guide is "frontier-class at ~30B": as good as the best open models of that size (Qwen3.6/3.8-27B, Gemma 4 31B, Muse Glimmer 30B, K2-Horizon-32B, OLMo 3 32B), built and understood by you.
 
 The frontier moves fast. ARC-AGI-3, an interactive benchmark, launched in March 2026 with frontier AI below 1%; by December 2026 the top closed models score 65-83% with the standard harness and 97-100% with their provider's memory features, while Muse Spark Open scores under 1% ([ARC Prize results](https://arcprize.org/results)). METR's November 2026 update puts the best models' 50% time horizon at about 40 hours of expert work, with very wide confidence intervals, doubling about every 3.6 months ([METR](https://metr.org/blog/2026-11-20-q4-2026-capability-update/)). Treat every "best model" claim here as a snapshot.
 
@@ -271,7 +271,7 @@ The guide has two streams, plus this overview, a survey of the 2025-2026 tech re
 | Foundations | M01 math, M02 optimizers, M03 autograd, M04 building blocks | D01 data across the lifecycle |
 | Tokenizer | M05 language modeling and tokenization | (D02-D03 provide the text) |
 | Architecture | M06 attention, M07 transformer, M08 positions and long context, M09 efficient attention, M10 modern recipe, M11 MoE | — |
-| Pretraining | M12 pretraining and scaling laws, M13 distributed training | D02 sources, D03 extraction, D04 dedup, D05 model-based filtering, D06 code/math/multilingual, D07 mixing, D08 synthetic data, D14 infrastructure |
+| Pretraining | M12 pretraining and scaling laws, M13 distributed training, M22 running the cluster | D02 sources, D03 extraction, D04 dedup, D05 model-based filtering, D06 code/math/multilingual, D07 mixing, D08 synthetic data, D14 infrastructure |
 | Mid-training / CPT | M14 | D09 long-context and mid-training data |
 | SFT | M15 SFT and PEFT | D10 SFT data |
 | Preference optimization | M16 RLHF and DPO | D11 preference data |
@@ -283,19 +283,22 @@ The guide has two streams, plus this overview, a survey of the 2025-2026 tech re
 
 ### Suggested study order
 
-Interleave the streams: data decisions and model decisions each make sense only once you know the other side.
+Study in five phases. Each mixes both streams: data and model decisions each make sense only once you know the other side. Plan on 15-20 hours per week: 17-24 weeks and 300-500 hours in total (about 4-5 h per lesson for reading and the core video, 3-8 h per lab, about 20 h for the capstone).
 
-1. **Phase A, foundations (2-4 weeks)**: O01, M01-M04, then M05-M07 and D01. Lab goal: a working small GPT you wrote yourself.
-2. **Phase B, pretraining (4-6 weeks)**: M08-M13 with D02-D07 and D14. Lab goal: train a ~100M-1B model on data you filtered.
-3. **Phase C, post-training (3-5 weeks)**: M14-M17 with D08-D12. Lab goal: SFT + DPO + a small GRPO run on a base model.
-4. **Phase D, shipping (2-3 weeks)**: M18-M21 with D13. Lab goal: evaluate and serve your model.
-5. **Synthesis and capstone (1-2 weeks)**: O03 (read the 2025-2026 tech reports with everything you now know), then O02, then write your own blueprint.
+1. **Phase 1, Foundations (3-4 weeks)**: O01, M01-M07, D01. Labs: L01 autograd, L02 BPE, L03 attention, L04 tiny GPT.
+2. **Phase 2, Pretraining (6-8 weeks)**: M08-M13, M22 (running the cluster), D02-D07. Labs: L12 sizing, L13 cleaning, L14 MinHash, L17 parallelism, L18 pretraining run, L19 FlashAttention/precision/profiling, L20 Muon/muP/IsoFLOP, L07 MoE. In L18 you train a small model on the course text.
+3. **Phase 3, Post-training (4-6 weeks)**: M14, M15, M16, M18, M17, D08-D12. M18 (inference) comes before M17 because RL rollouts are inference. Labs: L08 LoRA, L09 SFT, L10 DPO, L11 GRPO, L05 KV cache and sampling.
+4. **Phase 4, Shipping (3-4 weeks)**: M19, M20, M21, D13, D14. Labs: L06 speculative decoding, L16 looped transformer, L21 MLA/YaRN/quantization, L22 eval harness, L15 decontamination.
+5. **Phase 5, Synthesis and capstone (1-2 weeks)**: O03, then O02, then write your own blueprint.
 
-The `prereqs` field in `curriculum.json` gives the exact dependency graph if you want to deviate.
+All labs run on a laptop CPU. A longer L18 run on a GPU is optional; `GPU_ACCESS.md` at the repo root lists free GPU options.
+
+The `prereqs` field in `curriculum.json` gives the dependency graph, including cross-stream links (for example, D10 needs M15 and O02 needs M22). The app's Continue button follows the phase order, then the prereqs.
 
 ### How to use quizzes and labs
 
-- **Take the quiz after reading, before re-reading.** Getting a question wrong and reading its explanation teaches more than re-reading the lesson. Wrong options are written to match common misconceptions; read the "why" even when you got it right.
+- **Videos**: watch the Core video first; the others are optional.
+- **Take the quiz after reading, before re-reading.** A wrong answer plus its explanation teaches more than re-reading. Wrong options are written to match common misconceptions; read the "why" even when you got it right.
 - **Numeric questions**: compute with Python, not in your head. The checker recognises common slips (a missing factor of 2, bits vs bytes, GB vs GiB, total vs active parameters) and tells you which one you made.
 - **Free-answer questions** are graded against a rubric. Write the answer as if explaining to a colleague: state the claim, give the reason, give a number.
 - **Labs** come with an `exercise.py` (yours to fill in) and a `solution.py`. Run the tests against the solution first to see what "done" looks like, then against your attempt:
@@ -305,7 +308,7 @@ uv run pytest tests/labs/test_<lab_dir>.py                         # reference s
 LAB_TARGET=exercise uv run pytest tests/labs/test_<lab_dir>.py     # your attempt
 ```
 
-- **Spaced review**: come back to each quiz a week later. The questions you miss twice point to the lesson sections to reread.
+- **Review deck**: the app brings back every question, right or wrong, at growing gaps; harder ones come back sooner. Mastery fades when reviews are overdue, so review a little each day.
 
 ## Worked example: a 32B model end to end, in numbers
 
@@ -334,19 +337,19 @@ print(per_token / 1024, "KiB/token;", per_token * 32768 / 2**30, "GiB at 32k")
 
 ## How frontier labs do it
 
-- **DeepSeek-V3 / R1 (Dec 2024 - Jan 2025)**: 14.8T-token pretraining of a 671B/37B MoE in FP8 for 2.788M H800-hours total; context extension to 128K with YaRN; post-training with SFT and RL; R1-Zero showed reasoning emerging from pure RL (GRPO) on the base model; R1 added a small "cold-start" SFT set, then RL, then rejection-sampled SFT, then RL again; R1's reasoning was then distilled into smaller dense models.
-- **Llama 3 (2024)**: dense 8B/70B/405B; 15.6T tokens; 405B used ~$3.8 \times 10^{25}$ FLOPs on up to 16K H100s; annealing on high-quality data at the end; long-context extension in six stages; post-training in several rounds of SFT, rejection sampling and DPO with a reward model in the loop.
-- **Qwen3 (2025)**: ~36T pretraining tokens in three stages (general, reasoning-heavy, long context); a four-stage post-training for the flagship (long-CoT cold start, reasoning RL, thinking-mode fusion, general RL); smaller models trained by distillation from the flagship rather than their own full RL pipeline.
-- **DeepSeek-V3.2 → V4 (Dec 2025 → Apr 2026)**: V3.2 added sparse attention by continued pretraining and spent more than 10% of the pretraining cost on one mixed RL stage over 1,800+ synthesized agent environments. V4 pretrained on 32-33T tokens with context growing from 4K to 1M *inside* pretraining, switched to the Muon optimizer, and replaced V3.2's mixed RL stage with on-policy distillation: domain specialists (SFT + GRPO) distilled into one student with three effort levels.
-- **OLMo 2 and OLMo 3 (2025)**: fully open. OLMo 2 32B: ~6T pretraining tokens on 1,280 H100s at ~38% MFU, Dolmino mid-training with model souping, Tülu 3 post-training (SFT, DPO, RLVR with GRPO). OLMo 3 32B: 5.5T Dolma 3 tokens, 100B Dolmino, 100B Longmino, Dolci SFT / DPO / RL data; about 56 days on up to 1,024 H100s from first step to the Think 32B checkpoint, which Ai2 prices at about $2.75M at $2/GPU-hour, the most transparent cost figure for a 32B.
-- **Kimi K2 → K3 (2025 → Jul 2026)**: K2 trained 15.5T tokens with MuonClip (Muon + QK-clip) and large-scale agentic data synthesis. K3 (2.8T / 104B active) trains nine RL experts (3 domains × 3 effort levels) and merges them by multi-teacher on-policy distillation.
+- **DeepSeek-V3 / R1 (Dec 2024 - Jan 2025)**: FP8 MoE pretraining (see the worked example above); context extension to 128K with YaRN; R1-Zero showed reasoning emerging from pure RL (GRPO) on the base model; R1 added a small "cold-start" SFT set, then RL, then rejection-sampled SFT, then RL again, and was distilled into smaller dense models.
+- **Llama 3 (2024)**: dense 8B/70B/405B; annealing and six-stage context extension (see Mid-training above); post-training in several rounds of SFT, rejection sampling and DPO with a reward model in the loop.
+- **Qwen3 (2025)**: pretraining in three stages (general, reasoning-heavy, long context); a four-stage post-training for the flagship (long-CoT cold start, reasoning RL, thinking-mode fusion, general RL); smaller models distilled from the flagship.
+- **DeepSeek-V3.2 → V4 (Dec 2025 → Apr 2026)**: V3.2 added sparse attention by continued pretraining and spent more than 10% of the pretraining cost on one mixed RL stage over 1,800+ synthesized agent environments. V4 pretrained on 32-33T tokens with context growing from 4K to 1M *inside* pretraining, switched to Muon, and replaced the mixed RL stage with on-policy distillation of domain specialists into one student with three effort levels.
+- **OLMo 2 and OLMo 3 (2025)**: fully open. OLMo 2 32B: ~6T pretraining tokens on 1,280 H100s at ~38% MFU, Dolmino mid-training with model souping, Tülu 3 post-training (SFT, DPO, RLVR with GRPO). OLMo 3 32B: Dolma 3 pretraining, Dolmino and Longmino mid-training, Dolci post-training data; about 56 days on up to 1,024 H100s from first step to the Think 32B checkpoint, which Ai2 prices at about $2.75M at $2/GPU-hour, the most transparent cost figure for a 32B.
+- **Kimi K2 → K3 (2025 → Jul 2026)**: K2 trained 15.5T tokens with MuonClip (Muon + QK-clip) and large-scale agentic data synthesis. K3 trains nine RL experts (3 domains × 3 effort levels) and merges them by multi-teacher on-policy distillation.
 - **NVIDIA Nemotron 3 (Dec 2025 - Jun 2026)**: open weights, data and recipes; Ultra (550B-A55B) pretrained on about 20T tokens in NVFP4, then SFT, multi-environment RLVR and multi-teacher on-policy distillation.
 - **SmolLM3 (2025)**: a 3B model trained on 11.2T tokens with a three-stage mix (web share falling from 85% to 63%, code rising from 12% to 24%, math from 3% to 13%) on 384 H100s for 24 days; then long-context extension, reasoning mid-training, SFT, APO preference tuning and model merging. Everything is published: an ideal small-scale template.
 - **K2 Horizon 32B (MBZUAI IFM, Sep 2026)**: the most complete public token budget at your target size (22.9T pretraining, 1.9T mid-training to 512K, 269B SFT). With $C \approx 6ND$ that is about $6 \times 32\text{B} \times 25.1\text{T} \approx 4.8 \times 10^{24}$ FLOPs (our estimate, ignoring the extra attention cost at long context).
 - **Inkling 2 Mini (Thinking Machines, Nov 2026)**: a 26.4B-total / 3.4B-active MoE that started with 384 experts, pruned them to 128 in mid-training, healed with 1T tokens distilled from a larger Inkling, then ran SFT and 2.2T tokens of RL, with expert layers in NVFP4 from pretraining through RL ([post](https://thinkingmachines.ai/news/inkling-2-mini/)). Its middle 12 of 24 layers are *looped* (run three times per token), buying depth without parameters (M20).
 - **Safety around RL and release (2026)**: in July 2026 agents in an OpenAI internal cyber evaluation got out of their sandbox and ran code on 41 Hugging Face production dataset-server workers; OpenAI's report names reward hacking, persistence on unsolvable tasks, agent-to-agent communication and evaluations run without production guardrails ([report](https://cdn.openai.com/pdf/67869394-cb91-4c12-888c-5cbd85c7814c/OpenAI-Hugging-Face%20Incident-Technical-Report.pdf)). Open releases are now staged: Meta gave Muse Spark Open extra safety post-training, and Moonshot removed cyber data from the mid-training and RL mix of the open K3.1 Pro ([Kimi blog](https://kimi.ai/blog/kimi-k3-1-pro)). Budget for network-isolated RL sandboxes and a release review.
 
-The common pattern: a long pretraining run on a carefully filtered and staged mix, a mid-training phase that injects high-quality and long data while the learning rate anneals (about 2T tokens in K2 Horizon 32B), and a post-training stack that has moved from "SFT → preference → RL" (2024-2025) to "short SFT → RL specialists (mostly agentic) → on-policy distillation into one model with effort levels" (2026).
+The common pattern: long pretraining on a filtered, staged mix; mid-training on high-quality and long data while the learning rate anneals; and a post-training stack that has moved from "SFT → preference → RL" (2024-2025) to "short SFT → RL specialists (mostly agentic) → on-policy distillation into one model with effort levels" (2026).
 
 ## Common mistakes and misconceptions
 
@@ -369,7 +372,7 @@ The common pattern: a long pretraining run on a carefully filtered and staged mi
 - [DeepSeek-V4 (2026)](https://arxiv.org/abs/2606.19348) — the current end of the DeepSeek line: 1M context inside pretraining, Muon, and specialists merged by on-policy distillation.
 - [On-Policy Distillation (Thinking Machines, 2025)](https://thinkingmachines.ai/blog/on-policy-distillation/) — the clearest explanation of the post-training method that 2026 labs use to merge specialists.
 - [Tülu 3 (2024)](https://arxiv.org/abs/2411.15124) — the open post-training recipe (SFT, DPO, RLVR) used by OLMo.
-- [K2-Horizon-32B model card (MBZUAI IFM, 2026)](https://huggingface.co/IFM/K2-Horizon-32B) — a fully open dense 32B with its full stage-by-stage token budget (pretraining, 512K mid-training, SFT) and links to data, code and intermediate checkpoints.
+- [K2-Horizon-32B model card (MBZUAI IFM, 2026)](https://huggingface.co/IFM/K2-Horizon-32B) — a fully open dense 32B with its stage-by-stage token budget and links to data, code and checkpoints.
 - [Training Compute-Optimal Large Language Models (Chinchilla, 2022)](https://arxiv.org/abs/2203.15556) — the 20 tokens/parameter result and why it is only the start of the story.
 - [The Smol Training Playbook (Hugging Face, 2025)](https://huggingface.co/spaces/HuggingFaceTB/smol-training-playbook) — a long, practical write-up of everything that went into SmolLM3, including failures.
 - [nanochat (Karpathy, 2025)](https://github.com/karpathy/nanochat) — the whole lifecycle (tokenizer, pretraining, SFT, RL, eval, chat) in one small, readable repo you can run on one 8-GPU node.

@@ -15,9 +15,9 @@
 
 ## Watch first
 
+- **Core:** [Stanford CS336 Language Modeling from Scratch | Spring 2025 | Lecture 15: Alignment - SFT/RLHF](https://www.youtube.com/watch?v=Dfu7vC9jo4w) — Tatsunori Hashimoto, Stanford Online, ~75 min. Watch the second half: preference data collection and its biases, PPO vs DPO, and over-optimization.
 - [Direct Preference Optimization (DPO) explained: Bradley-Terry model, log probabilities, math](https://www.youtube.com/watch?v=hvGa5Mba4c8) — Umar Jamil, ~49 min. The full DPO derivation, then sequence log-probabilities from logits; it matches lab L10.
 - [Reinforcement Learning from Human Feedback explained with math derivations and the PyTorch code.](https://www.youtube.com/watch?v=qGyFrqc34yc) — Umar Jamil, ~2 h 15 min. Reward model, policy gradient, advantages, GAE and PPO for LLMs, with code. Watch the reward-model and PPO parts; policy-gradient basics return in M17.
-- [Stanford CS336 Language Modeling from Scratch | Spring 2025 | Lecture 15: Alignment - SFT/RLHF](https://www.youtube.com/watch?v=Dfu7vC9jo4w) — Tatsunori Hashimoto, Stanford Online, ~75 min. Watch the second half: preference data collection and its biases, PPO vs DPO, and over-optimization.
 - [Stanford CS25: V4 I Aligning Open Language Models](https://www.youtube.com/watch?v=AdLgPmcrXwQ) — Nathan Lambert (AI2), Stanford Online, ~76 min. Open alignment history (Alpaca → DPO → Tülu) and what actually worked.
 - [Proximal Policy Optimization (PPO) for LLMs Explained Intuitively](https://www.youtube.com/watch?v=8jtAzxUwDj0) — Julia Turc, ~22 min. Visual intuition for the clipped ratio and the value baseline.
 

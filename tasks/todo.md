@@ -1,5 +1,31 @@
 # Course status · 19 December 2026
 
+## Current pass: fix the review findings (A) and close the big gaps (B)
+
+Source: the independent review of 19 December 2026 (54 confirmed, 20 partly confirmed, 0 refuted claims).
+
+A. Fixes
+- [x] Fixed the 17 errors in the review table (M13 K/V 1/4, overlap, NVLink, FSDP+TP snippet, MFU convention; D04 blake2b; M17 no pi_ref pass; M11 E/k; O02 Gantt; tokenizer timing; spike rules; minus-sqrt; README/O01 path; D05-q12; M17-q15; L12 activations).
+- [x] One goodput factor (plan 0.80, range 0.75-0.85) in O02, M12, M13, M22. Capstone budget now has goodput, MFU 0.37, a sensitivity table, a reserved-cluster view, data-generation rows, staffing and a $/M-token serving example.
+- [x] One spike decision tree (full in M22; M12 and O02 point to it).
+- [x] MCQs rebalanced: correct option strictly longest in 60 of 384 (was 280 of 376). Absurd distractors replaced; duplicates M07-q07, M12-q01, D05-q18 rewritten.
+- [x] Validator: WARN above 7,000 prose words, fail above 7,500; length-cue rule (40%); phase, prereq-cycle and lab-link checks; one Core video per lesson.
+- [x] Trimmed M09, M12, M13, M14, M17, O03 to 7,400 words or less.
+- [x] Review deck: right answers enter the deck (difficulty 3 -> box 2, 2 -> box 3, 1 -> box 4); mastery fades when a card is overdue by more than its interval.
+- [x] Study path: 5 phases, cross-stream prereqs, studyOrder() drives Continue and next/previous. O01 lab goals match the real labs; 15-20 h/week, 300-500 h total; one Core video per lesson.
+- [x] Reviewer follow-ups: M09 FlashAttention-2 wording, M12 muP snippet (Table 3 form only), M02 Newton-Schulz range, M18 clamp, L22 README.
+
+B. New material
+- [x] M22 · Running the Cluster (6,943 words, 35 checked links) and a 16-question quiz.
+- [x] L17 parallelism (55 tests), L18 pretraining run (26), L19 FlashAttention/precision/profiling (51), L20 Muon/muP/IsoFLOP (37), L21 MLA/YaRN/quantization (34), L22 eval harness (28). Each test file runs in under 10 s. Each lab had an independent review with mutation tests.
+- [x] GPU_ACCESS.md: Kaggle 2xT4, Colab, Modal, AMD, Tinker free tier, grants. Thinking Machines Tinker is a LoRA fine-tuning API (free tier, teaching grants need an instructor). White Circle is an AI safety company with no free GPUs.
+- Measured: L18 on TinyStories (Apple GPU, 1,500 steps, 11M params): val loss 7.71 -> 1.76, 24k tokens/s, 18 min.
+
+Open (not in this pass): fence 2026 release detail in callouts (review item 7), build-vs-adapt and release-engineering sections in O02, profiling/kernels section in M13, chaining L13-L15 into L18, and promoting lab stretch goals to graded parts.
+
+Checks (19 December 2026): validator 39/39 OK (11 lessons warn above 7,000 words, none above 7,500); pytest 612 passed; bun 40 passed; ruff and ty clean; exercise mode fails only with NotImplementedError in all 22 labs; links 736 + 67 checked, 0 failed.
+
+
 All 38 lessons, 38 quizzes, 16 labs and 3 research digests are fact-checked.
 The audit record is in [tasks/audit/INDEX.md](audit/INDEX.md), with one file per
 lesson and digest, plus CROSS-LESSON.md and LABS.md.

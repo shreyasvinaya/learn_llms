@@ -14,14 +14,14 @@
 
 ## Watch first
 
+- **Core:** [Creating a large dataset for pretraining LLMs by Guilherme Penedo](https://www.youtube.com/watch?v=dRT5Vf9_OYw) — Guilherme Penedo (Hugging Face), Data Makers Fest, ~24 min. FineWeb's lead author on WARC vs WET, filter ablations and picking thresholds.
 - [Stanford CS336 Language Modeling from Scratch | Spring 2025 | Lecture 13: Data 1](https://www.youtube.com/watch?v=WePxmeXU1xg) — Percy Liang, Stanford Online, ~79 min. The history from C4 to FineWeb and DCLM, and HTML-to-text conversion.
-- [Creating a large dataset for pretraining LLMs by Guilherme Penedo](https://www.youtube.com/watch?v=dRT5Vf9_OYw) — Guilherme Penedo (Hugging Face), Data Makers Fest, ~24 min. FineWeb's lead author on WARC vs WET, the filter ablations and how they picked thresholds.
 - [Ludwig Schmidt: DataComp-LM: In Search of the Next Generation of Language Model Training Sets](https://www.youtube.com/watch?v=IsNqSmTPiWQ) — Ludwig Schmidt, IFML, ~49 min. Fixed model and recipe, only the data changes; extraction and heuristics vs model-based filtering.
 - [FineWeb2: One Pipeline to Scale Them All — Adapting Pre-Training Data Processing to Every Language](https://www.youtube.com/watch?v=eboy9NyLed8) — FineWeb2 authors, Conference on Language Modeling (COLM 2025), ~14 min. Language identification with GlotLID and how they set thresholds per language.
 
 ## The cleaning funnel
 
-Intuition: Common Crawl is a raw scrape of billions of pages per crawl, mostly not useful prose: menus, product grids, cookie banners, keyword lists, machine-generated pages, unwanted languages. Cleaning is a funnel. Each stage removes part of what is left, cheapest stages first, so the expensive stages see fewer documents.
+Intuition: Common Crawl is a raw scrape of billions of pages per crawl, mostly not useful prose: menus, product grids, keyword lists, machine-generated pages, unwanted languages. Cleaning is a funnel. Each stage removes part of what is left, cheapest stages first, so the expensive stages see fewer documents.
 
 ```mermaid
 flowchart LR
@@ -45,7 +45,7 @@ Typical order and why:
 
 Independent per-document filters commute (the same documents survive in any order), so order only changes cost. OLMo 3 runs LID after its rules because LID was its slowest step.
 
-How much survives? Measured funnels from three open pipelines:
+Measured funnels from three open pipelines:
 
 | Pipeline | Start | After extraction, URL, language and heuristic rules |
 |---|---|---|
@@ -53,7 +53,7 @@ How much survives? Measured funnels from three open pipelines:
 | DCLM (2024) | DCLM-Pool, 240T tokens | the English filter alone removes 50.8% of the original documents |
 | OLMo 3 (2025) | 104 dumps, 252.6B documents | about 38.7B documents (about 85% removed) |
 
-Deduplication then removes much of what is left (D04). Heuristic cleaning does not make the data good; it removes the obviously bad bulk so the classifiers in D05 can make finer choices.
+Deduplication then removes much of what is left (D04). Heuristics only remove the obviously bad bulk; the classifiers in D05 make the finer choices.
 
 ## HTML-to-text extraction
 
@@ -61,7 +61,7 @@ Deduplication then removes much of what is left (D04). Heuristic cleaning does n
 
 Common Crawl publishes each crawl in three formats (D02): **WARC** (Web ARChive, the full HTTP response with raw HTML), **WAT** (metadata such as headers and links) and **WET** (WARC Encapsulated Text, plain text from Common Crawl's own HTML-to-text conversion).
 
-WET is convenient: text is ready, files are small. The problem is that WET conversion keeps all visible text on the page. Menus, footers, cookie notices and share buttons become text lines interleaved with the article, and removing them later with rules is harder than never extracting them.
+WET is convenient: text is ready, files are small. But WET keeps all visible text: menus, footers, cookie notices and share buttons are interleaved with the article, and removing them later with rules is harder than never extracting them.
 
 The measured effect is large. FineWeb (Penedo et al., 2024) trained 1.71B-parameter models on 28B tokens of the same crawl, once from WET and once from trafilatura run on the WARC HTML, with only English filtering and no dedup. The trafilatura model was clearly better across the run. DCLM (Li et al., 2024) measured the same at 1B scale on their 22-task CORE score:
 
@@ -104,7 +104,7 @@ print(extract_plain_text(html, main_content=True))    # article only
 print(extract_plain_text(html))                       # everything, like WET
 ```
 
-The first two calls return only the heading and the two paragraphs. The third also returns the menu line and the copyright footer: WET-style "all visible text", on every page of the crawl.
+The first two calls return only the heading and paragraphs. The third also returns the menu and footer: WET-style "all visible text".
 
 ### Precision vs recall in extraction
 
@@ -120,11 +120,11 @@ jusText without heuristic filters gave 57.4% more high-quality tokens than trafi
 
 ### Keep structure that matters: math, code, lists
 
-Generic extractors were built for news articles. They can damage content that matters a lot for an LLM:
+Generic extractors were built for news articles and can damage content an LLM needs:
 
 - **Math**: formulas rendered as MathJax or as images. Llama 3 (2024) built a custom HTML parser, kept the image `alt` text because math is often there, and processed math and code pages to preserve structure. Reflection's Beam (Nov 2026) also uses an in-house parser that preserves math and code, which it says open-source parsers often corrupt or drop.
 - **Code**: `<pre>` and `<code>` blocks lose indentation if whitespace is collapsed. A Python block with no indentation is not Python.
-- **Formatting**: Llama 3 found that Markdown markers hurt a model trained mostly on web data, so they removed them. That is one lab's result, not a law; ablate it.
+- **Formatting**: Llama 3 found that Markdown markers hurt a model trained mostly on web data, so they removed them; that is one lab's result, so ablate it.
 
 Practical rule: keep newlines, code indentation, list bullets and `alt` text. Specialized math and code extraction is in D06.
 
@@ -234,7 +234,7 @@ Line-level rules keep more tokens but can leave holes (a recipe without its ingr
 
 ### Gopher quality rules
 
-The Gopher paper (Rae et al., 2021) defined MassiveWeb's quality rules. They are simple, transparent and still used by FineWeb, DCLM (through RefinedWeb) and OLMo 3, though they misfire on technical text (see the 2026 routing section below). Remove a document if:
+The Gopher paper (Rae et al., 2021) defined MassiveWeb's quality rules. They are still used by FineWeb, DCLM (through RefinedWeb) and OLMo 3, though they misfire on technical text (see below). Remove a document if:
 
 | Rule | Remove when |
 |---|---|
@@ -319,7 +319,7 @@ def doc_stats(text: str) -> dict[str, float]:
 
 A shop page (9 lines: `Home`, `Shop`, `Cart (0)`, `Cheap watches cheap watches best price`, `Buy now`, the same watch line again, `Free shipping on all orders`, `Home`, `Login`) gives 25 words, 0 stop words, 0.0 of lines ending with punctuation, 0.778 short lines and 0.311 of characters in duplicated lines. It fails Gopher word count (25 < 50), Gopher stop words (0 < 2), FineWeb punctuation (0.0 ≤ 0.12), FineWeb short lines (0.778 ≥ 0.67) and FineWeb duplicated lines (0.311 ≥ 0.1). A normal 4-line technical paragraph (over 50 words, several stop words, every line a full sentence, no repeats) passes all of them.
 
-Real pages are less clear-cut. That is why each threshold should come from an ablation, not from intuition.
+Real pages are less clear-cut, so take each threshold from an ablation, not intuition.
 
 ## Repetition filters, boilerplate removal and normalization
 
@@ -359,7 +359,7 @@ These are deduplication methods; the math and costs are in D04.
 
 A newer kind of junk passes every rule above. Programs fill one template with different slot values ("Best hotels in {city}") millions of times, and by mid-2026 about 30% of filtered web tokens were LLM output. Such pages are fluent, end lines with periods and contain stop words, so Gopher, C4 and FineWeb rules keep them. Training on them over-weights a few templates and, for model output, risks model collapse: losing the rare, long-tail parts of the real distribution.
 
-- **Early 2026 reports.** [DeepSeek-R1](https://arxiv.org/abs/2501.12948) (v2, Jan 2026): "some web pages contain a significant number of OpenAI-model-generated answers". DeepSeek-V4 (Apr 2026) removes "batched auto-generated and templated content" against model collapse; GLM-5 (Feb 2026) keeps "synthetic, AI-generated, or template-based data" out of math and science. Neither discloses the method.
+- **Early 2026 reports.** [DeepSeek-R1](https://arxiv.org/abs/2501.12948) (v2, Jan 2026): "some web pages contain a significant number of OpenAI-model-generated answers". DeepSeek-V4 (Apr 2026) removes "batched auto-generated and templated content" against model collapse; GLM-5 (Feb 2026) keeps "synthetic, AI-generated, or template-based data" out of math and science.
 - **[DeepSeek-V4.1-Flash](https://arxiv.org/abs/2609.19969)** (Sep 2026): filters "model-generated content with limited information gain", such as outputs of less capable models and low-quality machine translation, and treats it as "implicit duplication".
 - **[How Much Is an AI Token Worth?](https://arxiv.org/abs/2609.40295)** (Russell et al., Sep 2026). The Pangram AI-text detector labelled 27.5% of tokens in June 2026 web data as AI-generated after FineWeb filtering, and 31.1% by August. Across 800 pretrained models (20M-1B parameters), AI tokens first helped data-starved models, then hurt; with a large human-text budget they hurt almost at once, which Chinchilla-style laws do not predict. Advice: filter AI text when the target is human text, repeat human text before adding AI web text (D07), and report validation loss on human and AI text separately.
 
@@ -446,7 +446,7 @@ Compare with the target: a 32B model on 20T tokens is $6 \times 32\times10^9 \ti
 
 ## Worked example: the funnel for a 32B model
 
-You want about 20T tokens for a 32B dense model (well past Chinchilla's 20 tokens per parameter = 640B; see M12 for why). How much English web text do heuristics leave you? Use FineWeb's published numbers for 96 Common Crawl snapshots:
+You want about 20T tokens for a 32B dense model (well past Chinchilla's 20 tokens per parameter = 640B; see M12 for why). Use FineWeb's published numbers for 96 Common Crawl snapshots:
 
 | Stage | Tokens (GPT-2 tokenizer) |
 |---|---|
@@ -469,9 +469,9 @@ The 2023-2024 open recipes, still the baseline:
 
 - **FineWeb2 (2025).** GlotLID with per-language thresholds; per-language stop words and filter thresholds tuned on nine canary languages.
 - **OLMo 3 (Ai2, Nov 2025).** 104 dumps; resiliparse (reusing DCLM-Pool); DCLM's heuristics plus two MADLAD-400 sentence rules (chosen by ablation); lid.176 English ≥ 0.65. 252.6B documents became about 38.7B before dedup.
-- **[FinePDFs](https://huggingface.co/datasets/HuggingFaceFW/finepdfs) (2025).** PDF routing (Docling vs RolmOCR), no heuristic rules, keep PDFs below 25% of the mix.
+- **[FinePDFs](https://huggingface.co/datasets/HuggingFaceFW/finepdfs) (2025).** PDF routing (Docling vs RolmOCR), no heuristic rules, PDFs below 25% of the mix.
 - **[Qwen3](https://arxiv.org/abs/2505.09388) (Alibaba, May 2025).** 36T tokens in 119 languages; VLM-read PDF text; more than 30T tokens labelled for educational value, field, domain and safety. No rule-level details.
-- **[DeepSeek-V4](https://arxiv.org/abs/2606.19348) (Apr 2026) and V4.1-Flash (Sep 2026).** V4 filters "batched auto-generated and templated content" and adds long documents and multilingual data (32-33T tokens). V4.1-Flash also drops low-information model-generated and machine-translated text from its 45T-token multimodal corpus. No methods or thresholds.
+- **[DeepSeek-V4](https://arxiv.org/abs/2606.19348) (Apr 2026) and V4.1-Flash (Sep 2026).** V4 filters templated content (above) and adds long documents and multilingual data (32-33T tokens); V4.1-Flash filters model-generated text from a 45T-token multimodal corpus. No methods or thresholds.
 - **[Beam](https://arxiv.org/abs/2611.26358) (Reflection, Nov 2026).** A detailed 2026 web recipe: 245B raw HTML pages, an in-house parser that keeps math and code, MD5 exact dedup to 97B documents, domain routing, per-domain rules chosen by filter efficiency, then domain quality classifiers. 23.8T training tokens, with code and STEM repeated more than twice on average (D07).
 - **[OpenAI Privacy Filter](https://huggingface.co/openai/privacy-filter) (Apr 2026).** An open Apache-2.0 tagger for PII and secrets (1.5B total, 50M active parameters): a learned alternative to the regex redaction in lab L13 (D05).
 - **[Generative Curation](https://arxiv.org/abs/2612.02061) (Stanford, Dec 2026).** LLM extraction and filtering distilled to a cheap cascade; 17.1T-token Atlantic-CC. Not yet in a published frontier model.
