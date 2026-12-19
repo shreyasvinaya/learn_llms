@@ -33,32 +33,33 @@
     },
     {
       "id": "M18-q02",
-      "type": "numeric",
-      "difficulty": 2,
-      "ref": "Arithmetic intensity and the roofline",
-      "prompt": "An H200 has the same BF16 tensor-core peak as an H100 (about 989 TFLOP/s dense) but 4.8 TB/s of HBM bandwidth. What is its ridge point in FLOPs per byte? Using $\\text{AI}_{\\text{linear}} \\approx B$, this is also roughly how many tokens per decode step you need before BF16 linear layers become compute-bound.",
-      "answer": 206,
-      "tolerance": 0.03,
-      "unit": "FLOPs/byte",
-      "common_errors": [
+      "type": "mcq",
+      "difficulty": 3,
+      "ref": "Quality trade-offs",
+      "prompt": "Ternary Bonsai 2 27B shipped the same ternary weights in two packings: PTQ1_0 (dense trits, 1.76 bits per weight, 5.93 GB) and PQ2_0 (each trit in a 2-bit slot, 2.16 bits per weight, 7.25 GB). On release day, single-user decode on an H200 (4.8 TB/s) ran at 89 tokens/s with PTQ1_0 and 118 tokens/s with PQ2_0. Decode is bandwidth-bound, so why was the larger file faster?",
+      "options": [
         {
-          "value": 295,
-          "why": "That is the H100's ridge (3.35 TB/s). The H200 has more bandwidth, so the ridge moves down: decode becomes compute-bound at a smaller batch."
+          "text": "Reading the bytes was not the slowest part. Unpacking dense trits costs extra arithmetic per weight, and with the first kernels that work set the step time; 2-bit slots are cheaper to unpack.",
+          "correct": true,
+          "why": "Correct. $t \\ge \\text{bytes} / W$ is only a lower bound: $5.93 \\text{ GB} / 4.8 \\text{ TB/s} \\approx 1.2$ ms, a ceiling near 800 tokens/s. At 89 tokens/s (11 ms per token) the kernel was far from that roof, so the cost of turning packed codes into numbers decided the speed."
         },
         {
-          "value": 412,
-          "why": "You probably used the sparse peak (~1,979 TFLOP/s). Dense matmuls in LLMs do not use 2:4 sparsity; use the dense number."
+          "text": "PQ2_0 is more accurate, so the model needs fewer tokens to finish each answer.",
+          "correct": false,
+          "why": "Both files hold exactly the same ternary values, so the model and its outputs are the same. And tokens per second is a per-token rate, not the length of an answer."
         },
         {
-          "value": 0.00485,
-          "why": "You divided bandwidth by compute. The ridge is FLOPs/s divided by bytes/s."
+          "text": "At batch 1 the H200 is compute-bound on its tensor cores, so fewer bytes cannot help.",
+          "correct": false,
+          "why": "Batch-1 decode does about 2 FLOPs per weight, and here each weight is only 0.22-0.27 bytes, so the intensity is about 7-9 FLOPs per byte, far below the H200's ridge (about 989 TFLOP/s / 4.8 TB/s = 206). The tensor cores are mostly idle. The extra cost here is unpacking work, not matmul FLOPs."
         },
         {
-          "value": 25.8,
-          "why": "You probably converted bytes to bits (4.8 TB/s x 8). Intensity is per byte."
+          "text": "The PTQ1_0 weights must be expanded to FP16 in HBM before every step, which multiplies memory traffic.",
+          "correct": false,
+          "why": "The kernels read the packed weights and unpack them on the fly; they never write FP16 copies to memory. Writing 53.8 GB of FP16 weights per token would be 7 to 9 times more traffic than these files and far slower than what was measured."
         }
       ],
-      "explanation": "Ridge $= F / W = 989 \\times 10^{12} / 4.8 \\times 10^{12} \\approx 206$ FLOPs/byte. Below it a kernel is bandwidth-bound. Since a BF16 linear layer at batch $B$ has intensity $\\approx B$, an H200 needs ~206 tokens per step (instead of ~295 on an H100) to saturate its tensor cores."
+      "explanation": "The roofline bound $t \\ge \\max(\\text{FLOPs}/F, \\text{bytes}/W)$ assumes the kernel hides all other work under the memory traffic. A low-bit kernel must also unpack each weight and apply its group scale (and, for Bonsai, rotate the activations). For dense trits that unpacking is costly, and the first kernels did not hide it: neither file was close to the ~1.2 ms per token that bandwidth allows. With newer kernels PTQ1_0 decodes faster on every NVIDIA GPU PrismML measured (on the H200, 189 tokens/s against 184 for PQ2_0). Bits per weight gives memory and a speed ceiling; only a benchmark with the real kernel gives the speed."
     },
     {
       "id": "M18-q03",
@@ -281,30 +282,30 @@
       "type": "mcq",
       "difficulty": 1,
       "ref": "PagedAttention",
-      "prompt": "Which problem does PagedAttention (vLLM) mainly solve?",
+      "prompt": "vLLM v0.34 (Nov 2026) raised the default KV block size from 16 to 64 tokens. PagedAttention still works the same way. What do you give up with the bigger block?",
       "options": [
         {
-          "text": "Memory wasted by reserving max-length KV buffers for every request.",
+          "text": "A little more wasted cache per sequence, and prefix-cache reuse only in whole 64-token blocks.",
           "correct": true,
-          "why": "Correct. Fixed-size blocks mapped by a block table remove external fragmentation and cap internal waste at under one block per sequence, so more sequences fit in the batch."
+          "why": "Correct. A sequence wastes at most one partly filled block, now up to 63 slots instead of 15, and automatic prefix caching hashes full blocks, so a shared prefix is reused only up to its last complete 64-token block."
         },
         {
-          "text": "The quadratic number of attention FLOPs when long prompts are prefilled.",
+          "text": "External fragmentation returns, because 64-token blocks no longer fit into the gaps between other blocks.",
           "correct": false,
-          "why": "That is FlashAttention's and sparse attention's territory (M09). PagedAttention computes exactly the same attention; it changes where the KV cache lives."
+          "why": "All blocks still have the same fixed size, so any free block can hold any logical block. Fixed-size paging removes external fragmentation at any block size; only waste inside the last block grows."
         },
         {
-          "text": "The quality loss that comes from quantizing the KV cache to FP8.",
+          "text": "Each sequence now needs one contiguous region of GPU memory for its cache.",
           "correct": false,
-          "why": "PagedAttention is about memory layout, not precision. It works with BF16 or FP8 caches alike."
+          "why": "The block table still maps logical blocks to physical blocks anywhere in memory. Block size changes how many tokens a page holds, not whether pages are scattered."
         },
         {
-          "text": "Moving the KV cache between prefill and decode GPUs.",
+          "text": "Generated tokens can change, because attention now sees keys and values in a different order.",
           "correct": false,
-          "why": "That is the cost of disaggregated serving. Block-based layouts make transfers easier, but PagedAttention was introduced for memory waste inside one engine."
+          "why": "The kernel gathers exactly the same keys and values through the block table. Paging changes memory layout, not the attention math."
         }
       ],
-      "explanation": "PagedAttention stores the KV cache in fixed-size blocks (16 tokens by default in vLLM) that can live anywhere in GPU memory, with a per-sequence block table, like virtual-memory pages. Blocks are allocated on demand and reference-counted so prefixes can be shared with copy-on-write. The vLLM paper reports 2-4x throughput over FasterTransformer and Orca at the same latency."
+      "explanation": "PagedAttention splits the KV cache into fixed-size blocks mapped by a per-sequence block table, like virtual-memory pages. This removes external fragmentation and caps internal waste at less than one block per sequence. Bigger blocks mean fewer block-table entries, but more waste in the last block and coarser prefix-cache hits. Example from the lesson: a 1,037-token request uses 65 blocks of 16 tokens (3 slots wasted) or 17 blocks of 64 tokens (51 slots wasted). The vLLM paper used 16-token blocks and reports 2-4x throughput over FasterTransformer and Orca at the same latency."
     },
     {
       "id": "M18-q11",
@@ -336,7 +337,7 @@
         {
           "text": "Continuous batching with other users' requests.",
           "correct": false,
-          "why": "Each sequence's attention only sees its own cache, and linear layers process tokens independently. Batch composition can cause tiny numerical differences, not systematic changes."
+          "why": "Each sequence's attention only sees its own cache, and linear layers process tokens independently. Batch composition changes the reduction order inside kernels, which gives tiny numerical differences, not systematic changes. Batch-invariant kernels (SGLang, DeepInfer, Thinking Machines' KL0) remove even those, which matters when RL needs sampler and trainer to match exactly."
         },
         {
           "text": "Chunked prefill.",
@@ -344,7 +345,7 @@
           "why": "Splitting a prompt into chunks with a correct causal mask over the cache gives the same keys and values as one big prefill. It changes scheduling, not results."
         }
       ],
-      "explanation": "Scheduling and memory techniques (continuous batching, PagedAttention, prefix caching, chunked prefill, disaggregation) are exact: they compute the same attention over the same keys and values, up to floating-point non-determinism from different kernel shapes. Quantization of weights, activations or the KV cache changes the numbers the model computes and must be evaluated for quality."
+      "explanation": "Scheduling and memory techniques (continuous batching, PagedAttention, prefix caching, chunked prefill, disaggregation) are exact: they compute the same attention over the same keys and values, up to floating-point differences from different kernel shapes and batch sizes. Batch-invariant kernels make even those disappear; Thinking Machines' KL0 (Dec 2026) used bitwise-identical sampling to find real bugs (BF16-truncated logits, cache races). Quantization of weights, activations or the KV cache changes the numbers the model computes and must be evaluated for quality."
     },
     {
       "id": "M18-q12",
@@ -475,7 +476,7 @@
         "The scheduler admits the request and looks up its prompt blocks in the prefix cache.",
         "Prefill runs on the uncached part of the prompt, in chunks that share each step's token budget with running decodes.",
         "The first token is sampled from the last prompt position's logits (this moment sets TTFT).",
-        "The request joins the running batch and gets one decode token per step, allocating a new KV block every 16 tokens.",
+        "The request joins the running batch and gets one decode token per step, allocating a new KV block each time the last one fills (every 16 or 64 tokens).",
         "On a stop token or length limit it leaves the batch and its blocks go back to the pool, where full blocks remain reusable as cached prefixes."
       ],
       "explanation": "Admission and prefix lookup come first (cache hits skip prefill work). Prefill of the remaining tokens, chunked under the token budget, produces the KV cache and the logits for the first token, whose arrival defines TTFT. Then continuous batching gives the request one token per step (TPOT), with paged blocks allocated on demand. When it finishes it leaves at once, and its blocks are freed; full blocks stay in the LRU pool so a follow-up turn can hit the cache."
@@ -486,15 +487,15 @@
       "difficulty": 3,
       "ref": "Quality trade-offs",
       "prompt": "You must serve your own 32B dense **reasoning** model (often 10k+ output tokens) on H100s as cheaply as possible. Propose a precision plan for weights, activations and KV cache, say what you would keep in higher precision, and describe how you would check that quality did not drop.",
-      "reference_answer": "Start with FP8 W8A8 for the linear layers using fine-grained scales (per-row or 128x128 weight blocks with dynamic per-token or 1x128 activation scales), which uses the H100's FP8 tensor cores and speeds up both prefill and decode while halving weight memory to ~33 GB, so the model fits on one GPU with ~36 GiB for cache. Keep embeddings, the output head, norms and (following Meta's Llama 3 practice) possibly attention projections and the first and last layers in BF16; cap dynamic scales to avoid underflow from outlier tokens. Use an FP8 KV cache with calibrated per-head scales, which halves cache memory and the KV reads that dominate long decodes. Avoid INT4 post-training quantization for a long-chain-of-thought model, because small errors accumulate over thousands of tokens; if 4-bit is needed for cost, do quantization-aware training during post-training, as Kimi K2 Thinking, DeepSeek-V4 and Kimi K3 did for their 4-bit expert weights and GLM-5 did with INT4 QAT in SFT (the 2025-2026 standard), so the served model is the trained model. Validate with the actual workload: long-generation reasoning benchmarks with many samples (pass@1 averaged), side-by-side win rates or reward-model score distributions against BF16 over many prompts, output-length and repetition statistics, and a check for corrupted outputs, not only perplexity or short benchmarks.",
+      "reference_answer": "Start with FP8 W8A8 for the linear layers using fine-grained scales (per-row or 128x128 weight blocks with dynamic per-token or 1x128 activation scales), which uses the H100's FP8 tensor cores and speeds up both prefill and decode while halving weight memory to ~33 GB, so the model fits on one GPU with ~36 GiB for cache. Keep embeddings, the output head, norms and (following Meta's Llama 3 practice) possibly attention projections and the first and last layers in BF16; cap dynamic scales to avoid underflow from outlier tokens. Use an FP8 KV cache with calibrated per-head scales, which halves cache memory and the KV reads that dominate long decodes. Lower-bit caches (KIVI 2-bit, TurboQuant 3-bit) should be chosen per workload and measured end to end, since compression ratio alone predicts results poorly. Avoid INT4 post-training quantization for a long-chain-of-thought model, because small errors accumulate over thousands of tokens; if 4-bit is needed for cost, train it in with QAT (post-training or even mid-training, as Kimi K3, DeepSeek-V4 and MiniMax-M4 did), keep attention and the output head higher, as in Sarvam's or Kimi's splits, and use the same format for RL rollouts so the served model is the trained model. Note that FP4 compute needs Blackwell; on H100 a 4-bit format only saves memory and decode bandwidth. Validate with the actual workload: long-generation reasoning benchmarks with many samples (pass@1 averaged), side-by-side win rates or reward-model score distributions against BF16 over many prompts, output-length and repetition statistics, and a check for corrupted outputs, not only perplexity or short benchmarks.",
       "rubric": [
         "Chooses FP8 (W8A8) with fine-grained (per-row or block) scales as the main format on H100 and explains that it speeds up compute and halves memory.",
-        "Names components to keep in higher precision (e.g. embeddings/output head, norms, first/last layers or attention) or mentions scale capping for outliers.",
-        "Quantizes the KV cache (FP8) and links this to long-context decode being dominated by KV reads and capacity.",
-        "Explains why low-bit PTQ is risky for long reasoning outputs and names QAT as the fix if 4-bit is required.",
+        "Names components to keep in higher precision (e.g. embeddings/output head, router, norms, first/last layers or attention) or mentions scale capping for outliers.",
+        "Quantizes the KV cache (FP8, or lower bits measured per workload) and links this to long-context decode being dominated by KV reads and capacity.",
+        "Explains why low-bit PTQ is risky for long reasoning outputs and names QAT (with the same format in RL rollouts) as the fix if 4-bit is required, noting H100 has no FP4 compute.",
         "Proposes an evaluation beyond perplexity or short benchmarks: long-generation evals, multiple samples, reward-score or win-rate distributions, or corruption checks."
       ],
-      "explanation": "The key facts: H100 has FP8 tensor cores (no FP4), so FP8 W8A8 is the sweet spot; weight-only INT4 helps only decode and risks error accumulation in long reasoning; KV-cache size dominates long outputs; Meta found that benchmarks missed FP8 corruption in Llama 3 405B and used reward-score distributions instead; by 2026, 4-bit weights are trained in with QAT (Kimi K2 Thinking, GLM-5, DeepSeek-V4, Kimi K3) rather than applied after release."
+      "explanation": "The key facts: H100 has FP8 tensor cores (no FP4), so FP8 W8A8 is the sweet spot; weight-only INT4 helps only decode and risks error accumulation in long reasoning; KV-cache size dominates long outputs, and lower-bit KV methods must be measured end to end; Meta found that benchmarks missed FP8 corruption in Llama 3 405B and used reward-score distributions instead; by late 2026, 4-bit weights are trained in with QAT (Kimi K3, DeepSeek-V4, MiniMax-M4) and often shipped as the main checkpoint, rather than applied after release."
     },
     {
       "id": "M18-q18",

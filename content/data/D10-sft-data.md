@@ -7,7 +7,7 @@
 - You can render single-turn, multi-turn, system-prompt and tool-call conversations into tokens with a chat template (ChatML, Llama 3, Qwen3, harmony), and say exactly which tokens get loss.
 - You can explain and compare the main ways to get instruction data: human-written, Self-Instruct, Evol-Instruct, Magpie, persona-driven generation, and open mixes (Tulu 3, SmolTalk, OpenHermes).
 - You can explain why quality, diversity and difficulty beat quantity (LIMA, s1, Deita), and build an LLM-judge filter for responses.
-- You can build a long chain-of-thought dataset by distillation and rejection sampling, and compute the sampling budget it needs.
+- You can build a long chain-of-thought dataset by distillation and rejection sampling, compute the sampling budget it needs, and explain why closed-model traces are off limits.
 - You can describe how function-calling data, agent trajectories and safety/refusal data are made and verified.
 - You can deduplicate an SFT set and decontaminate it against benchmarks, and explain why n-gram matching alone is not enough.
 - You can explain how 2025-2026 pipelines use SFT data: small, hard, per-domain sets that cold-start specialists before RL and on-policy distillation.
@@ -26,7 +26,7 @@ A base model continues text. An assistant answers in a fixed format, takes instr
 
 What SFT can teach well: **format** (the chat template, tool-call syntax, thinking blocks), **style** (length, tone, Markdown), **behaviors** (ask a clarifying question, refuse, follow constraints) and **procedures** (how to lay out a proof, a reasoning trace, a tool loop). What SFT teaches badly: **new knowledge**. If an SFT answer states a fact the base model does not know, the model learns to produce confident text without the knowledge behind it, which is a recipe for hallucination. This is the main reason to generate SFT responses with a model at least as knowledgeable as yours, and to filter responses for correctness.
 
-In a 2026 pipeline SFT data has a second job: it is the **cold start** for domain specialists. DeepSeek-V4 (2026) trains one expert per domain (for example math, coding, agents and instruction following) by SFT on "high-quality, domain-specific data" followed by GRPO reinforcement learning, then distills all experts (more than ten teachers) into one model with on-policy distillation ([DeepSeek-V4](https://arxiv.org/abs/2606.19348)). Kimi K3 (2026) uses one shared SFT stage as the cold start, then trains nine RL experts (three domains × three reasoning-effort levels) and distills them into one model; it builds its SFT trajectories with domain-specialized earlier Kimi models plus multi-stage verification and human annotation ([Kimi K3](https://arxiv.org/abs/2607.24653)). So you build targeted SFT sets for the skills each expert needs, not one mix tuned for maximum imitation. The selection rules below apply to each.
+In a 2026 pipeline SFT data has a second job: it is the **cold start** for domain specialists. DeepSeek-V4 (Apr 2026) trains one expert per domain (for example math, coding, agents) by SFT on "high-quality, domain-specific data" and then GRPO reinforcement learning, then distills all experts (more than ten teachers) into one model with on-policy distillation ([DeepSeek-V4](https://arxiv.org/abs/2606.19348)). Kimi K3 (Jul 2026) uses one shared SFT stage as the cold start, then trains nine RL experts (three domains × three reasoning-effort levels) and distills them into one model; its SFT trajectories come from earlier specialized Kimi models, with multi-stage verification and human annotation ([Kimi K3](https://arxiv.org/abs/2607.24653)). So you build targeted SFT sets for the skills each expert needs, not one mix tuned for maximum imitation. The selection rules below apply to each.
 
 Size, for scale: Tulu 3's SFT mix has 939,344 examples; SmolLM3's SFT used 1.8B tokens (1B non-reasoning, 0.8B reasoning). Against SmolLM3's 11.2T pretraining tokens, that is $1.8 \times 10^9 / 1.12 \times 10^{13} = 0.016\%$. You can afford to look at the data closely.
 
@@ -79,7 +79,7 @@ Canberra.<|eot_id|>
 
 **Qwen3 thinking mode** puts reasoning in a `<think>...</think>` block at the start of the assistant turn. In non-thinking mode the template inserts an empty `<think>\n\n</think>` block, and `/think` or `/no_think` in a user or system message switches the mode. Qwen3's template also **drops the reasoning of earlier turns** from the history: only the turn after the last user query keeps its `<think>` content. Your SFT data must be rendered the same way, or the model trains on contexts it will never see at inference. Templates differ here and keep changing. Qwen's -2507 refresh (July 2025) dropped the hybrid switch and shipped separate Instruct (non-thinking only) and Thinking models. Agentic models often do the opposite of dropping: GLM-5 (2026) has "interleaved thinking" (think before every reply and tool call) and "preserved thinking" (keep all thinking blocks across turns in coding-agent sessions) ([GLM-5](https://arxiv.org/abs/2602.15763)). Whatever the rule, SFT data, RL rollouts and inference must apply the same one.
 
-**Harmony** (OpenAI gpt-oss, 2025) adds **channels** inside the assistant role: `analysis` for chain of thought, `commentary` for tool calls, and `final` for the user-facing answer. It also has a `developer` role (the system prompt in other templates) above `user`.
+**Harmony** ([OpenAI gpt-oss, 2025](https://developers.openai.com/cookbook/articles/openai-harmony)) adds **channels** inside the assistant role: `analysis` for chain of thought, `commentary` for tool calls, and `final` for the user-facing answer. It also has a `developer` role (the system prompt in other templates) above `user`.
 
 Rules that matter for data:
 
@@ -134,7 +134,7 @@ def render_and_mask(messages: list[dict], encode) -> tuple[list[int], list[int]]
 
 Encode the pieces separately, as above, and check that the concatenation equals encoding the whole rendered string. Tokenizers can merge across a boundary (a space or newline joining the next word), and then your mask is off by one token. Lab L09 tests this check; its byte tokenizer cannot merge, so run the same check with your real tokenizer.
 
-Should you train on user turns too? Most recipes do not: the model should model the assistant, not the user. Some multi-turn recipes do train on all assistant turns (not only the last), which is the standard choice. For reasoning models with history-dropping templates (Qwen3), each multi-turn example is often split into one sample per assistant turn, rendered with earlier thinking removed.
+Should you train on user turns too? Most recipes do not: the model should model the assistant. The standard choice trains on all assistant turns, not only the last. For reasoning models with history-dropping templates (Qwen3), each multi-turn example is often split into one sample per assistant turn, rendered with earlier thinking removed.
 
 ### Worked example: how many tokens get loss
 
@@ -144,7 +144,7 @@ A three-turn conversation: a 120-token system prompt, three user messages of 80 
 - Trained: assistant content plus `<|im_end|>`: $3 \times (250 + 1) = 753$ tokens.
 - Trained fraction: $753 / 1145 = 65.8\%$.
 
-Two consequences. First, compute budgets for SFT should count trained tokens, not total tokens. Second, how you average the loss matters. If you average over all trained tokens in a batch, long answers get more weight; if you average per example first, short answers get relatively more. With packing (several conversations per row, block-diagonal attention: see D09), the per-token mean over the packed row is the usual choice. M15 covers this trade-off.
+First, SFT compute budgets should count trained tokens. Second, how you average the loss matters. If you average over all trained tokens in a batch, long answers get more weight; if you average per example first, short answers get relatively more. With packing (several conversations per row, block-diagonal attention: see D09), the per-token mean over the packed row is the usual choice. M15 covers this trade-off.
 
 ## Where SFT data comes from
 
@@ -152,7 +152,7 @@ Two consequences. First, compute budgets for SFT should count trained tokens, no
 
 The first instruction-tuned assistants (InstructGPT, 2022) used about 13,000 training prompts with demonstrations written by paid labelers. Human data is still the gold standard for some things: real user prompts (what people actually ask), hard expert answers, and safety edge cases. Open sources of real prompts include WildChat (real conversations with ChatGPT, used in Tulu 3) and OpenAssistant (crowd-written conversations).
 
-The problems: cost (expert answers cost tens of dollars each), inconsistency between annotators, and quality that is often below a frontier model's. Since 2024, most SFT **responses** are generated by models; humans write or select **prompts**, write the guidelines, and check samples.
+The problems: cost (tens of dollars per expert answer), annotator inconsistency, and quality often below a frontier model's. Since 2024, most SFT **responses** are generated by models; humans write or select **prompts**, write the guidelines, and check samples.
 
 ### Self-Instruct and Alpaca
 
@@ -160,10 +160,10 @@ The problems: cost (expert answers cost tens of dollars each), inconsistency bet
 
 1. Start with 175 human-written seed tasks.
 2. Prompt the model with 8 tasks from the pool (6 human, 2 generated) to write new instructions.
-3. Generate input-output instances for each new instruction (for classification tasks, generate the label first, then the input, to avoid label skew).
+3. Generate input-output instances for each new instruction (for classification, the label first, to avoid label skew).
 4. Drop a new instruction if its ROUGE-L similarity to any existing instruction is above 0.7, and drop invalid ones. Add the rest to the pool. Repeat.
 
-With GPT-3 (davinci) this produced about 52K instructions and 82K instances. Only 54% of instances had all fields valid, but fine-tuning GPT-3 on them nearly matched InstructGPT-001 on SuperNI. Stanford's **Alpaca** (2023) used the same recipe with a stronger model to make 52K examples, and showed that a small open model could be made into a passable chat model for a few hundred dollars.
+With GPT-3 (davinci) this produced about 52K instructions and 82K instances. Only 54% of instances had all fields valid, but fine-tuning GPT-3 on them nearly matched InstructGPT-001 on SuperNI. Stanford's **Alpaca** (2023) used the same recipe with a stronger model to make 52K examples, and made a small open model into a passable chat model for a few hundred dollars.
 
 The limits are inherited from the generator: the tasks cluster around what the model finds typical, so diversity is low and difficulty is moderate.
 
@@ -188,7 +188,7 @@ Starting from Alpaca's 52K instructions, 4 rounds with gpt-3.5-turbo produced ab
 
 The model has been trained on many conversations, so it continues by writing a plausible user query. Then feed that query back in the normal way to get the response. Magpie generated 4M instructions with Llama-3-Instruct and selected 300K high-quality ones; Llama-3-8B-Base fine-tuned on Magpie data matched or beat the official Llama-3-8B-Instruct on alignment benchmarks (AlpacaEval 2, Arena-Hard), although Meta's model used over 10M examples plus preference learning. It did not match it on reasoning-heavy tasks.
 
-Why it works: the prompts come from the model's learned distribution of user queries, which is broad and realistic. The catches: you inherit that model's license and biases, the queries skew toward what that model's training data contained, and you must filter hard. SmolTalk's Magpie-Ultra used Llama-3.1-405B-Instruct with system prompts to produce three-turn conversations, then filtered with smaller Llama models for quality and safety, scored with the ArmoRM reward model, and deduplicated with gte-large embeddings.
+Why it works: the prompts come from the model's learned distribution of user queries, which is broad and realistic. The catches: you inherit that model's license and biases, the queries skew toward what that model's training data contained, and you must filter hard. SmolTalk's Magpie-Ultra used Llama-3.1-405B-Instruct with system prompts for three-turn conversations, then filtered for quality and safety, scored with the ArmoRM reward model, and deduplicated with embeddings.
 
 ### Persona-driven generation
 
@@ -203,14 +203,15 @@ Tulu 3 used persona-driven prompts for its largest synthetic sets: Persona MATH 
 | Tulu 3 SFT (Ai2, 2024) | 939,344 examples | Persona-driven math/code/IF, WildChat GPT-4 subset (100K), FLAN v2 (90K), Evol CodeAlpaca, NuminaMath-TIR, OpenMathInstruct 2, Aya (multilingual, 100K), SciRIFF, TableGPT, safety (CoCoNot, WildGuardMix, WildJailbreak) | Fully documented, decontaminated, with ablations |
 | SmolTalk (Hugging Face, 2024) | about 1.1M rows | Magpie-Ultra (three-turn, Llama-3.1-405B), Smol-Constraints, Smol-Rewrite, Smol-Summarize, math (NuminaMath-CoT, MetaMathQA), code, APIGen function calling (80K), LongAlign (3.7K long-context), SystemChats2.0, an OpenHermes 2.5 subset (100K) | Designed for small models; its Magpie-Ultra core beats OpenHermes 2.5 and UltraChat on IFEval and MT-Bench in their ablations |
 | OpenHermes 2.5 (Teknium, 2023) | about 1M examples | Aggregated mostly GPT-4-generated datasets (Airoboros, Orca-style, code, roleplay) | A strong community mix of its time; little decontamination |
+| UltraData-SFT-2605 (OpenBMB, May 2026) | 15,036,178 samples | 6.5M thinking, 8.5M non-thinking; mostly code (5.8M) and math (5.5M), plus knowledge, Chinese, multilingual and IF | Post-trained MiniCPM5; benchmark-decontaminated; each source validated by a short SFT run (70% candidate + 30% instruction-following data, 3 epochs, at most 20B tokens) ([card](https://huggingface.co/datasets/openbmb/UltraData-SFT-2605)) |
 
-For your 32B model, a good starting point is an open mix (Tulu 3 or a successor such as OLMo 3's Dolci) plus your own targeted sets: reasoning traces, tool use, your system-prompt and persona conventions, and safety. Check every source's license and its generator's terms of use (D08).
+For your 32B model, a good starting point is an open mix (Tulu 3, a successor such as OLMo 3's Dolci, or UltraData-SFT-2605 for a thinking/non-thinking split) plus your own targeted sets: reasoning traces, tool use, your system-prompt and persona conventions, and safety. Check every source's license and generator (D08): Tulu 3's persona sets and OpenHermes came from closed APIs, which the closed-model rule below excludes. Like UltraData, test each source in a small SFT run first.
 
 ## Quality over quantity
 
 ### LIMA and the superficial alignment hypothesis
 
-**LIMA** ([Zhou et al., 2023](https://arxiv.org/abs/2305.11206)) fine-tuned a 65B LLaMA on just 1,000 carefully curated prompts and responses (no RLHF). In human evaluation its answers were equivalent to or preferred over GPT-4 in 43% of cases, over Bard in 58% and over DaVinci003 in 65%. The authors proposed the **superficial alignment hypothesis**: a model's knowledge and abilities come almost entirely from pretraining, and alignment mostly teaches which format and style to use when talking to users.
+**LIMA** ([Zhou et al., 2023](https://arxiv.org/abs/2305.11206)) fine-tuned a 65B LLaMA on just 1,000 carefully curated prompts and responses (no RLHF). In human evaluation its answers were equal to or preferred over GPT-4 in 43% of cases and over DaVinci003 in 65%. The authors proposed the **superficial alignment hypothesis**: a model's knowledge and abilities come almost entirely from pretraining, and alignment mostly teaches which format and style to use when talking to users.
 
 What to take from it, and what not:
 
@@ -258,6 +259,12 @@ Published datasets:
 - **AM-DeepSeek-R1-Distilled** ([2025](https://arxiv.org/abs/2503.19633)): 1.4M problems with responses mostly from DeepSeek-R1, semantically deduplicated and decontaminated; math checked against references, code with test cases, other tasks with a reward model.
 - **s1K** (1,000 examples; traces from Gemini Flash Thinking, regenerated with DeepSeek-R1 for s1.1).
 
+### Closed-model traces: valuable, and off limits
+
+Exact reasoning traces are better distillation data than summaries. Anthropic (Oct 2026) fine-tuned a pretrained Claude model on Claude Opus 4.8 transcripts: 80.4% on SWE-bench Verified with full transcripts, 71.8% with summaries only ([Anthropic](https://www.anthropic.com/news/distillation-defenses)). OpenAI (Nov 2026) found the same after SFT in an internal cyber study; after RL, the exact-trace student still won at the largest inference budget, but the summary student won at lower budgets ([OpenAI](https://openai.com/index/combatting-adversarial-distillation/)).
+
+So labs now fight extraction. In Feb 2026 Anthropic named DeepSeek, Moonshot and MiniMax for over 16 million exchanges through about 24,000 fraudulent accounts, used for reasoning traces, agentic trajectories, and rubric grading that made Claude "function as a reward model for reinforcement learning" ([Anthropic](https://www.anthropic.com/news/detecting-and-preventing-distillation-attacks)). In Sep 2026 OpenAI described a campaign (core cluster linked to Moonshot) that pasted encrypted reasoning into another conversation and asked the model to "decrypt and transcribe" it ([OpenAI](https://openai.com/index/disrupting-a-coordinated-model-distillation-campaign/)). Both labs now protect reasoning against replay and context edits, and ban accounts. For a model you plan to release: do not use closed-model outputs as SFT data, as a judge or as a reward model. It breaks the terms of service (D02), and the channel is closing. Use open-weight teachers whose licenses allow it, or your own checkpoints.
+
 ### Rejection sampling
 
 **Rejection sampling** (also called best-of-N filtering) generates several responses per prompt and keeps only the good ones:
@@ -290,7 +297,9 @@ OpenThoughts ran more than 1,000 controlled experiments on the pipeline. Finding
 - **Few good sources beat many.** Questions from the top one or two sources beat mixing eight or sixteen sources.
 - **Filter questions by difficulty.** LLM-labeled difficulty (code) or the length of an LLM's response (math, science) beat fastText and embedding filters.
 
-A practical warning: long traces are expensive. 1M prompts × 16 samples × 8,000 tokens per trace is $1.28 \times 10^{11}$ generated tokens, as much text as a small pretraining corpus, generated at decode speed. Budget the teacher's inference before you plan the dataset.
+Falcon-H1R (TII, Jan 2026; 7B, 3.1M SFT samples) confirmed these rules: 12 solutions per problem beat 4 or 8; mixing teachers across domains raised output entropy and lowered scores; a math-dominant mix with some code and science transferred best; and hard problems were up-weighted 1.25-1.75× while easy ones were down-weighted to 0.5× or removed ([Falcon-H1R](https://arxiv.org/abs/2601.02346)).
+
+Long traces are expensive: 1M prompts × 16 samples × 8,000 tokens per trace is $1.28 \times 10^{11}$ generated tokens, as much text as a small pretraining corpus, generated at decode speed. Budget the teacher's inference before you plan the dataset.
 
 ### Worked example: rejection sampling budget
 
@@ -323,6 +332,7 @@ An **agent trajectory** is a long multi-turn episode: the model plans, calls too
 
 - **Kimi K2** ([Kimi Team, 2025](https://arxiv.org/abs/2507.20534)) built a synthesis pipeline: tool specs from over 3,000 real MCP (Model Context Protocol) tools plus over 20,000 synthetic tools organized by domain; thousands of agents (system prompt + tool set); tasks with explicit rubrics; a simulated user and a tool simulator that keeps state; and an LLM judge that keeps only trajectories that meet the rubric. For coding, real sandboxes (over 10,000 concurrent instances) check results with test suites.
 - **SWE-smith** ([Yang et al., 2025](https://arxiv.org/abs/2504.21798)) creates software-engineering tasks by breaking working code in 128 GitHub repositories (50K task instances), then collects agent trajectories that fix them and pass the tests. SWE-agent-LM-32B trained on these trajectories reached 40.2% on SWE-bench Verified.
+- **ProgramGen** ([Dec 2026](https://arxiv.org/abs/2612.03336)) turns real repositories into long-horizon tasks (build a repository from its spec, or reimplement a program without its source), graded by tests. 2,585 trajectories raised Qwen3.8-27B from 39.3% to 46.6% on NL2Repo and from 41.6% to 60.2% on DeepSWE.
 
 The pattern for agent SFT data: **real or simulated environments + automatic success checks + filtering to successful trajectories**. Train on the assistant's actions, not on environment outputs. Agent SFT is usually a warm start before agentic RL (D12, M17).
 
@@ -335,13 +345,13 @@ Safety SFT data has two halves, and you need both:
 
 Also include **noncompliance** beyond safety: requests the model cannot fulfill (needs internet it does not have, asks about its own feelings, has a false premise). Tulu 3's CoCoNot (about 11K) covers these.
 
-Tulu 3's ablation shows the cost of leaving safety data out: removing it dropped the 8B model's safety score from 93.1 to 74.7 and its overall average from 60.1 to 58.0, with little effect on other skills. Llama 3 found that smaller models need a higher share of safety data relative to helpfulness data than larger ones. Write safety responses in your model's normal voice: brief, non-preachy, and offering a safe alternative when possible.
+Tulu 3's ablation shows the cost of leaving safety data out: removing it dropped the 8B model's safety score from 93.1 to 74.7 and its overall average from 60.1 to 58.0, with little effect on other skills. Llama 3 found that smaller models need a higher share of safety data relative to helpfulness data than larger ones. Safety from SFT erodes later: on Tulu 3 8B, harmful-prompt refusal fell from 91.5% after SFT to 74.7% after DPO and 68.1% after RLVR, and ten refusal examples fine-tuned at the end recovered 38.4% of the drop at a 0.9-point over-refusal cost ([Nov 2026](https://arxiv.org/abs/2612.00274)). Re-run safety evals after every stage. Write safety responses in your model's normal voice: brief, non-preachy, and offering a safe alternative when possible.
 
 ## Dedup and decontamination of SFT sets
 
 ### Deduplication
 
-SFT sets are built by merging many sources, and synthetic generators repeat themselves, so duplicates are common. Duplicates waste compute and, worse, overweight a few behaviors. Three levels:
+SFT sets are built by merging many sources, and synthetic generators repeat themselves, so duplicates are common. Duplicates waste compute and overweight a few behaviors. Three levels:
 
 1. **Exact dedup**: hash the normalized prompt (lowercase, collapse whitespace) and the full conversation; drop repeats.
 2. **Near-dedup**: MinHash with LSH on prompt n-grams (D04, lab L14) to catch prompts that differ by a few words.
@@ -371,18 +381,16 @@ GSM8K's test set has 1,319 problems. Under Tulu 3's rule, a training dataset is 
 
 ## How frontier labs do it
 
-- **Llama 3 (2024)**: several rounds of SFT and preference tuning. SFT data by example share: general English 52.66%, reasoning and tools 21.19%, code 14.89%, exam-like 8.14%, multilingual 3.01%, long context 0.11%. Responses from rejection sampling (K = 10-30) with a reward model, quality filtering by RM score and a Llama judge, difficulty scoring, and semantic dedup.
-- **Tulu 3 (2024)**: 939,344-example SFT mix with persona-driven synthetic data, public datasets, safety data and per-source ablations; 8-gram decontamination; then DPO and RL with verifiable rewards.
-- **DeepSeek-R1 (2025)**: a few thousand cold-start long-CoT examples before RL; then about 800K SFT samples (600K reasoning from rejection sampling the RL model, 200K non-reasoning) for the final model and for distilling small models.
-- **Qwen3 (2025)**: long-CoT cold start built by filtering queries (remove ones Qwen2.5-72B-Instruct answers without CoT, and hard-to-verify ones), generating N responses with QwQ-32B and filtering wrong, repetitive or language-mixed traces; later "thinking mode fusion" SFT mixes thinking and non-thinking data with `/think` and `/no_think` flags.
-- **SmolLM3 (2025)**: 1.8B tokens of SFT (1B non-reasoning, 0.8B reasoning), with synthetic reasoning traces from Qwen3-32B for prompts that had none; loss masked on user turns and tool results; best-fit-decreasing packing.
-- **Kimi K2 (2025)**: large-scale agentic data synthesis with 3,000+ real MCP tools and 20,000+ synthetic tools, rubric-based judging, and real sandboxes for code.
-- **gpt-oss (2025)**: the harmony format with separate analysis, commentary and final channels, so SFT data must mark which text is reasoning, which is a tool call and which is the answer.
-- **Llama 4 (Meta, Apr 2025)**: pruned more than 50% of SFT data judged easy (95% for Behemoth) so that SFT would not restrict exploration in online RL.
-- **GLM-5 (Zhipu, Feb 2026)**: one multi-task SFT (chat, reasoning, coding and agent data, with a much larger agent/coding share than GLM-4.5) at up to 202,752 tokens of context, with a template that supports interleaved and preserved thinking.
-- **DeepSeek-V4 (Apr 2026) and Kimi K3 (Jul 2026)**: SFT cold-starts domain experts that are then trained with RL and merged into one model by multi-teacher on-policy distillation. V4 fine-tunes each specialist on its own domain-specific SFT data (domains such as math, coding, agents and instruction following) before GRPO, and merges more than ten teachers. K3 uses one shared SFT stage, then RL for nine experts (general tasks, general agents and coding agents, each at low, high and max reasoning effort). Kimi K3 makes its agentic SFT trajectories with earlier specialized Kimi models, verifies them in several stages and adds human annotation.
-- **Nemotron 3 Super (NVIDIA, Mar 2026)**: about 7M SFT samples, drawn from a 40M-sample post-training corpus, before RL in many environments ([NVIDIA blog](https://developer.nvidia.com/blog/introducing-nemotron-3-super-an-open-hybrid-mamba-transformer-moe-for-agentic-reasoning/)).
-- **Trend**: responses are almost all model-generated and verified; humans set guidelines, write hard prompts and audit. The 2024 pattern of one big SFT mix refined by several rounds of rejection sampling and DPO (Llama 3, Tulu 3) is superseded at the frontier by small, hard, per-domain SFT sets that teach format (template, tool schema, thinking tags) and warm-start specialists; most capability then comes from RL and on-policy distillation (M15, M17). Some reasoning and agent data also moves earlier into mid-training (D09).
+- **Llama 3 (2024)**: SFT data by example share: general English 52.66%, reasoning and tools 21.19%, code 14.89%, exam-like 8.14%, multilingual 3.01%, long context 0.11%; responses from rejection sampling, then judge filtering and semantic dedup.
+- **Tulu 3 (2024)**: 939,344-example documented mix, 8-gram decontamination, then DPO and RL with verifiable rewards.
+- **DeepSeek-R1 (2025)**: a few thousand cold-start long-CoT examples before RL; then about 800K SFT samples from rejection sampling, also used to distill small models.
+- **Qwen3 (2025)**: filtered long-CoT cold start (see "Rejection sampling"); later "thinking mode fusion" SFT mixes thinking and non-thinking data with `/think` and `/no_think` flags.
+- **SmolLM3 (2025)**: 1.8B tokens of SFT (1B non-reasoning, 0.8B reasoning), with reasoning traces from Qwen3-32B; loss masked on user turns and tool results.
+- **GLM-5 (Zhipu, Feb 2026)**: one multi-task SFT with a much larger agent/coding share than GLM-4.5, at up to 202,752 tokens of context.
+- **DeepSeek-V4 (Apr 2026) and Kimi K3 (Jul 2026)**: SFT cold-starts domain experts that are trained with RL and merged by multi-teacher on-policy distillation (MOPD; see "What SFT data is for"). An on-policy distillation study ([Sep 2026](https://arxiv.org/abs/2609.04172)) found 16 diverse prompts per domain matched full-data MOPD: the merge needs diversity, not volume.
+- **Nemotron 3 Super (NVIDIA, Mar 2026)**: over 7M SFT samples. Effort modes come from small slices: low-effort traces from GPT-OSS-120B are 2% of samples; reasoning is stripped from a random 3% for reasoning-off; a 350-step semi-on-policy SFT stage truncates 12% of traces to random budgets ([report](https://arxiv.org/abs/2604.12374)).
+- **Granite 4.2 (IBM, Aug 2026)**: dense 3B/8B/30B reasoning models. SFT on about 7.2M samples and 100B tokens (about 65B trained), 31.6% agentic, then two or three RLVR rounds and final RLHF ([IBM](https://huggingface.co/blog/ibm-granite/granite-4-2)).
+- **Trend**: responses are model-generated and verified (by open or in-house teachers, not closed APIs); humans set guidelines, write hard prompts and audit. The 2024 pattern of one big mix refined by rounds of rejection sampling and DPO (Llama 3, Tulu 3) has given way to small, hard, per-domain SFT sets that teach format (template, tool schema, thinking tags, effort modes) and warm-start specialists; most capability then comes from RL and on-policy distillation (M15, M17). Some reasoning and agent data also moves earlier into mid-training (D09), and some agents skip SFT entirely: DR Tulu 2 (Ai2, Dec 2026) went straight to RL from Qwen3.5-4B ([Ai2](https://allenai.org/blog/dr-tulu2)).
 
 ## Common mistakes and misconceptions
 
@@ -410,16 +418,16 @@ LAB_TARGET=exercise uv run pytest tests/labs/test_l09_sft.py      # your attempt
 
 - [LIMA: Less Is More for Alignment (Zhou et al., 2023)](https://arxiv.org/abs/2305.11206) — 1,000 curated examples and the superficial alignment hypothesis.
 - [Qwen3 Technical Report (2025)](https://arxiv.org/abs/2505.09388) — long-CoT cold-start data with query filtering and six response filters, then thinking-mode fusion.
-- [Magpie (Xu et al., 2024)](https://arxiv.org/abs/2406.08464) — prompts generated from the chat template alone; simple and very effective.
+- [Anthropic: Strengthening our defenses against distillation attacks (Oct 2026)](https://www.anthropic.com/news/distillation-defenses) — full traces vs summaries as distillation data, and the defenses that close this channel.
 - [DeepSeek-V4 (2026)](https://arxiv.org/abs/2606.19348) — Section 5: domain-specialist SFT and RL, then multi-teacher on-policy distillation; the 2026 post-training data flow.
 - [Tulu 3 (Lambert et al., 2024)](https://arxiv.org/abs/2411.15124) — the best-documented open SFT mix, with decontamination rules and ablations.
-- [SmolLM2 (Allal et al., 2025)](https://arxiv.org/abs/2502.02737) — how SmolTalk was built and ablated.
+- [Nemotron 3 Super (NVIDIA, 2026)](https://arxiv.org/abs/2604.12374) — a fully specified open SFT recipe, with the data slices that teach effort modes.
 - [s1: Simple test-time scaling (Muennighoff et al., 2025)](https://arxiv.org/abs/2501.19393) — quality, difficulty and diversity selection for reasoning SFT.
 - [OpenThoughts (Guha et al., 2025)](https://arxiv.org/abs/2506.04178) — 1,000+ experiments on building reasoning SFT data.
+- [Falcon-H1R (TII, 2026)](https://arxiv.org/abs/2601.02346) — controlled 2026 ablations on teachers, solutions per problem and difficulty weighting.
 - [DeepSeek-R1 (2025)](https://arxiv.org/abs/2501.12948) — cold-start data, rejection sampling and the 800K distillation set.
 - [APIGen (Liu et al., 2024)](https://arxiv.org/abs/2406.18518) — verified function-calling data with format, execution and semantic checks.
 - [Rethinking Benchmark and Contamination with Rephrased Samples (Yang et al., 2023)](https://arxiv.org/abs/2311.04850) — why n-gram decontamination is not enough.
-- [OpenAI harmony response format](https://developers.openai.com/cookbook/articles/openai-harmony) — roles, channels and tool calls in gpt-oss's chat format.
 
 ## Key terms
 

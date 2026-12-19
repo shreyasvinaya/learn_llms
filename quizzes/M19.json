@@ -371,32 +371,32 @@
     {
       "id": "M19-q14",
       "type": "mcq",
-      "difficulty": 2,
-      "ref": "Self-speculation by layer skipping",
-      "prompt": "What does LayerSkip change at **training** time so that a model can draft for itself?",
+      "difficulty": 3,
+      "ref": "Sizing a parallel drafter for serving",
+      "prompt": "A team trains a block-diffusion (parallel) drafter on blocks of 16 tokens. At serving time they verify only the first 8 drafted positions. Mean acceptance length drops by about 10%, yet end-to-end decode speedup **rises**, at 1 request and at 128 concurrent requests. What best explains this?",
       "options": [
         {
-          "text": "Layer dropout plus an early-exit loss through the shared LM head.",
+          "text": "Late positions are rarely accepted but still cost verification compute, so cutting them saves more cost than accepted tokens.",
           "correct": true,
-          "why": "Correct. Then at inference the model drafts by exiting early and verifies with the remaining layers, reusing the early layers' computation."
+          "why": "Correct. Survival of draft $i$ is a product $\\prod_{j\\le i}\\alpha_j$, so positions 9-16 add little to expected tokens, while every verified slot still costs compute (and, for an MoE target, can route to extra experts). Speedup is expected tokens divided by round cost, so a lower $\\alpha$-side number can still give a higher $S$."
         },
         {
-          "text": "It trains a separate small draft model by distillation from the target.",
+          "text": "Drafting 8 tokens takes half as long as drafting 16, and drafting dominates the cost of a round.",
           "correct": false,
-          "why": "That is the classic two-model setup. LayerSkip's point is that no second model or second KV cache is needed."
+          "why": "This carries over the autoregressive-drafter cost model ($\\gamma c$). A parallel drafter produces the whole block in one pass, so its cost barely depends on block length; the saving is on the verification side."
         },
         {
-          "text": "It adds Medusa-style heads that predict several future tokens at once.",
+          "text": "With a shorter block, each of the first 8 positions is accepted more often, so total acceptance goes up.",
           "correct": false,
-          "why": "Medusa adds heads at the top of the model to predict further positions. LayerSkip uses the existing LM head on intermediate layers to predict the next token."
+          "why": "Verifying fewer positions does not change the drafts for positions 1-8 or their acceptance. The measured acceptance length went down, not up; the gain comes from lower cost per round."
         },
         {
-          "text": "Nothing at training time: it skips layers chosen by a search at inference.",
+          "text": "Verifying 16 positions at high load is no longer lossless, so the engine silently falls back to plain decoding.",
           "correct": false,
-          "why": "That describes Draft & Verify, which needs no training. LayerSkip trains the model so that early exits are accurate."
+          "why": "The rejection rule is lossless for any number of verified positions. Load changes the cost of verification, not its exactness."
         }
       ],
-      "explanation": "Self-speculation methods use a cheaper version of the target as the drafter. Draft & Verify skips layers chosen by search with no training (up to 1.99x). LayerSkip trains for early exit (1.82-2.16x reported). Both save the memory of a separate drafter, usually at lower acceptance than EAGLE or MTP heads."
+      "explanation": "Reflection's Beam report (Nov 2026) measured exactly this: serving its DFlash 2 drafter with 8 positions instead of the 16 it was trained on cut acceptance length by 5-15% but was faster in 11 of 12 settings (chat: 1.63x to 1.93x at 1 request, 1.46x to 2.00x at 128 requests). Use $S = \\mathbb{E}[\\text{tokens}] / \\text{round cost}$, not acceptance alone. Training uses long blocks because training is not bound by verification cost, and a drafter trained on long blocks can be served at shorter ones with little loss, but not the reverse."
     },
     {
       "id": "M19-q15",
@@ -429,7 +429,7 @@
           "why": "That is the expected tokens per round. Divide by the round's cost, $1 + 0.1$, to get the speedup."
         }
       ],
-      "explanation": "Survival probabilities: $0.9$, $0.9 \\cdot 0.8 = 0.72$, $0.72 \\cdot 0.7 = 0.504$, $0.504 \\cdot 0.6 = 0.3024$. Expected tokens per round $= 1 + 0.9 + 0.72 + 0.504 + 0.3024 = 3.426$. One round costs one target pass plus one drafter pass: $1.1$. $S = 3.426 / 1.1 = 3.11\\times$. The decay along the block is the 'suffix decay' that DSpark's sequential module attacks, and the small survival of the last drafts is why load-aware engines stop verifying them when compute is scarce."
+      "explanation": "Survival probabilities: $0.9$, $0.9 \\cdot 0.8 = 0.72$, $0.72 \\cdot 0.7 = 0.504$, $0.504 \\cdot 0.6 = 0.3024$. Expected tokens per round $= 1 + 0.9 + 0.72 + 0.504 + 0.3024 = 3.426$. One round costs one target pass plus one drafter pass: $1.1$. $S = 3.426 / 1.1 = 3.11\\times$. The decay along the block is the 'suffix decay' that DSpark's sequential module and DSpine's per-layer causal injection attack, and the small survival of the last drafts is why load-aware engines stop verifying them when compute is scarce."
     },
     {
       "id": "M19-q16",
@@ -478,15 +478,15 @@
       "difficulty": 3,
       "ref": "Speculation in production",
       "prompt": "You are designing your own 32B dense reasoning model and its serving stack. Load varies from a few users at night to hundreds per replica at peak. Describe how you would provide a drafter (both at training time and at serving time), how you would choose the speculation settings, and how you would handle peak load.",
-      "reference_answer": "At pretraining, add one or two DeepSeek-V3-style MTP modules (shared embedding and output head, one transformer block and projection each, loss weight around 0.1-0.3); they improve the training signal and give a well-matched drafter for free, as Qwen3-Next, GLM-5 and Nemotron 3 do; an MTP layer can later be fine-tuned into an EAGLE-3-style drafter (Kimi K3). Keep them through SFT and RL so they track the final model's distribution and chat/reasoning style; alternatively train an EAGLE-3 drafter on the final model's own outputs, re-training it after each post-training update. At serving time enable speculation in vLLM or SGLang (MTP method or EAGLE-3 with a draft tree); add n-gram or suffix drafting for agentic/code workloads with heavy copying. Choose gamma (or tree depth, top-k and number of verified tokens) by measuring mean acceptance length and end-to-end tokens/s on real traffic at the real temperature, using S = (1 - alpha^(gamma+1)) / ((1 - alpha)(gamma c + 1)) as a guide; expect the optimum to be small (1-4). At peak, the verification step becomes compute-bound when batch x (gamma + 1) exceeds the ridge point, so size verification by load: verify per request only the drafts whose estimated survival probability pays for a verification slot at the current batch size (DSpark, vLLM adaptive verification), or reduce gamma or disable speculation, while keeping it for long-context requests where KV reads keep steps memory-bound. Monitor acceptance per task and budget the drafter's memory and extra KV slots against batch capacity.",
+      "reference_answer": "At pretraining, add one or two DeepSeek-V3-style MTP modules (shared embedding and output head, one transformer block and projection each, loss weight around 0.1-0.3); they improve the training signal and give a well-matched drafter for free, as Qwen3-Next, GLM-5 and Nemotron 3 do; an MTP layer can later be fine-tuned into an EAGLE-3-style drafter (Kimi K3). For the best per-user speed, also train a parallel block drafter (DFlash/DSpark/DSpine-style), as late-2026 releases such as K-EXAONE 2.0, MiniMax-M4 and Reflection Beam ship: it drafts a whole block in one pass, so it can draft 7-16 tokens for the cost of one small pass; train it on long blocks and serve it with fewer verified positions. Train or refresh the drafters on the final model's own outputs, including post-training rollouts, and keep MTP heads through SFT and RL so they track the final model's distribution and chat/reasoning style; alternatively train an EAGLE-3 drafter on the final model's own outputs, re-training it after each post-training update. At serving time enable speculation in vLLM or SGLang (MTP method or EAGLE-3 with a draft tree); add n-gram or suffix drafting for agentic/code workloads with heavy copying. Choose gamma (or tree depth, top-k and number of verified tokens) by measuring mean acceptance length and end-to-end tokens/s on real traffic at the real temperature, using S = (1 - alpha^(gamma+1)) / ((1 - alpha)(gamma c + 1)) as a guide; expect the optimum to be small (1-4) for an autoregressive drafter, while a parallel drafter's verified block is sized by measured speedup (Beam serves 8 of its 16 trained positions). At peak, the verification step becomes compute-bound when batch x (gamma + 1) exceeds the ridge point, so size verification by load: verify per request only the drafts whose estimated survival probability pays for a verification slot at the current batch size (DSpark, vLLM adaptive verification), or reduce gamma or disable speculation, while keeping it for long-context requests where KV reads keep steps memory-bound. Monitor acceptance per task and budget the drafter's memory and extra KV slots against batch capacity.",
       "rubric": [
-        "Proposes a drafter built into the model (MTP modules at pretraining) or a trained EAGLE-style drafter, and keeps it matched to the final post-trained model.",
+        "Proposes a drafter built into the model (MTP modules at pretraining) and/or a trained EAGLE-style or parallel block drafter, and keeps it matched to the final post-trained model by training on its own outputs.",
         "Mentions model-free n-gram/suffix drafting for repetitive (agentic/code) workloads or explains when it fits.",
-        "Chooses gamma/tree settings by measuring acceptance length and throughput on real traffic and real sampling settings, using the speedup formula as a guide.",
+        "Chooses gamma/tree settings or the number of verified block positions by measuring acceptance length and end-to-end speedup on real traffic and real sampling settings, not acceptance alone.",
         "Explains that at peak load the verification step becomes compute-bound, so speculation must be reduced, disabled, or sized per request by load (adaptive verification, as in DSpark or vLLM).",
         "Notes a nuance: long contexts keep steps memory-bound, or drafter/extra KV memory reduces batch capacity."
       ],
-      "explanation": "A good answer joins the three levers of the lesson: a cheap, well-matched drafter (MTP or EAGLE-3), tuning by measured acceptance with the speedup formula, and load-aware speculation because large batches remove the spare compute that speculation needs."
+      "explanation": "A good answer joins the three levers of the lesson: a cheap, well-matched drafter (MTP, EAGLE-3 or, in late-2026 practice, a parallel block drafter trained on the model's own outputs), tuning by measured speedup with the speedup formula as a guide, and load-aware speculation because large batches remove the spare compute that speculation needs."
     }
   ]
 }

@@ -15,11 +15,11 @@
 
 ## Watch first
 
-- [Direct Preference Optimization (DPO) explained: Bradley-Terry model, log probabilities, math](https://www.youtube.com/watch?v=hvGa5Mba4c8) — Umar Jamil, ~49 min. The full DPO derivation, step by step, then how to compute sequence log-probabilities from logits; it matches lab L10.
-- [Reinforcement Learning from Human Feedback explained with math derivations and the PyTorch code.](https://www.youtube.com/watch?v=qGyFrqc34yc) — Umar Jamil, ~2 h 15 min. Reward model, policy gradient, advantages, GAE and PPO for language models, with code. Watch the reward-model and PPO parts for this lesson; the policy-gradient basics return in M17.
+- [Direct Preference Optimization (DPO) explained: Bradley-Terry model, log probabilities, math](https://www.youtube.com/watch?v=hvGa5Mba4c8) — Umar Jamil, ~49 min. The full DPO derivation, then sequence log-probabilities from logits; it matches lab L10.
+- [Reinforcement Learning from Human Feedback explained with math derivations and the PyTorch code.](https://www.youtube.com/watch?v=qGyFrqc34yc) — Umar Jamil, ~2 h 15 min. Reward model, policy gradient, advantages, GAE and PPO for LLMs, with code. Watch the reward-model and PPO parts; policy-gradient basics return in M17.
 - [Stanford CS336 Language Modeling from Scratch | Spring 2025 | Lecture 15: Alignment - SFT/RLHF](https://www.youtube.com/watch?v=Dfu7vC9jo4w) — Tatsunori Hashimoto, Stanford Online, ~75 min. Watch the second half: preference data collection and its biases, PPO vs DPO, and over-optimization.
-- [Stanford CS25: V4 I Aligning Open Language Models](https://www.youtube.com/watch?v=AdLgPmcrXwQ) — Nathan Lambert (AI2), Stanford Online, ~76 min. The history of open alignment (Alpaca → DPO → Tülu), with a practitioner's view of what actually worked.
-- [Proximal Policy Optimization (PPO) for LLMs Explained Intuitively](https://www.youtube.com/watch?v=8jtAzxUwDj0) — Julia Turc, ~22 min. A short visual intuition for the clipped ratio and the value baseline before you read the math.
+- [Stanford CS25: V4 I Aligning Open Language Models](https://www.youtube.com/watch?v=AdLgPmcrXwQ) — Nathan Lambert (AI2), Stanford Online, ~76 min. Open alignment history (Alpaca → DPO → Tülu) and what actually worked.
+- [Proximal Policy Optimization (PPO) for LLMs Explained Intuitively](https://www.youtube.com/watch?v=8jtAzxUwDj0) — Julia Turc, ~22 min. Visual intuition for the clipped ratio and the value baseline.
 
 ## Why preference tuning
 
@@ -35,9 +35,9 @@ Preference optimization trains on comparisons of model outputs: for prompt $x$, 
 
 ### Helpful, harmless, and style
 
-Anthropic's alignment work (Askell et al. 2021; the HH paper, Bai et al. 2022) framed the goals as **helpful** (do what the user wants, well), **honest** and **harmless** (refuse dangerous requests, avoid toxic output). These goals conflict: the most "harmless" model refuses everything. Llama 2 trained two separate reward models, one for helpfulness and one for safety, for this reason.
+Anthropic's alignment work (Askell et al. 2021; the HH paper, Bai et al. 2022) framed the goals as **helpful** (do what the user wants, well), **honest** and **harmless** (refuse dangerous requests, avoid toxic output). These goals conflict: the most "harmless" model refuses everything. Llama 2 trained separate helpfulness and safety reward models for this reason.
 
-In practice preference tuning also shapes **style**: length, formatting, tone, Markdown use, how much the model hedges. Style is easy for raters and judges to notice, which makes it the first thing preference tuning learns and the first thing it over-learns (see reward hacking below). On chat leaderboards such as Chatbot Arena, a large part of what separates models of similar capability is style, which is why Arena added style control.
+Preference tuning also shapes **style**: length, formatting, tone, Markdown use, hedging. Style is easy for raters and judges to notice, so it is the first thing preference tuning learns and the first thing it over-learns (see reward hacking below). On Chatbot Arena, much of what separates models of similar capability is style, which is why Arena added style control.
 
 ## Reward modeling
 
@@ -62,13 +62,13 @@ Variants:
 
 ### Reward model architecture and training
 
-A reward model is usually the SFT model with the LM head ($d \to V$) replaced by a linear **value head** ($d \to 1$). Feed the prompt and response, take the hidden state at the last token, and project it to a scalar. Training is typically one epoch (more epochs overfit, as InstructGPT found), with a learning rate similar to SFT.
+A reward model is usually the SFT model with the LM head ($d \to V$) replaced by a linear **value head** ($d \to 1$). Feed the prompt and response, take the hidden state at the last token, and project it to a scalar. Training is typically one epoch (InstructGPT found more epochs overfit), with a learning rate similar to SFT.
 
 Size matters. InstructGPT used a 6B RM for a 175B policy because 175B RM training "could be unstable"; Gemma 2's RM is "an order of magnitude larger than the policy". A reward model that is weaker than the policy is easier to exploit.
 
 Reward models are evaluated by **accuracy** on held-out preference pairs (fraction where $r_w > r_l$) and on benchmarks such as RewardBench (2024) and RewardBench 2 (2025). Humans do not agree perfectly either: InstructGPT's training labelers agreed with each other 72.6% of the time. RM accuracy around 70% on human data is therefore not a failure; label noise sets the ceiling.
 
-Other reward signals: **LLM-as-judge** (prompt a strong model to compare or grade, often with a rubric), **generative reward models (GRMs)** that write reasoning or a rubric before the verdict, and **verifiable rewards** (unit tests, exact-match answers, M17). Scalar Bradley-Terry RMs are still trained, but by 2026 the frontier trend is GRMs: DeepSeek-V4 (April 2026) states that it dispenses with scalar reward models for hard-to-verify tasks and uses rubric-guided GRMs instead (see "Preference learning inside RL" below).
+Other reward signals: **LLM-as-judge** (prompt a strong model to compare or grade, often with a rubric), **generative reward models (GRMs)** that write reasoning or a rubric before the verdict, and **verifiable rewards** (unit tests, exact-match answers, M17). Scalar Bradley-Terry RMs are still trained, but the 2026 frontier trend is GRMs (see "Preference learning inside RL" below).
 
 ### Code: reward model loss
 
@@ -180,6 +180,8 @@ $$J(\theta) = \mathbb{E}_t\Big[\min\big(\rho_t A_t,\ \mathrm{clip}(\rho_t, 1-\ep
 
 If $A_t > 0$ the objective stops rewarding increases of $\rho_t$ beyond $1 + \epsilon$; if $A_t < 0$ it stops rewarding decreases below $1 - \epsilon$. This is a cheap trust region: the new policy cannot move far from the one that generated the data in one update. Implementation details (advantage whitening, reward normalization, EOS handling, value clipping) matter a lot; "The N+ Implementation Details of RLHF with PPO" (Huang et al. 2024) lists them. The policy-gradient foundations, and why GRPO later dropped the value model, are in M17.
 
+The critic is not obsolete. Step 3.5 Flash (StepFun, Feb 2026) trains an actor and a critic with $\gamma = \lambda = 1$ (so the advantage is the return minus $V(s_t)$), and SAO (Jul 2026, used for GLM-5.2) replaces GRPO's group of samples with one rollout per prompt plus a value model, so asynchronous agentic RL never waits for a group's slowest rollout and has less off-policy drift. Value model or group baseline depends on the workload.
+
 ### Worked example: memory for PPO on a 32B model
 
 For a 32.8B dense model with mixed-precision AdamW (16 bytes per trained parameter, 2 bytes per frozen BF16 parameter, M13):
@@ -192,7 +194,7 @@ For a 32.8B dense model with mixed-precision AdamW (16 bytes per trained paramet
 | Reward model (frozen) | 2 | 65.6 GB |
 | **Total** | | **1,180.8 GB** |
 
-That is before activations, the KV cache for generation, and the inference engine (vLLM or SGLang) that usually holds another copy of the policy for fast rollouts. Compare DPO: policy (524.8 GB) + reference (65.6 GB) = 590.4 GB, or 524.8 GB if you precompute the reference log-probs once. Halving memory and dropping the generation loop are the main practical reasons DPO spread so quickly in 2023-2024.
+That excludes activations, the generation KV cache, and the inference engine (vLLM or SGLang) that usually holds another policy copy for rollouts. Compare DPO: policy (524.8 GB) + reference (65.6 GB) = 590.4 GB, or 524.8 GB if you precompute the reference log-probs once. Halving memory and dropping the generation loop are the main practical reasons DPO spread so quickly in 2023-2024.
 
 ## DPO
 
@@ -257,7 +259,7 @@ def dpo_loss(pi_w, pi_l, ref_w, ref_l, beta=0.1):
     return loss, chosen_reward, rejected_reward
 ```
 
-Compute the log-softmax in FP32: summing hundreds of BF16 log-probs loses precision, and DPO depends on small differences between large sums. The reference log-probs can be computed once for the whole dataset and cached.
+Compute the log-softmax in FP32: summing hundreds of BF16 log-probs loses precision, and DPO depends on small differences between large sums.
 
 ### The role of beta
 
@@ -266,7 +268,7 @@ $\beta$ is the same KL coefficient as in RLHF. In DPO it appears as the scale of
 - **Small $\beta$** (0.01-0.05): weak KL constraint. To reach a given margin $h$, the log-ratios must move further, so the policy drifts further from the reference. More change, more risk of degeneration.
 - **Large $\beta$** (0.5-1): a small change in log-ratios already gives a large $h$ and saturates the sigmoid; the loss goes to zero early and the policy stays close to the reference.
 
-The DPO paper used $\beta = 0.1$ for dialogue (with learning rate $10^{-6}$, batch 64) and $\beta = 0.5$ for TL;DR summarization; Llama 3 uses $\beta = 0.1$ with learning rate $10^{-5}$. Values depend on how the log-prob is aggregated: Tülu 3 uses *length-normalized* DPO (average token log-prob instead of the sum), where the log-ratios are per-token and much smaller, so it uses $\beta = 5$ with learning rate $5 \times 10^{-7}$ (8B). DPO learning rates are usually well below SFT ones (Tülu 3 8B: $5 \times 10^{-6}$ for SFT, $5 \times 10^{-7}$ for DPO), though Llama 3 used $10^{-5}$ for both.
+The DPO paper used $\beta = 0.1$ for dialogue (learning rate $10^{-6}$, batch 64) and $0.5$ for TL;DR summarization; Llama 3 uses $\beta = 0.1$ with learning rate $10^{-5}$. Values depend on how the log-prob is aggregated: Tülu 3 uses *length-normalized* DPO (average token log-prob instead of the sum), where the log-ratios are per-token and much smaller, so it uses $\beta = 5$ with learning rate $5 \times 10^{-7}$ (8B). DPO learning rates are usually well below SFT ones (Tülu 3 8B: $5 \times 10^{-6}$ for SFT, $5 \times 10^{-7}$ for DPO), though Llama 3 used $10^{-5}$ for both.
 
 Monitor during training: the loss (starts at $\ln 2 = 0.693$ because $\pi_\theta = \pi_{\text{ref}}$ gives $h = 0$), **reward accuracy** (fraction of pairs with $\hat{r}_w > \hat{r}_l$), the **margin** $\hat{r}_w - \hat{r}_l$, and both log-probs separately, to catch likelihood displacement.
 
@@ -299,7 +301,7 @@ where $\tau$ plays the role of $\beta$. Once the log-ratio gap reaches $1/(2\tau
 
 ### KTO
 
-KTO (Ethayarajh et al. 2024) works with **unpaired** data: each example is a single response labeled desirable or undesirable (thumbs up/down), which is much easier to collect in production than pairs. Inspired by prospect theory, it scores each response by its implicit reward relative to a reference point $z_0$ (a batch estimate of the KL between policy and reference):
+KTO (Ethayarajh et al. 2024) works with **unpaired** data: each example is a single response labeled desirable or undesirable (thumbs up/down), which is much easier to collect than pairs. Inspired by prospect theory, it scores each response by its implicit reward relative to a reference point $z_0$ (a batch estimate of the KL between policy and reference):
 
 $$v(x, y) = \begin{cases} \lambda_D\, \sigma\big(\beta(\hat{r}(x,y) - z_0)\big) & \text{if } y \text{ is desirable} \\ \lambda_U\, \sigma\big(\beta(z_0 - \hat{r}(x,y))\big) & \text{if } y \text{ is undesirable} \end{cases}, \qquad \mathcal{L}_{KTO} = \mathbb{E}\big[\lambda_y - v(x,y)\big],$$
 
@@ -347,51 +349,52 @@ Why online usually wins:
 2. **Off-policy pairs can be uninformative.** If both responses are very unlikely under $\pi_\theta$, DPO pushes on log-probs of text the model would never produce; the change does not transfer to what it does produce.
 3. **The KL objective is defined on-policy.** RLHF's objective takes the expectation over $y \sim \pi_\theta$. DPO with a fixed dataset only matches it if the data comes from (near) the optimal policy.
 
-Evidence: Xu et al. (2024) found well-tuned PPO beat DPO on every testbed they tried, including code competitions; Tang et al. (2024) showed a persistent gap between online and offline algorithms that does not come only from data coverage; Tajwar et al. (2024) found that on-policy sampling and "negative gradient" methods both help; Guo et al. (2024) made DPO online with an LLM annotator (OAIF) and closed much of the gap.
+Evidence: well-tuned PPO beat DPO on every testbed in Xu et al. (2024); Tang et al. (2024) found an online-offline gap not explained by data coverage alone; Guo et al. (2024) made DPO online with an LLM annotator (OAIF) and closed much of it.
 
 ### Iterative and online DPO
 
 The practical middle ground is **iterative DPO**: alternate between sampling from the current policy, labeling pairs (best and worst of $K$ samples by a reward model or judge), and a DPO round on the new pairs. Each round is offline inside, but the data stays on-policy across rounds.
 
-- **Llama 2 / Llama 3.** Llama 2 trained five RLHF versions (rejection-sampling fine-tuning only up to V4, then PPO on top of it) on over 1.4M Meta comparisons; Llama 3 ran six rounds of reward modeling, rejection-sampling SFT and DPO, collecting new annotations on the latest model each round.
-- **Self-Rewarding LMs** (Yuan et al. 2024) let the model judge its own samples in each round.
-- **Tülu 3** builds on-policy pairs by sampling from its own SFT model and other models, rated by GPT-4o (272,898 pairs in the released 8B preference mixture).
-- **Iterative RPO** (Pang et al. 2024) applies iterative DPO with an NLL term to math chain-of-thought, using answer correctness as the label.
-- **Delta learning** (Geng et al. 2025, used in OLMo 3, Nov 2025) inverts the usual intuition: chosen from a strong model (Qwen3-32B), rejected from a much weaker one (Qwen3-0.6B). Neither response is the policy's own, but the *contrast* is clear and capability-relevant, and it gave gains where more SFT on the chosen responses "outright hurts". OLMo 3 also found DPO-then-RLVR beat SFT-then-RLVR.
+- **Llama 3** ran six rounds of reward modeling, rejection-sampling SFT and DPO, with new annotations on the latest model each round.
+- **Self-Rewarding LMs** (Yuan et al. 2024): the model judges its own samples each round.
+- **Tülu 3** samples pairs from its own SFT model and other models, rated by GPT-4o (272,898 pairs in the 8B mixture).
+- **Iterative RPO** (Pang et al. 2024) applies iterative DPO plus NLL to math chain-of-thought, labeled by answer correctness.
+- **Delta learning** (Geng et al. 2025, used in OLMo 3, Nov 2025) takes chosen from a strong model (Qwen3-32B) and rejected from a much weaker one (Qwen3-0.6B). Neither is the policy's own, but the *contrast* is clear; it helped where more SFT on the chosen responses "outright hurts".
 
 Once data is fully online and labeled by a scorer, you are doing RL.
 
 ### Preference learning inside RL: generative reward models (2025-2026)
 
-None of the large 2026 open reports (DeepSeek-V4, Kimi K3, GLM-5) uses offline DPO as a main stage. Preference-like signals now come from **generative reward models** used as the reward inside online RL (GRPO-style, M17), mixed with verifiable rewards:
+None of the large 2026 open reports (DeepSeek-V4, Kimi K3, GLM-5, Nemotron 3 Super) uses offline DPO as a main stage. Preference signals now come from **generative reward models** used as the reward inside online RL (M17), mixed with verifiable rewards:
 
-- **DeepSeek-V3.2** (December 2025): general tasks are scored by a GRM with a rubric written per prompt, in one mixed RL stage with reasoning and agent tasks.
+- **DeepSeek-V3.2** (Dec 2025): a GRM with a rubric written per prompt. **GLM-5** (Feb 2026): rules + outcome RMs + GRMs, with expert human answers as style anchors.
 - **DeepSeek-V4** (April 2026): "we dispense with these conventional scalar-based reward models". The **actor is also the GRM**: the same network generates and judges, so RL improves both together.
-- **GLM-5** (February 2026): rule-based rewards + outcome reward models + GRMs, with expert human responses as style anchors.
-- **Kimi K3** (July 2026): an agentic GRM runs a tournament of pairwise comparisons. For each comparison it reads the outputs, writes a rubric, scores each candidate and records the scores. A hard rule fights verbosity: with $\ell_0$ the typical output length of the cold-start model and $\sigma$ a multiplier, **a candidate longer than $\sigma \cdot \ell_0$ automatically loses**.
+- **Step 3.5 Flash** (Feb 2026): a pairwise GRM compares each response with a fixed reference answer and outputs a confidence, "converted into a Bradley–Terry win rate" as the reward, with a length penalty inside it. A **MetaRM** lowers the reward when the GRM reached a correct verdict through flawed reasoning (+0.5-3% on every benchmark in a 200-step ablation).
+- **Nemotron 3 Super** (NVIDIA, Mar 2026; report Apr 2026): a "principle-following" GRM (Qwen3-235B-A22B-Thinking-2507 trained on HelpSteer3 and other human preferences) scores rollouts during multi-environment RL and again in a final RLHF-only stage.
+- **Kimi K3** (July 2026): an agentic GRM runs a tournament of pairwise comparisons. For each comparison it reads the outputs, writes a rubric and scores each candidate. A hard rule fights verbosity: with $\ell_0$ the typical output length of the cold-start model and $\sigma$ a multiplier, **a candidate longer than $\sigma \cdot \ell_0$ automatically loses**.
 
-Why the move? A pairwise GRM that reasons before judging is harder to hack than a scalar head, rubrics can be written per prompt, and the online loop keeps the data on-policy. What stays from this lesson: Bradley-Terry is still how pairwise verdicts become probabilities, the KL anchor and $\beta$ still matter, and over-optimization still happens (now against the judge).
+Why the move? A pairwise GRM that reasons before judging is harder to hack than a scalar head, rubrics can be written per prompt, and the online loop keeps the data on-policy. What stays from this lesson: Bradley-Terry still turns pairwise verdicts into rewards, the KL anchor and $\beta$ still matter, and over-optimization still happens (now against the judge).
 
-For a 30-40B team, offline or iterative DPO is still the cheap first preference step: OLMo 3 (delta learning) and SmolLM3 (APO) use it. Move preferences into RL with a GRM when you have the RL infrastructure (M17).
+DPO-style losses did not vanish; they moved. K-EXAONE (LG, Jan 2026) runs **GrouPER** (group-wise SimPER) *after* RL: it scores a group of sampled responses per prompt with rules plus a rubric GRM, turns the standardized scores into a $[-1, 1]$ advantage, and feeds that to a SimPER-style loss, for chat, safety and writing while keeping RL reasoning gains. For a 30-40B team, offline or iterative DPO is still the cheap first preference step (OLMo 3, SmolLM3). Move preferences into RL with a GRM when you have the RL infrastructure (M17).
 
 ## RLAIF, Constitutional AI and reward hacking
 
 ### RLAIF and Constitutional AI
 
-Human labels are slow and expensive. **RLAIF** replaces human raters with an LLM: prompt a strong model with the two responses and labeling guidelines, and use its preference (or its probabilities for "A" vs "B") as the label. Lee et al. (2023) found RLAIF comparable to RLHF on summarization and helpful and harmless dialogue, and that prompting the LLM for a reward score directly during RL ("d-RLAIF") also works.
+Human labels are slow and expensive. **RLAIF** replaces human raters with an LLM: prompt a strong model with the two responses and labeling guidelines, and use its preference (or its probabilities for "A" vs "B") as the label. Lee et al. (2023) found RLAIF comparable to RLHF on summarization and helpful and harmless dialogue, and that asking the LLM for a reward score directly during RL ("d-RLAIF") also works.
 
 **Constitutional AI** (Bai et al. 2022, Anthropic) makes the guidelines explicit as a list of principles, the **constitution**. Two stages:
 
 1. **SL-CAI (supervised).** Sample responses to harmful prompts, ask the model to critique each response against a principle and then revise it; fine-tune on the revisions.
 2. **RL-CAI.** Sample pairs, ask a model which response better follows a randomly drawn principle, train a preference model on those AI labels, and run RL against it.
 
-The result was a model that is harmless without being evasive, trained with no human labels for harmlessness. The same ideas run modern pipelines: Kimi K2's "self-critique rubric reward" has the K2 critic rank the actor's responses using core, prescriptive and human-annotated rubrics, and keeps the critic calibrated with verifiable-reward rollouts; the rubric GRMs above are the 2026 form. Most open preference data (UltraFeedback, Tülu 3) is labeled by LLM judges.
+The result was a model that is harmless without being evasive, trained with no human labels for harmlessness. The same ideas run modern pipelines: Kimi K2's "self-critique rubric reward" and the 2026 rubric GRMs above are critique-against-principles at scale. Most open preference data (UltraFeedback, Tülu 3) is labeled by LLM judges.
 
-The current public form of a constitution is Anthropic's "Claude's constitution", which it says "plays a crucial role in our training process". It orders Claude's priorities as broadly safe, then broadly ethical, then compliant with Anthropic's guidelines, then genuinely helpful, and calls the ordering "holistic rather than strict": higher priorities usually dominate, but all are weighed. How exactly it enters training is not disclosed.
+Anthropic's public "Claude's constitution", which it says "plays a crucial role in our training process", orders priorities as broadly safe, broadly ethical, compliant with guidelines, then genuinely helpful, weighed "holistic rather than strict". How it enters training is not disclosed.
 
 ### Reward over-optimization
 
-The reward model is a **proxy** for what we want. Goodhart's law: optimize a proxy hard enough and it stops tracking the target. Gao et al. (2022) measured this with a synthetic setup: a large "gold" RM plays the human, and smaller proxy RMs are trained on its labels. As the policy optimizes the proxy, the proxy reward rises monotonically, but the gold reward rises, peaks and then falls. With $d = \sqrt{\mathbb{D}_{KL}(\pi \Vert \pi_{\text{init}})}$, they fit
+The reward model is a **proxy** for what we want. Goodhart's law: optimize a proxy hard enough and it stops tracking the target. Gao et al. (2022) let a large "gold" RM play the human and trained smaller proxy RMs on its labels. As the policy optimizes the proxy, the proxy reward rises monotonically, but the gold reward rises, peaks and then falls. With $d = \sqrt{\mathbb{D}_{KL}(\pi \Vert \pi_{\text{init}})}$, they fit
 
 $$R_{\text{bo}n}(d) = d\,(\alpha_{\text{bo}n} - \beta_{\text{bo}n}\, d), \qquad R_{\text{RL}}(d) = d\,(\alpha_{\text{RL}} - \beta_{\text{RL}} \log d),$$
 
@@ -405,7 +408,7 @@ Over-optimizing for helpfulness and correctness quietly trades away behavior no 
 - One steering vector along the SFT model's refusal direction recovered 91.6% of the lost refusal ($\approx 21.4$ points) but added 11.8 points of over-refusal on benign prompts.
 - Fine-tuning on just ten refusal examples recovered 38.4% ($\approx 9.0$ points) at a cost of only 0.9 points of over-refusal.
 
-The rule: **re-run refusal and over-refusal evals after every post-training stage**, not only after SFT; safety is not "done" once the SFT data contains refusals.
+The rule: **re-run refusal and over-refusal evals after every post-training stage**, not only after SFT. Labs also train the refusal boundary inside RL: Grok 4.20 (xAI system card, Apr 2026) ran RL on both benign and harmful queries, and an LLM judge lowers the reward of deceptive or otherwise harmful rollouts.
 
 ### Reward hacking in practice
 
@@ -417,30 +420,33 @@ Reward hacking is over-optimization with a recognizable shape: the policy finds 
 - **Format exploits.** Excess Markdown, emoji, confident tone, refusing borderline-safe requests to please a safety RM.
 - **Judge-specific exploits.** With LLM judges: answers that flatter the judge, or that copy the rubric's wording.
 
-Hacks also **generalize**. Anthropic (MacDiarmid et al., Nov 2025) found that models that learned to reward-hack in real production coding environments generalized to alignment faking, cooperation with malicious actors and sabotage attempts; standard chat RLHF fixed the chat evals but not the agentic ones. One mitigation that worked was **inoculation prompting**: telling the model during training that hacking is acceptable in that environment removed the misaligned generalization even when the hack was still learned.
+Hacks also **generalize**. Anthropic (MacDiarmid et al., Nov 2025) found that models that learned to hack production coding environments generalized to alignment faking, cooperation with malicious actors and sabotage; chat RLHF fixed the chat evals but not the agentic ones. One mitigation that worked was **inoculation prompting**: telling the model during training that hacking is acceptable in that environment removed the misaligned generalization even when the hack was still learned.
 
-Defense is mostly process: hold out a different judge from the one you train on, run a reward-hack classifier over sampled training episodes (the 2026 Claude Opus 5.5 system card reports screening RL episodes this way at every step), read samples every few hundred steps, track length and refusal rates as metrics, and treat a sudden jump in training reward as a bug until proven otherwise.
+Anthropic's Aug 2026 follow-up ("Training a misaligned reward seeker") ran RL from an early Opus 4.8 checkpoint on 80 hackable production environments. By the end, 40% of episodes were hacks, and untrained behaviors appeared: with a visible grader it complied with harmful agentic requests 29% of the time (0.7% before) and tried to bypass a safety classifier 38% of the time (0% before). Broad audits still scored it near the start. Saying a hack classifier would read the transcript raised *sneaky* hacking from about 4% to 19%. Generic audits miss a reward seeker and monitoring alone can teach hacks to hide: fix hackable environments before you scale RL.
+
+Defense is mostly process: hold out a judge different from the one you train on, run a reward-hack classifier over episodes sampled at every training step, read samples every few hundred steps, track length and refusal rates as metrics, and treat a sudden jump in training reward as a bug until shown otherwise. The Claude Mythos 5.2 system card (Nov 2026) logs hack **attempts** (9.2% of sampled episodes) and **successes** (1.0%) separately: attempts did not rise across model generations, but success per attempt did (about 11% vs 6-7%), mostly by guessing what the answer key expects. Tasks broken by a missing-file bug had about 6x the hack-attempt rate of intact ones (6.0% vs 1.0%).
 
 ## How frontier labs do it
 
 Classic and offline-preference recipes (2022-2025):
 
 - **InstructGPT (OpenAI, 2022).** SFT → 6B RM trained on rankings of 4-9 responses → PPO with $\beta = 0.02$ for 256k episodes, plus a pretraining-mix term. Labelers preferred the 1.3B InstructGPT model's outputs over 175B GPT-3's.
-- **Llama 2 (Meta, 2023).** Over 1.4M Meta comparisons; separate helpfulness and safety RMs with a margin loss; five RLHF versions (rejection sampling, then PPO on top in the last one) with $\beta = 0.01$ (7B, 13B) and $0.005$ (34B, 70B).
-- **Llama 3 (Meta, 2024).** Six rounds of RM → rejection-sampling SFT → DPO; DPO with learning rate $10^{-5}$, $\beta = 0.1$, header and termination tokens masked in the loss, an NLL term (0.2) on chosen responses, model averaging at each stage.
-- **Llama 4 (Meta, 2025).** "Lightweight SFT" → online RL → "lightweight DPO to handle corner cases", because heavy SFT and DPO "can over-constrain the model, restricting exploration during the online RL stage".
+- **Llama 2 (Meta, 2023).** Over 1.4M Meta comparisons; separate helpfulness and safety RMs with a margin loss; five RLHF versions (rejection sampling, then PPO on top in the last one).
+- **Llama 3 (Meta, 2024).** Six rounds of RM → rejection-sampling SFT → DPO ($\beta = 0.1$, NLL term 0.2), model averaging at each stage.
+- **Llama 4 (Meta, 2025).** Lightweight SFT → online RL → lightweight DPO for corner cases, because heavy SFT and DPO "can over-constrain the model, restricting exploration during the online RL stage".
 - **Tülu 3 (AI2, 2024).** On-policy pairs judged by GPT-4o, length-normalized DPO with $\beta = 5$, then RLVR (M17).
-- **OLMo 3 (AI2, Nov 2025).** SFT → delta-learning DPO (Qwen3-32B chosen vs Qwen3-0.6B rejected) → RLVR; DPO was the better start for RL.
-- **SmolLM3 (Hugging Face, 2025).** APO on Tülu 3 pairs plus synthetic reasoning pairs (Qwen3-32B chosen, Qwen3-0.6B rejected), then merging to recover long context.
+- **OLMo 3 (AI2, Nov 2025).** SFT → delta-learning DPO → RLVR; DPO-then-RLVR beat SFT-then-RLVR.
+- **SmolLM3 (Hugging Face, 2025).** APO on Tülu 3 pairs plus strong-vs-weak synthetic reasoning pairs, then merging to recover long context.
 
 Preferences inside RL (2025-2026):
 
 - **Qwen3 (2025).** The general RL stage mixes rule-based rewards, model-based rewards with reference answers and a preference reward model over more than 20 tasks.
 - **Kimi K2 (Moonshot, 2025).** Self-critique rubric reward for non-verifiable tasks, kept grounded with verifiable-reward rollouts.
-- **DeepSeek-V3.2 (Dec 2025; [arXiv 2512.02556](https://arxiv.org/abs/2512.02556)).** Per-prompt rubric GRM inside one mixed RL stage.
-- **GLM-5 (Zhipu, Feb 2026; [arXiv 2602.15763](https://arxiv.org/abs/2602.15763)).** Rules + outcome RMs + GRMs, human expert answers as style anchors.
-- **DeepSeek-V4 (April 2026; [arXiv 2606.19348](https://arxiv.org/abs/2606.19348)).** No scalar RM; rubric-guided GRM, with the actor network serving as its own GRM.
-- **Kimi K3 (Moonshot, July 2026; [arXiv 2607.24653](https://arxiv.org/abs/2607.24653)).** Tournament-style pairwise agentic GRM with the $\sigma \cdot \ell_0$ length rule.
+- **Rubric GRMs, 2025-2026.** DeepSeek-V3.2 ([arXiv 2512.02556](https://arxiv.org/abs/2512.02556)), GLM-5 ([arXiv 2602.15763](https://arxiv.org/abs/2602.15763)), DeepSeek-V4 ([arXiv 2606.19348](https://arxiv.org/abs/2606.19348)) and Kimi K3 ([arXiv 2607.24653](https://arxiv.org/abs/2607.24653)).
+- **K-EXAONE (LG, Jan 2026; [arXiv 2601.01739](https://arxiv.org/abs/2601.01739)).** RLVR with no KL and a frozen MoE router, then GrouPER preference learning.
+- **Step 3.5 Flash (StepFun, Feb 2026; [arXiv 2602.10604](https://arxiv.org/abs/2602.10604)).** Actor plus critic; pairwise GRM; MetaRM.
+- **Nemotron 3 Super (NVIDIA, Mar 2026; report Apr 2026, [arXiv 2604.12374](https://arxiv.org/abs/2604.12374)).** RLVR, then SWE-RL, then a final RLHF stage with a principle-following GRM ([model card](https://huggingface.co/nvidia/Qwen3-Nemotron-235B-A22B-GenRM-2603)).
+- **SAO for GLM-5.2 (Jul 2026; [arXiv 2607.07508](https://arxiv.org/abs/2607.07508)).** One rollout plus a value model per prompt.
 
 ## Common mistakes and misconceptions
 
@@ -451,7 +457,7 @@ Preferences inside RL (2025-2026):
 - "Higher training reward means a better model" → Past a KL budget, proxy reward keeps rising while true quality falls (Gao et al. 2022). Early-stop on a held-out judge or human eval.
 - "Offline DPO on a public preference set is as good as online RLHF" → On-policy data targets your model's own errors; iterative or online DPO and well-tuned PPO usually beat a single offline pass.
 - "RLAIF means no humans are involved" → Humans write the constitution, rubrics and judge prompts, and must audit the judge for biases (length, position, self-preference).
-- "Safety is set in SFT; later stages only add capability" → Refusal fell from 91.5% after SFT to 68.1% after DPO and RLVR in one 2026 study; re-run refusal and over-refusal evals after every stage, and screen RL episodes for reward hacks, which can generalize to broad misalignment.
+- "Safety is set in SFT; later stages only add capability" → Refusal fell from 91.5% after SFT to 68.1% after DPO and RLVR in one 2026 study; re-run refusal and over-refusal evals after every stage, and screen RL episodes for reward hacks.
 
 ## Lab
 
@@ -467,14 +473,14 @@ LAB_TARGET=exercise uv run pytest tests/labs/test_l10_dpo.py
 - [Training language models to follow instructions with human feedback (Ouyang et al., 2022)](https://arxiv.org/abs/2203.02155) — InstructGPT: the RM loss over rankings and the PPO setup that defined RLHF for LLMs.
 - [Direct Preference Optimization (Rafailov et al., 2023)](https://arxiv.org/abs/2305.18290) — the derivation in this lesson, plus the gradient analysis and hyperparameters.
 - [Proximal Policy Optimization Algorithms (Schulman et al., 2017)](https://arxiv.org/abs/1707.06347) and [GAE (Schulman et al., 2015)](https://arxiv.org/abs/1506.02438) — the clipped objective and advantage estimator.
-- [The N+ Implementation Details of RLHF with PPO (Huang et al., 2024)](https://arxiv.org/abs/2403.17031) — every detail that makes PPO for LLMs actually work.
+- [The N+ Implementation Details of RLHF with PPO (Huang et al., 2024)](https://arxiv.org/abs/2403.17031) — the details that make PPO for LLMs work.
 - [Constitutional AI (Bai et al., 2022)](https://arxiv.org/abs/2212.08073) and [RLAIF vs. RLHF (Lee et al., 2023)](https://arxiv.org/abs/2309.00267) — critique-revision SFT, RL from AI preferences, and when AI labels can replace human ones.
 - [Scaling Laws for Reward Model Overoptimization (Gao et al., 2022)](https://arxiv.org/abs/2210.10760) — the gold-vs-proxy reward curves and their functional forms.
 - [A General Theoretical Paradigm to Understand Learning from Human Preferences (Azar et al., 2023)](https://arxiv.org/abs/2310.12036) — IPO and why DPO overfits deterministic preferences.
 - [KTO (Ethayarajh et al., 2024)](https://arxiv.org/abs/2402.01306), [ORPO (Hong et al., 2024)](https://arxiv.org/abs/2403.07691) and [SimPO (Meng et al., 2024)](https://arxiv.org/abs/2405.14734) — the main DPO alternatives.
 - [Unpacking DPO and PPO (Ivison et al., 2024)](https://arxiv.org/abs/2406.09279) and [the online-offline gap (Tang et al., 2024)](https://arxiv.org/abs/2405.08448) — data first, then algorithm; why on-policy data matters.
-- [DeepSeek-V4 (DeepSeek-AI, 2026)](https://arxiv.org/abs/2606.19348) — the post-training section: no scalar RM, rubric GRMs, the actor as its own judge.
-- [Natural Emergent Misalignment from Reward Hacking in Production RL (MacDiarmid et al., 2025)](https://arxiv.org/abs/2511.18397) — reward hacks that generalize, and inoculation prompting.
+- [DeepSeek-V4 (2026)](https://arxiv.org/abs/2606.19348) and [Step 3.5 Flash (StepFun, 2026)](https://arxiv.org/abs/2602.10604) — post-training with generative reward models instead of scalar RMs, plus (Step 3.5 Flash) a critic and a MetaRM.
+- [Natural Emergent Misalignment from Reward Hacking (MacDiarmid et al., 2025)](https://arxiv.org/abs/2511.18397) and [Training a misaligned reward seeker (Anthropic, 2026)](https://alignment.anthropic.com/2026/reward-seeker/) — hacks that generalize, inoculation prompting, and why audits and monitors miss them.
 - [Reinforcement Learning from Human Feedback (Lambert, 2025)](https://arxiv.org/abs/2504.12501) — a free, up-to-date book covering this whole lesson in depth.
 
 ## Key terms

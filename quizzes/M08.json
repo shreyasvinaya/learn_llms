@@ -59,7 +59,7 @@
           "why": "Tokenizers emit only content and special tokens; position is not encoded in the vocabulary."
         }
       ],
-      "explanation": "A NoPE layer in a causal model is not blind to order: the mask gives each position a different visible set (Haviv et al., 2022), and the residual stream it reads already carries position from the RoPE or linear-attention layers below. That is why Kimi Linear/K3, Llama 4 and Muse Glimmer can drop RoPE from global layers. It is not free: Qwen found NoPE full-attention layers caused more endless generation after post-training and kept RoPE."
+      "explanation": "A NoPE layer in a causal model is not blind to order: the mask gives each position a different visible set (Haviv et al., 2022), and the residual stream it reads already carries position from the RoPE or linear-attention layers below. That is why Kimi Linear/K3, Llama 4, Muse Glimmer and 2026 releases such as Trinity Large, Reflection Beam and Amazon Ergo can drop RoPE from global layers. It is not free: Qwen found NoPE full-attention layers caused more endless generation after post-training and kept RoPE."
     },
     {
       "id": "M08-q03",
@@ -268,31 +268,31 @@
       "id": "M08-q10",
       "type": "mcq",
       "difficulty": 2,
-      "ref": "NoPE and hybrid RoPE/NoPE layers",
-      "prompt": "Llama 4 (iRoPE) and SmolLM3 remove RoPE from every 4th layer. What is the best explanation for this hybrid?",
+      "ref": "Position reindexing for sparse attention (Nov 2026)",
+      "prompt": "Your model uses DSA-style sparse attention: each query reads its top-2,048 keys out of a 1M-token context, and every key keeps its original RoPE position. RiRoPE (Nov 2026) instead gives each query's selected keys consecutive positions, in their original order. What problem does that solve?",
       "options": [
         {
-          "text": "RoPE layers keep precise local order; NoPE layers match content over the whole context with no angles that can go out of distribution.",
+          "text": "RoPE offsets are bounded by the 2,048-key budget, not the 1M context, so longer inputs create no unseen angles.",
           "correct": true,
-          "why": "Correct. The hybrid keeps RoPE's local precision and adds layers whose behavior does not depend on unseen angles, which helps length generalization."
+          "why": "Correct. With original positions, a selected key can sit 900K tokens back, an offset (and angle) far beyond any trained length. Reindexing keeps every offset below the budget, which is why RiRoPE kept about 90% of its 64K RULER score at 512K."
         },
         {
-          "text": "Every 4th layer becomes an encoder layer that reads the prompt bidirectionally, like a small T5 inside the decoder.",
+          "text": "It removes the indexer's compute cost, because consecutive positions let the indexer skip scoring distant keys.",
           "correct": false,
-          "why": "All layers are decoder layers in these models. 'No RoPE' means no positional rotation, not a different layer type."
+          "why": "The indexer still scores keys to choose them; reindexing only changes the positions given to the keys after selection. It adds cost (rotations now depend on the query), which the paper offsets with rotation reuse and fused kernels."
         },
         {
-          "text": "Removing RoPE from a quarter of the layers saves a large fraction of the total training FLOPs.",
+          "text": "It shrinks the KV cache, because keys no longer need to be stored for every position.",
           "correct": false,
-          "why": "RoPE costs a few elementwise multiplies per $q$/$k$ element, negligible next to the matmuls. The motivation is generalization, not compute."
+          "why": "All keys are still cached so the indexer can pick from them. Reindexing is about which angles the selected keys get, not about cache size; M09's KV-cache tricks are a separate lever."
         },
         {
-          "text": "NoPE layers drop the causal mask, which makes those layers bidirectional over the prompt.",
+          "text": "It keeps the exact token distance to every selected key, so the model knows precisely how far back each one was.",
           "correct": false,
-          "why": "The causal mask is still applied in NoPE layers; they simply lack explicit position."
+          "why": "It does the opposite: reindexing throws away the true distance and keeps only the order of the selected keys. That loss is the price paid to keep every offset in the trained range."
         }
       ],
-      "explanation": "Llama 4 Scout's config sets `no_rope_layers` so every 4th layer skips RoPE; SmolLM3 does the same, following Cohere's RoPE-to-NoPE work (3 RoPE sliding-window layers, then 1 NoPE global layer). RoPE gives local structure; NoPE layers give position-agnostic global retrieval."
+      "explanation": "Sparse attention cuts compute, but with ordinary RoPE the selected keys keep their original positions, so offsets still grow with the context and slow RoPE pairs still see unseen angles. RiRoPE gives each query's selected keys consecutive positions in order, during training and inference, so offsets are bounded by the key budget. In OLMo-3-7B continued pretraining at 64K it beat sparse attention with RoPE+YaRN on RULER (80.24 vs 74.10) and HELMET, and kept about 90% of its 64K RULER score at 512K. The lesson: with sparse attention, design positions together with key selection."
     },
     {
       "id": "M08-q11",
@@ -329,7 +329,7 @@
       "type": "mcq",
       "difficulty": 3,
       "ref": "Evaluate at the target length, after post-training",
-      "prompt": "You ablate a cheaper layout for your 32B model (3 of 4 layers sliding-window, the rest NoPE global). At 1B scale it matches full attention on MMLU and on 4K validation perplexity. What should you do before adopting it?",
+      "prompt": "You ablate a cheaper layout for your 32B model (3 of 4 layers sliding-window, the rest NoPE global). At 1B scale it matches full attention on MMLU and on 4K validation perplexity. A colleague cites MiMo-V2-Flash (a 128-token-window hybrid with a learned sink that matched all-global attention on RULER-32K) as proof that windows are safe. What should you do before adopting the layout?",
       "options": [
         {
           "text": "Adopt it: equal MMLU and perplexity show that no capability was lost.",
@@ -339,12 +339,12 @@
         {
           "text": "Retest at the target length (RULER/MRCR at 128K) and on a post-trained checkpoint with agentic and long-output tasks.",
           "correct": true,
-          "why": "Correct. MiniMax-M2's hybrid tied on MMLU (85.6 vs 85.5) but lost on RULER-128K CWE (72.0 vs 90.0) and on post-SFT SWE-bench Verified; Qwen's NoPE variant failed only after post-training."
+          "why": "Correct. MiniMax-M2's hybrid tied on MMLU (85.6 vs 85.5) but lost on RULER-128K CWE (72.0 vs 90.0) and on post-SFT SWE-bench Verified; Qwen's NoPE variant failed only after post-training. MiMo-V2-Flash's opposite result shows the verdict depends on the configuration (sink, window size), so only your own long and post-trained tests settle it."
         },
         {
-          "text": "Rerun the 1B ablation with three seeds; if MMLU still matches, the result is reliable.",
+          "text": "Adopt it if your layout matches MiMo-V2-Flash's ratio, since a published ablation already showed sliding windows match full attention at long context.",
           "correct": false,
-          "why": "More seeds reduce noise on the same metric, but the metric is the problem: it does not measure long-context or post-training behavior."
+          "why": "MiMo's result holds for its configuration: 128-token windows with a learned sink. Without the sink its MMLU fell from 58.3 to 54.9, and a larger 512-token window fell to 84.7 on RULER-32K and 19.6 on MRCR. Another lab's ablation does not transfer to a different window, sink and position layout."
         },
         {
           "text": "Check needle-in-a-haystack at 128K; if it passes at all depths, the layout is safe.",
@@ -352,7 +352,7 @@
           "why": "NIAH is a single lexical lookup that one global head can solve. RULER-style multi-hop and aggregation tasks and agentic evals are where sliding-window hybrids lost."
         }
       ],
-      "explanation": "In 2026 two labs published the same lesson: layouts that cut attention cost looked free on short evals and perplexity but lost at long context and after SFT (MiniMax-M2: RULER-128K CWE 72.0 vs 90.0; Mistral Large 4: the 'agentic penalty', fixed by model surgery). Qwen's NoPE result adds that some failures appear only after post-training. Evaluate at the target length, on post-trained checkpoints, with agentic and long-output tasks."
+      "explanation": "In 2026 two labs published that layouts which cut attention cost looked free on short evals and perplexity but lost at long context and after SFT (MiniMax-M2: RULER-128K CWE 72.0 vs 90.0; Mistral Large 4: the 'agentic penalty', fixed by model surgery). MiMo-V2-Flash found the opposite for 128-token windows with a learned sink, while 512-token windows lost badly. Qwen's NoPE result adds that some failures appear only after post-training. Verdicts depend on configuration and evaluation: test your own layout at the target length, on post-trained checkpoints, with agentic and long-output tasks."
     },
     {
       "id": "M08-q13",

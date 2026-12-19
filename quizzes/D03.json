@@ -35,31 +35,31 @@
       "id": "D03-q02",
       "type": "mcq",
       "difficulty": 2,
-      "ref": "WARC, WET and why re-extract",
-      "prompt": "In DCLM's comparison at 1B scale, trafilatura scored 24.5 CORE and resiliparse 24.1. DCLM still chose resiliparse for its 240T-token pool. Why is that a sound choice?",
+      "ref": "Templated and AI-generated pages (2025-2026)",
+      "prompt": "Your 2026 crawl passes FineWeb-style rules, and an AI-text detector says about 30% of the surviving tokens are AI-written. You train a 32B model on a large budget of human text, but you are short of unique tokens. Following the 2026 scaling study of wild AI-generated web text, what should you do?",
       "options": [
         {
-          "text": "The two score about the same (0.4 CORE apart at one scale, and resiliparse is higher on EXTENDED), and resiliparse is about 8x faster, which matters when you extract hundreds of terabytes of HTML.",
+          "text": "Keep the AI-written text: every extra unique token lowers loss, as the Chinchilla law predicts.",
+          "correct": false,
+          "why": "Chinchilla treats all tokens as equal. The study trained 800 models and found that, with a large human-text budget, AI tokens raise loss on human text almost at once; the Chinchilla law did not predict this, which is why the authors fit a new law with separate benefit and harm terms."
+        },
+        {
+          "text": "Keep it, because the study found that AI tokens help models that are short of data.",
+          "correct": false,
+          "why": "That holds only at first, and only for data-starved models: the benefit saturates and then turns into harm. A 32B model with a large human-text budget is in the regime where AI tokens hurt almost immediately."
+        },
+        {
+          "text": "Filter it out, repeat human text before adding AI web text, and track human and AI validation loss separately.",
           "correct": true,
-          "why": "Correct. DCLM calls the two extractors similar in downstream performance; a 0.4-point gap at one scale is not a reliable signal, and both beat WET by more than 3 points. At pool scale, extraction cost dominates the CPU budget, so the 8x speed decides."
+          "why": "Correct. These are the paper's three recommendations. Repeating good human text a few times (D07) is worth more than adding unfiltered AI web text, and separate validation losses show whether AI text is helping or hurting."
         },
         {
-          "text": "Resiliparse had a higher EXTENDED score, and CORE is not used for decisions.",
+          "text": "Raise the Gopher and FineWeb rule thresholds until the detector finds no AI text left in the surviving data.",
           "correct": false,
-          "why": "Resiliparse did score higher on EXTENDED (13.4 vs 12.5), but DCLM's main decision metric is CORE. The decisive argument was equal quality at about 8x lower cost."
-        },
-        {
-          "text": "Trafilatura cannot read WARC files, only WET files.",
-          "correct": false,
-          "why": "Trafilatura takes HTML as input and FineWeb ran it on WARC HTML. The choice was about speed, not input format."
-        },
-        {
-          "text": "Resiliparse keeps all boilerplate, which DCLM wanted for diversity.",
-          "correct": false,
-          "why": "Resiliparse with main_content=True removes boilerplate, like trafilatura. Keeping boilerplate is what WET does, and WET scored worst."
+          "why": "AI-written pages are fluent: normal length, stop words and sentence-final punctuation. Stricter rules would delete good human text long before they removed them. You need a classifier trained to detect model-written text, not tighter string statistics."
         }
       ],
-      "explanation": "Treat small differences between strong options as ties unless seeds show otherwise. Then choose on cost. DCLM reports resiliparse as about 8x faster than trafilatura with similar downstream quality, so for a 240T-token pool it is the better engineering choice. OLMo 3 reused the same resiliparse extraction."
+      "explanation": "Russell et al. (Sep 2026) measured that 27.5% of FineWeb-filtered June 2026 web tokens were AI-generated (31.1% by August). In 800 pretraining runs, AI tokens first helped data-starved models and then hurt, and hurt high-budget models almost at once. So for a large model trained toward human text: filter AI text with a classifier (the released WildAI corpus has 83B labelled tokens), prefer repeating human text to adding AI web text, and track human and AI validation loss separately."
     },
     {
       "id": "D03-q03",
@@ -151,33 +151,27 @@
     },
     {
       "id": "D03-q06",
-      "type": "mcq",
-      "difficulty": 2,
-      "ref": "C4 rules",
-      "prompt": "In FineWeb's tests, C4's terminal-punctuation line rule gave the largest single gain on HellaSwag. Why did FineWeb not apply it?",
-      "options": [
+      "type": "numeric",
+      "difficulty": 3,
+      "ref": "Route by domain first, then tune rules per domain (2026)",
+      "prompt": "Beam scores candidate rules by filter efficiency $e(F) = \\dfrac{\\bar q_{\\text{tok}}(D_{\\text{keep}}) - \\bar q_{\\text{tok}}(D)}{r_{\\text{tok}}(F)}$. On your web-code sample the token-weighted mean judge score is 2.0 (scale 0-4). A candidate rule removes 25% of the tokens, and the removed tokens have a token-weighted mean score of 1.2. What is $e(F)$?",
+      "answer": 1.067,
+      "tolerance": 0.02,
+      "common_errors": [
         {
-          "text": "It removed about 30% of all tokens, while 'all other C4 rules' scored better than it alone and removed only about 7%.",
-          "correct": true,
-          "why": "Correct. A filter is judged by gain and by token yield together. FineWeb later added a softer document-level version (drop if at most 12% of lines end in punctuation) that removes about 10%."
+          "value": 0.267,
+          "why": "That is the quality gain $\\bar q_{\\text{tok}}(D_{\\text{keep}}) - \\bar q_{\\text{tok}}(D) = 2.267 - 2.0$. Efficiency divides it by the fraction of tokens removed, $r = 0.25$."
         },
         {
-          "text": "It had no measurable effect on any benchmark.",
-          "correct": false,
-          "why": "It had the biggest single effect on HellaSwag. The problem was its cost in tokens, not a lack of effect."
+          "value": 0.8,
+          "why": "That is the score gap between the sample and the removed part, $2.0 - 1.2$, not the gain in the kept mean. The removed tokens are only 25% of the sample, so the kept mean rises by $0.8 \\times 0.25/0.75 = 0.267$, and $e = 0.267/0.25 = 0.8/0.75 = 1.067$."
         },
         {
-          "text": "It cannot be computed on trafilatura output.",
-          "correct": false,
-          "why": "The rule only needs line endings; it works on any text. FineWeb tested it on their trafilatura-extracted data."
-        },
-        {
-          "text": "It is a document-level rule, and FineWeb only uses line-level rules.",
-          "correct": false,
-          "why": "The C4 punctuation rule is line-level, and FineWeb's own rules are document-level. The reason was the 30% token loss."
+          "value": 0.356,
+          "why": "You divided the quality gain 0.267 by the kept fraction 0.75. The definition divides by the removed fraction $r = 0.25$."
         }
       ],
-      "explanation": "Terminal punctuation removes every line without a final period, exclamation mark, question mark or closing quote. That deletes lists, headings, tables and many legitimate lines, about 30% of tokens. All other C4 rules combined performed better while removing about 7%. FineWeb's custom rule (lines ending with punctuation ≤ 0.12 → drop document) keeps the signal and removes 10.14%."
+      "explanation": "The sample mean is a token-weighted average of the removed and kept parts: $2.0 = 0.25 \\times 1.2 + 0.75 \\times \\bar q_{\\text{keep}}$, so $\\bar q_{\\text{keep}} = (2.0 - 0.3)/0.75 = 2.267$. Then $e = (2.267 - 2.0)/0.25 = 1.067$. Equivalently $e = (\\bar q - \\bar q_{\\text{removed}})/(1 - r) = 0.8/0.75$. A rule is efficient when it removes few tokens that score far below the sample mean. Beam applies the best rule, recomputes on the survivors and stops when no rule is efficient enough; a model ablation should still confirm the result."
     },
     {
       "id": "D03-q07",
@@ -414,7 +408,7 @@
       "difficulty": 3,
       "ref": "Reading the results",
       "prompt": "You invented a new heuristic: drop documents where more than 40% of characters are digits. Design the experiment that decides whether it goes into your 32B model's pipeline. Name the model size, token budget, controls, metrics, and the numbers you would report. Say what result would make you reject it even if it improves scores.",
-      "reference_answer": "First inspect a few hundred removed documents to catch bugs (tables, sports scores, financial pages, code). Then run a data ablation: a fixed small model (about 1-2B parameters, e.g. 1.71B like FineWeb) with a fixed recipe, trained on about 20 tokens per parameter (about 28B tokens), once on the baseline pipeline output and once with the new filter added, sampling the same number of training tokens from each. Use at least two seeds per variant with different data subsets to measure the noise floor. Evaluate on benchmarks chosen for low seed variance and monotonic improvement at small scale (HellaSwag, ARC, PIQA, MMLU-style with likelihood metrics), plus maths/table-heavy evals if relevant, and compare full training curves. Report: aggregate score difference with seed spread, per-benchmark differences, fraction of documents and tokens removed, and what kind of content is removed. Reject the filter if the gain is within seed noise, or if it removes many tokens (for example 10%+) for a small gain, because at 15-20T tokens the lost unique tokens would force more repetition, or if it removes content the model needs (financial tables, math, code) that another pipeline does not replace. Confirm a kept filter at larger scale before final adoption.",
+      "reference_answer": "First inspect a few hundred removed documents to catch bugs (tables, sports scores, financial pages, code). Then run a data ablation: a fixed small model (about 1-2B parameters, e.g. 1.71B like FineWeb) with a fixed recipe, trained on about 20 tokens per parameter (about 28B tokens), once on the baseline pipeline output and once with the new filter added, sampling the same number of training tokens from each. Use at least two seeds per variant with different data subsets to measure the noise floor. Evaluate on benchmarks chosen for low seed variance and monotonic improvement at small scale (HellaSwag, ARC, PIQA, MMLU-style with likelihood metrics), plus maths/table-heavy evals if relevant, and compare full training curves. Report: aggregate score difference with seed spread, per-benchmark differences, fraction of documents and tokens removed, and what kind of content is removed. Reject the filter if the gain is within seed noise, or if it removes many tokens (for example 10%+) for a small gain, because at 10-20T tokens the lost unique tokens would force more repetition, or if it removes content the model needs (financial tables, math, code) that another pipeline does not replace. Confirm a kept filter at larger scale before final adoption.",
       "rubric": [
         "Uses a fixed small model and fixed recipe, training on the same number of tokens for both variants (baseline vs baseline + filter).",
         "Uses multiple seeds (or data subsets) to establish a noise floor before trusting a difference.",

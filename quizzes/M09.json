@@ -214,31 +214,31 @@
       "id": "M09-q08",
       "type": "mcq",
       "difficulty": 2,
-      "prompt": "What does FlashAttention save from the forward pass so that the backward pass can be computed, and why?",
+      "prompt": "You plan a 3:1 sliding-window : global layout for a 32B model that will serve long agentic contexts. A colleague says: \"Use a 4,096-token window to be safe, and skip any sink mechanism, because the first token already works as an attention sink.\" Based on the 2026 evidence in this lesson, what is the best reply?",
       "options": [
         {
-          "text": "A low-rank factorization of $P$ that is accurate enough to compute the gradients with respect to $Q$, $K$ and $V$.",
+          "text": "Agree on both points: a wider window can only help long-context quality, and the first token is visible to every layer as a sink.",
           "correct": false,
-          "why": "No approximation is stored; FlashAttention gradients are exact."
+          "why": "Both halves are wrong. In MiMo-V2-Flash's 32B ablation a 512 window (with sink) lost clearly to a 128 window on RULER-32k (84.7 vs 89.4) and MRCR (19.6 vs 34.4); a wider window is not automatically safer. And in a window layer the first token scrolls out of view after $W$ tokens, so it cannot serve as the sink."
         },
         {
-          "text": "$O$ and the per-row log-sum-exp; $S$ and $P$ are recomputed tile by tile.",
+          "text": "Give the window layers a learned sink bias or an output gate, and sweep the window size on long-context tasks after SFT instead of assuming wider is safer.",
           "correct": true,
-          "why": "Correct. Storing $N$ log-sum-exp values per head lets the backward pass rebuild $P = \\exp(S - \\text{LSE})$ exactly from $Q$ and $K$ tile by tile."
+          "why": "Correct. MiMo-V2-Flash showed SWA-128 without a sink losing (MMLU 54.9 vs 57.3) and with a sink matching or beating all-global attention, while the 512 window did worse on long context. Step 3.5 Flash got a similar effect from a head-wise gate. The right window is an empirical question for your data and evaluation."
         },
         {
-          "text": "The full probability matrix $P$ in HBM, because recomputing it in the backward pass would make training slower.",
+          "text": "Keep the 4,096 window but drop the global layers: with 64 layers the reach $L \\cdot W$ already covers 256k tokens, so nothing is lost.",
           "correct": false,
-          "why": "Storing $P$ is exactly what FlashAttention avoids: it is $O(N^2)$ memory (2 GiB per head at 32k in bf16). Recomputation adds FLOPs but saves far more HBM traffic, so the backward pass is still faster."
+          "why": "Reach through stacked windows is lossy: information degrades at every hop, so pure SWA is weak at long-range retrieval. The few global layers are what make exact retrieval possible."
         },
         {
-          "text": "Nothing at all: the backward pass reruns the whole layer's forward computation from the layer input.",
+          "text": "Sinks matter only for full-attention layers, so add one to the global layers and leave the window layers unchanged.",
           "correct": false,
-          "why": "That is generic activation checkpointing. FlashAttention keeps $O$ and LSE so it only recomputes the score tiles, not the whole layer."
+          "why": "It is the reverse. Global layers can still see the first token, which acts as a natural sink. Window layers lose it once it scrolls out, which is why the learned sink term in the softmax denominator (gpt-oss, MiMo-V2-Flash) matters most there."
         }
       ],
-      "explanation": "The log-sum-exp $m + \\log \\ell$ per query row is all that is needed to reconstruct the normalized probabilities. This keeps attention memory $O(N)$ in sequence length, which is what made long-context training practical.",
-      "ref": "Online softmax and tiling"
+      "explanation": "A softmax must put its weight somewhere. In a short window the usual sink (the first token) is gone, so a head with nothing useful to attend to spreads probability over irrelevant tokens. A learned per-head sink bias in the denominator, or a sigmoid output gate, gives the head a way to attend to 'nothing'. With that fixed, the 2026 ablations found small windows (128) competitive with all-global attention and better than 512 on long-context tasks; MiMo's hypothesis is regularization and a cleaner local/global split. Treat window size as a knob to sweep on long-context and agentic evaluations after SFT.",
+      "ref": "Small windows need a sink or a gate"
     },
     {
       "id": "M09-q09",
@@ -262,9 +262,9 @@
       "prompt": "You must fit more concurrent 128k-token sequences on one GPU, i.e. reduce the **stored** KV cache per sequence. Which techniques help? Select all that apply.",
       "options": [
         {
-          "text": "DeepSeek Sparse Attention (top-2048 token selection)",
+          "text": "Replacing the full-attention layers of a 3:1 KDA hybrid with DeepSeek Sparse Attention (top-2048), as Kimi K3.1 Pro did",
           "correct": false,
-          "why": "No. DSA reduces compute and bytes read per query, but any past token can be selected later, so the full latent cache (plus indexer keys) must stay stored."
+          "why": "No. DSA reads only 2,048 selected tokens per query, but any past token can be selected later, so those layers still store the full cache (plus indexer keys). The swap cuts long-context compute and bytes read, not capacity; the stored-memory saving in that model comes from the KDA layers."
         },
         {
           "text": "Compressed Sparse Attention as in DeepSeek-V4 (merge every 4 tokens into one stored KV entry, then select top-k)",
@@ -292,7 +292,7 @@
           "why": "Yes. Local layers keep only the last $W$ tokens, so only global layers grow with context."
         }
       ],
-      "explanation": "Capacity (stored bytes) drops when you shrink what each token stores (GQA, MLA), how many tokens most layers store (sliding windows), or how many entries the cache holds per token (CSA/HCA compression). Pure selection (DSA, NSA) and FlashAttention reduce work and memory traffic, not the stored cache. Mixing these up leads to wrong serving-capacity estimates.",
+      "explanation": "Capacity (stored bytes) drops when you shrink what each token stores (GQA, MLA), how many tokens most layers store (sliding windows), or how many entries the cache holds per token (CSA/HCA compression). Pure selection (DSA, NSA), even inside a linear hybrid, and FlashAttention reduce work and memory traffic, not the stored cache. Mixing these up leads to wrong serving-capacity estimates.",
       "ref": "DeepSeek Sparse Attention (DSA)"
     },
     {
@@ -359,7 +359,7 @@
       "id": "M09-q13",
       "type": "mcq",
       "difficulty": 1,
-      "prompt": "Why do nearly all strong 2025-2026 linear-attention and SSM models keep some full-attention layers?",
+      "prompt": "Why do nearly all strong 2025-2026 linear-attention and SSM models keep some softmax-attention layers (full, or sparse as in Kimi K3.1 Pro and Mistral 5 Flash Preview)?",
       "options": [
         {
           "text": "A fixed-size state cannot hold unboundedly many key-value pairs, so exact recall degrades.",
@@ -382,7 +382,7 @@
           "why": "Engines like vLLM and SGLang support hybrid caches. The reason is modeling capacity for retrieval."
         }
       ],
-      "explanation": "A head's state has $d_k \\times d_v$ numbers whatever the context length. Attention's cache grows with the context and loses nothing. Hybrids (typically 3:1 or 7:1 linear to full) get most of the memory savings while keeping retrieval.",
+      "explanation": "A head's state has $d_k \\times d_v$ numbers whatever the context length. Attention's cache grows with the context and loses nothing. Hybrids (typically 3:1 to 7:1 linear to attention) get most of the memory savings while keeping retrieval. In late 2026 those few layers are often sparse (DSA, QSA): each query reads only the top $k$ tokens, but every token is still stored, so exact recall stays possible.",
       "ref": "The recall problem"
     },
     {
@@ -465,15 +465,15 @@
       "type": "free",
       "difficulty": 3,
       "prompt": "You are designing a 32B dense model whose main use will be agentic coding with 128k-token contexts served to many concurrent users. Compare four attention options (GQA full attention, GQA with 3:1 sliding-window interleaving, MLA, and a 3:1 Gated DeltaNet hybrid) and recommend one. Cover KV cache, quality risk (including what 2026 reports showed), engineering risk, and how you would validate the choice.",
-      "reference_answer": "Baseline: GQA-8 full attention at 64 layers, $d_h = 128$ costs 256 KiB/token, i.e. 32 GiB per 128k sequence in bf16 (16 GiB with an FP8 cache), so a node holds few concurrent long sequences; it is the lowest-risk choice for quality and tooling. GQA + 3:1 sliding windows (window 4096, as in Olmo 3) stores 16 global layers x 128k (8 GiB) plus 48 x 4096 local (0.75 GiB), about 3.7x less, and is well supported by kernels and engines. But 2026 reports show the risk for exactly this workload: MiniMax-M2's sliding-window hybrid matched full attention on MMLU yet lost on RULER-128K (72 vs 90) and after SFT on SWE-bench Verified (50.2 vs 54.7), and Mistral Large 4's 16x KV-saving design (512-token windows, cross-layer sharing) looked free on perplexity but hurt agentic SWE-bench until they did model surgery back to (almost) full attention. MLA cuts the cache to 576 elements/token/layer (about 69 KiB/token over 61 layers for DeepSeek-V3) without dropping any token, but needs absorption kernels and decoupled RoPE, and standard QK-norm does not fit. A 3:1 Gated DeltaNet hybrid has the smallest memory (only 16 attention layers grow; the linear state is fixed, 144 MiB in Qwen3.5-27B) and the best long-context throughput, and Olmo Hybrid, Qwen3.5-27B and Qwen4-35B-A3B show it works at this size; risks are recall at scale, precision sensitivity and less mature prefix caching and speculative decoding. Recommendation: GQA-8 full attention with an FP8 KV cache for a first 32B agentic-coding model (what MiniMax-M2 shipped and Mistral Large 4 returned to), optionally adding DSA-style selection later by continued pretraining to cut long-context latency. Choose windows (1K-4K, never 512) or a GDN hybrid only if a candidate passes the validation: train small proxies of each layout on the same data, run a short SFT, and compare at 128k on long-context retrieval (RULER) and agentic coding (SWE-bench-style) tasks, not on perplexity.",
+      "reference_answer": "Baseline: GQA-8 full attention at 64 layers, $d_h = 128$ costs 256 KiB/token, i.e. 32 GiB per 128k sequence in bf16 (16 GiB with an FP8 cache), so a node holds few concurrent long sequences; it is the lowest-risk choice for quality and tooling. GQA + 3:1 sliding windows (window 4096, as in Olmo 3) stores 16 global layers x 128k (8 GiB) plus 48 x 4096 local (0.75 GiB), about 3.7x less, and is well supported by kernels and engines. But 2026 reports show the risk for exactly this workload: MiniMax-M2's sliding-window hybrid matched full attention on MMLU yet lost on RULER-128K (72 vs 90) and after SFT on SWE-bench Verified (50.2 vs 54.7), and Mistral Large 4's 16x KV-saving design (512-token windows, cross-layer sharing) looked free on perplexity but hurt agentic SWE-bench until they did model surgery back to (almost) full attention. MLA cuts the cache to 576 elements/token/layer (about 69 KiB/token over 61 layers for DeepSeek-V3) without dropping any token, but needs absorption kernels and decoupled RoPE, and standard QK-norm does not fit. A 3:1 Gated DeltaNet hybrid has the smallest memory (only 16 attention layers grow; the linear state is fixed, 144 MiB in Qwen3.5-27B) and the best long-context throughput, and Olmo Hybrid, Qwen3.5-27B and Qwen4-35B-A3B show it works at this size; risks are recall at scale, precision sensitivity and less mature prefix caching and speculative decoding. Recommendation: GQA-8 full attention with an FP8 KV cache for a first 32B agentic-coding model (what MiniMax-M2 shipped and Mistral Large 4 returned to), optionally adding DSA-style selection later by continued pretraining to cut long-context latency. The window result is configuration-dependent: MiMo-V2-Flash found a 128-token window with a learned sink matched or beat all-global attention on long-context tasks while a 512 window lost, and Amazon's agentic Ergo ships 512-token windows with NoPE global layers, so if you try windows, add a sink or output gate and sweep the size. Choose windows or a GDN hybrid only if a candidate passes the validation: train small proxies of each layout on the same data, run a short SFT, and compare at 128k on long-context retrieval (RULER) and agentic coding (SWE-bench-style) tasks, not on perplexity.",
       "rubric": [
         "Quantifies or correctly ranks the stored KV cache of the options (full GQA largest; SWA and MLA several times smaller; hybrid smallest with a fixed linear state).",
-        "Cites the 2026 agentic-penalty evidence (MiniMax-M2 and/or Mistral Large 4): KV-saving layouts that match on perplexity/short benchmarks lost on long-context or agentic tasks after SFT.",
+        "Cites the 2026 agentic-penalty evidence (MiniMax-M2 and/or Mistral Large 4): KV-saving layouts that match on perplexity/short benchmarks lost on long-context or agentic tasks after SFT, and notes the result depends on configuration (sinks or gates, window size, other cuts such as KV sharing).",
         "Identifies the hybrid's risks (recall at scale, precision, serving maturity) and MLA's engineering cost (absorption kernels, decoupled RoPE).",
         "Makes a clear recommendation tied to the agentic 128k workload (e.g. full GQA with FP8 KV, optionally DSA later).",
         "Proposes validation on long-context agentic and retrieval tasks after SFT, not on perplexity alone."
       ],
-      "explanation": "Rank by stored KV cache at 128k for a 64-layer GQA-8 model: full GQA about 32 GiB per sequence; 3:1 sliding window about 8.75 GiB; MLA a few GiB; a 3:1 linear hybrid smallest. Risk runs the other way, and 2026 sharpened it: MiniMax-M2 and Mistral Large 4 both found that sliding-window or KV-sharing layouts that look free on perplexity lose on 128k retrieval and agentic coding after SFT. For an agentic-coding 32B, the safe default is GQA full attention with an FP8 cache (optionally DSA added later); any cheaper layout must win a post-SFT comparison at 128k on agentic and retrieval tasks.",
+      "explanation": "Rank by stored KV cache at 128k for a 64-layer GQA-8 model: full GQA about 32 GiB per sequence; 3:1 sliding window about 8.75 GiB; MLA a few GiB; a 3:1 linear hybrid smallest. Risk runs the other way, and 2026 sharpened it: MiniMax-M2 and Mistral Large 4 both found that sliding-window or KV-sharing layouts that look free on perplexity lose on 128k retrieval and agentic coding after SFT. Other 2026 results (MiMo-V2-Flash's 128 window with a sink, Ergo's 512 windows) show the penalty depends on sinks, window size and other cuts, so it must be measured, not assumed. For an agentic-coding 32B, the safe default is GQA full attention with an FP8 cache (optionally DSA added later); any cheaper layout must win a post-SFT comparison at 128k on agentic and retrieval tasks.",
       "ref": "Choosing a design: the 2026 evidence"
     },
     {

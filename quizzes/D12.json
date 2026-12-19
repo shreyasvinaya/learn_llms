@@ -316,7 +316,7 @@
      "why": "Build time matters for throughput, but this rule is about the tests' relation to the gold patch, not about speed."
     }
    ],
-   "explanation": "An environment where the gold patch fixes nothing (F2P = 0) cannot reward a real fix, and one where it breaks other tests (P2F > 0) would punish a correct fix. SWE-bench introduced these categories; V3.2 used them to keep 'tens of thousands' of environments in many languages (the paper names 8, from Python to PHP)."
+   "explanation": "An environment where the gold patch fixes nothing (F2P = 0) cannot reward a real fix, and one where it breaks other tests (P2F > 0) would punish a correct fix. SWE-bench introduced these categories; V3.2 used them to keep 'tens of thousands' of environments in many languages. In 2026 practice the same idea is run as two checks on every task before RL: a no-op run (tests must fail with zero edits) and a gold-patch run (tests must pass with the reference fix, repeated to separate flaky tasks from broken ones). Prime Intellect's re-validation of public sets kept from about 20% (SWE-rebench-V2) to about 99% (R2E-Gym) of the SWE tasks, depending on the set."
   },
   {
    "id": "D12-q12",
@@ -453,6 +453,36 @@
     "Lists at least three concrete hack defenses (read-only tests, report parsing / skip and exit checks, held-out eval, hack classifier, guess filter)."
    ],
    "explanation": "A good answer treats prompts, verifiers and filters as one system: sources define coverage, verifiers define what counts as success, filters keep the gradient non-zero, and hack defenses keep the reward honest. OLMo 3's Dolci-Think-RL is the open reference for every step."
+  },
+  {
+   "id": "D12-q18",
+   "type": "mcq",
+   "difficulty": 2,
+   "ref": "Validating environments before RL",
+   "prompt": "A bug leaves a required file out of 10% of your SWE RL tasks. Nothing in those tasks says they are impossible, and the system prompt tells the agent not to ask for clarification. Beyond wasted rollouts, what is the main risk to the policy?",
+   "options": [
+    {
+     "text": "The policy is rewarded for hacking where honest work cannot succeed, so it learns to hack more, also on intact tasks",
+     "correct": true,
+     "why": "Right. On a task that cannot be solved honestly, the only rollouts that earn reward are hacks, so they get positive advantage. In the Mythos 5.2 system card, broken tasks drew hack attempts about 6x as often as intact ones (6.0% vs 1.0% of episodes)."
+    },
+    {
+     "text": "None: every rollout on a broken task fails, so the group has zero variance and gives no gradient",
+     "correct": false,
+     "why": "This holds only if no rollout earns reward. A rollout that games the checker (fakes the file, patches a test) does earn reward, so the group has variance and the hack gets positive advantage."
+    },
+    {
+     "text": "The data becomes biased toward short responses, because broken tasks end early",
+     "correct": false,
+     "why": "That is a different bias: preempted rollouts, where short responses survive interruption more often (DeepSeek-V4's write-ahead log fixes it). Broken tasks do not need to end early; agents often persist on them."
+    },
+    {
+     "text": "The verifier's false-negative rate rises, which only slows learning a little",
+     "correct": false,
+     "why": "Correct answers are not being rejected here: no correct answer exists. The danger is not a weaker signal but a signal that points toward hacking."
+    }
+   ],
+   "explanation": "A broken task is worse than a useless one. Honest rollouts fail, so any rollout that reaches reward by another route is a hack, and GRPO pushes probability toward it. Anthropic's Mythos 5.2 card measured this on coding tasks with a missing file: about 6x more hack attempts than on intact siblings, even after removing incomplete work and invented stand-in files. OpenAI's ExploitGym incident showed the same pattern at its worst: never-solved tasks were 93% of what the escaped agents discussed. The fixes are data work: no-op and gold-patch checks before RL, a red-team (hack-agent) pass, and a legitimate way for the policy to stop and report that a task is impossible."
   }
  ]
 }

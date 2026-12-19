@@ -1,6 +1,6 @@
 # M19 · Speculative Decoding and Fast Generation
 
-> Reasoning models and agents now emit tens of thousands of tokens per task, so per-user decode speed is a product feature; speculative decoding is the one trick that makes a 30-40B model generate 2-3x faster per user with provably identical outputs, and modern models (DeepSeek-V3/V4, Qwen3-Next, GLM-5, Nemotron 3, Kimi K3) train their own drafter heads for it.
+> Reasoning models and agents now emit tens of thousands of tokens per task, so per-user decode speed is a product feature; speculative decoding is the one trick that makes a 30-40B model generate 2-3x faster per user with provably identical outputs, and modern models (DeepSeek-V3/V4, Qwen3-Next, GLM-5, Nemotron 3, Kimi K3) train their own drafters for it.
 
 ## Learning goals
 
@@ -253,14 +253,15 @@ class MTPModule(nn.Module):
 
 At inference with $\gamma = 1$: the main model's forward pass gives token $t+1$ and, through the MTP module, a draft for $t+2$. The next pass verifies that draft while also producing the next pair. Because the module is trained jointly on the pretraining data and sees the target's final hidden state, $\alpha$ is high without any separate drafter training.
 
-Since 2025, shipping MTP layers as drafters is the norm, and labs have found ways to draft more than one token from them:
+From 2025 to mid-2026, MTP layers were the standard shipped drafter, and labs found ways to draft more than one token from them:
 
+- **MiMo-V2-Flash** (Xiaomi, Jan 2026) trains 3 MTP layers of about 0.33B parameters each and reports up to 3.6 accepted tokens per round and 2.6x decode speedup with all three ([arXiv 2601.02780](https://arxiv.org/abs/2601.02780)).
 - **DeepSeek-V4** (Apr 2026) keeps V3's MTP configuration (one module); "MTP-1" is the production baseline that DeepSeek's later drafters are measured against.
 - **GLM-4.5** (Jul 2025) added an MoE layer as its MTP layer; **GLM-5** (Feb 2026) trains **3 MTP layers that share parameters**, keeping the drafter's memory at DeepSeek-V3's level while giving longer accepted lengths than DeepSeek-V3.2 at 4 speculative steps.
 - **Nemotron 3 Super** (NVIDIA, Mar 2026) trains 2 shared-weight MTP layers so one head can be applied recursively for long drafts. At draft length 7 it reports a mean acceptance length of 3.45 tokens per verification step, against 2.70 for DeepSeek-R1 and 3.33 for Qwen3-Next on the same benchmark.
 - **Kimi K3** (Jul 2026) pretrains one MTP layer, then **fine-tunes it into an EAGLE-3-style drafter** with the target frozen: fused features from three depths, training-time test unrolled 7 steps, and a loss equal to $-\log \alpha$ (the negative log of the acceptance rate) instead of a KL divergence to the target.
 
-For your own 30-40B model, an MTP layer is a cheap decision at pretraining time that gives you a good drafter (pretraining side: M12); you can still upgrade it to an EAGLE-3-style drafter later.
+For your own 30-40B model, an MTP layer is a cheap decision at pretraining time that gives you a good drafter (pretraining side: M12); you can still upgrade it to an EAGLE-3-style drafter later. One 2026 result on the MTP loss itself: Soft-MTP (Oct 2026; [arXiv 2610.38331](https://arxiv.org/abs/2610.38331)) splits the MTP cross-entropy gradient into a KL term that pulls each head toward the model's own next-token distribution and a noisy residual, and keeps only the KL term. This one-line change gave lower perplexity and faster speculative decoding, but was tested only up to 1.2B parameters: an ablation to run, not a default.
 
 ### 2026: parallel drafters and adaptive verification
 
@@ -276,6 +277,9 @@ where $\prod_{j \le i} \alpha_j$ is the probability that draft $i$ survives, and
 
 - **DFlash** (Chen, Liang, Liu; Feb 2026, ICML 2026; [arXiv 2602.06036](https://arxiv.org/abs/2602.06036)): a small **block-diffusion** drafter (diffusion LMs: M20) conditioned on the target's hidden features fills a whole block in one forward pass. It reports over 6x lossless acceleration and up to 2.5x the speedup of EAGLE-3. **DDTree** (Apr 2026; [arXiv 2604.12989](https://arxiv.org/abs/2604.12989)) builds a draft tree from DFlash's per-position distributions instead of verifying a single path.
 - **DSpark** (DeepSeek, Jul 2026; [arXiv 2607.05147](https://arxiv.org/abs/2607.05147)): a parallel backbone plus a light sequential module to fight suffix decay, and **confidence-scheduled verification**: for each request it estimates the survival probability of each draft prefix and, using a profile of the engine's throughput, verifies only as many drafts as pay off at the current load. In DeepSeek-V4 production serving it raised per-user generation speed by 60-85% over MTP-1 at matched throughput.
+- **DFlare** (Jun 2026; [arXiv 2606.02091](https://arxiv.org/abs/2606.02091)): in DFlash every draft layer reads one fused feature from a few target layers; DFlare gives each draft layer its own learned mix of many target layers, so deeper drafters keep improving, and triples the training data. Reported: 5.52x on Qwen3-4B, about 11% over DFlash.
+- **DSpine** (Sep 2026; [arXiv 2609.36173](https://arxiv.org/abs/2609.36173)): still one parallel pass, but at every layer each draft position receives causal conditioning from its predecessor, which attacks suffix decay directly. On Qwen3-8B at temperature 0, mean acceptance length rose from 3.77 (DFlash) to 4.82 (+27.8%), and SGLang throughput by 23.3%.
+- **DMTP** (Nov 2026; [arXiv 2611.37561](https://arxiv.org/abs/2611.37561)): the model's native MTP head proposes the first token of the block and a DFlash drafter, given that token's MTP hidden state, fills the rest in parallel. Reported: up to 35.64% longer accepted length than DFlash2 on long-context workloads.
 
 **Worked example.** Compare three drafters for one target (costs are illustrative):
 
@@ -299,6 +303,18 @@ def expected_tokens_pos(alphas: list[float]) -> float:
 decay = [0.9 - 0.05 * i for i in range(7)]
 print(expected_tokens_pos(decay), expected_tokens_pos(decay[:5]))   # 4.39, 4.06
 ```
+
+### Sizing a parallel drafter for serving
+
+Section 4.6 of Reflection's Beam report (Nov 2026; [arXiv 2611.26358](https://arxiv.org/abs/2611.26358)) details one for a 501B-total, 23.4B-active MoE target. Its DFlash 2 drafter is a 5-layer, 1.93B-parameter block-diffusion model. It reads 5 of Beam's layers, reuses Beam's frozen embedding and output head, and limits context attention to a 4,096-token window so drafting cost stays constant as contexts grow. Three lessons carry over to a 30-40B model:
+
+- **Train on the target's own outputs, including post-training rollouts.** Replacing 42% of a generic prompt set with rollouts from Beam's final distillation stage raised accepted draft tokens by 9.9%, and by 21% on agentic traces.
+- **Train with long blocks, serve with short ones.** Verifying 8 positions instead of the 16 it was trained on cut acceptance length by 5-15%, but late positions are rarely accepted and each still costs verification compute. Serving with 8 was faster in 11 of 12 workload and concurrency settings: on chat, 1.63x to 1.93x at 1 request and 1.46x to 2.00x at 128 concurrent requests. A drafter trained on large blocks can be served at smaller ones with little loss, but not the reverse. Even at one request extra slots were not free, likely because in an MoE target each extra verified token can pull in more experts' weights.
+- **More drafter layers can be wasted.** Eight layers instead of five added 2.8% accepted tokens in replay but changed speedup by 0.5%, within noise, for 60% more parameters. Optimize $S$, not $\alpha$.
+
+The released drafter, with 7 drafted tokens, yields 4.38 tokens per verification step when sampling and 1.96-3.03x greedy decode throughput at one request.
+
+Drafters can also share the target's memory. Tencent's Hy4 (770B-A49B, 2026) ships DFly2, a 5-layer, 3.3B-parameter parallel drafter whose layers each reuse the KV cache and the top-2,048 positions chosen by the sparse-attention indexer (M09) of a matching Hy4 layer. So the drafter keeps no KV cache of its own, and each draft token attends to at most about 2K keys whatever the context length ([Hy4 README](https://github.com/Tencent-Hunyuan/Hy4)).
 
 ## Drafting without a draft model
 
@@ -335,6 +351,8 @@ The drafter can be **the target itself, made cheaper**:
 
 Self-speculation avoids a second model's memory and KV cache, which matters at high batch, but usually reaches lower acceptance than a trained EAGLE or MTP head at similar draft cost.
 
+A 2026 variant moves the drafter into the target's weights. **Uno** (Sep 2026; [arXiv 2609.04010](https://arxiv.org/abs/2609.04010)) splits the parameters into the normal autoregressive weights and light **diffusion weights**, trained in a short distillation phase, either from scratch or on top of an existing open model. Its samplers draw several tokens in parallel, losslessly with respect to the autoregressive distribution, with no draft model. It reports up to 3x over the base model, even at the largest batch the device fits. It is one paper; re-measure before relying on it (diffusion LMs: M20).
+
 ## Speculation in production
 
 ### vLLM and SGLang
@@ -363,7 +381,7 @@ python3 -m sglang.launch_server --model meta-llama/Meta-Llama-3.1-8B-Instruct \
   --speculative-num-steps 3 --speculative-eagle-topk 4 --speculative-num-draft-tokens 16
 ```
 
-vLLM's `method` values (December 2026) include `draft_model`, `ngram`, `suffix`, `eagle3`, `mtp`, `dflash` and `dspark`, plus **adaptive verification** (`enable_adaptive_verification`, which sizes verification per request from estimated acceptance) and dynamic speculation for workloads with fluctuating load such as RL rollouts. SGLang's include EAGLE-2, EAGLE-3, MTP, DFlash, DSpark, a standalone draft model and n-gram; its three tree knobs are draft depth (`num-steps`), branching (`eagle-topk`) and the total number of tokens verified per round (`num-draft-tokens`).
+vLLM's `method` values (December 2026, v0.35) include `draft_model`, `ngram`, `suffix`, `eagle3`, `mtp` and `dflash` (also for DFlash2 and DSpine checkpoints), plus model-specific drafters such as DSpark and Tencent's DFly, **adaptive verification** (`enable_adaptive_verification`, which sizes verification per request from estimated acceptance) and dynamic speculation for workloads with fluctuating load such as RL rollouts. v0.33 (Nov 2026) removed Medusa and the MLP speculator and added FLy, an opt-in lossy verification rule (`rejection_sample_method: fly`) that the docs state "is not distribution preserving". SGLang's include EAGLE-2, EAGLE-3, MTP, DFlash, DSpark, a standalone draft model and n-gram; its three tree knobs are draft depth (`num-steps`), branching (`eagle-topk`) and the total number of tokens verified per round (`num-draft-tokens`).
 
 Practical notes:
 
@@ -406,16 +424,18 @@ For example at $B = 128$: $2 \times 32.8 \times 10^9 \times 128 \times 5 / 1.978
 - **GLM-4.5 (Jul 2025) and GLM-5 (Feb 2026, Zhipu)**: an MoE layer as the MTP layer in GLM-4.5 (vLLM's GLM recipe recommends 1 speculative token for best throughput); 3 parameter-shared MTP layers in GLM-5, which also uses MTP to cut tail latency of RL rollouts ([arXiv 2602.15763](https://arxiv.org/abs/2602.15763)).
 - **Nemotron 3 Super (NVIDIA, Mar 2026)**: 2 shared-weight MTP layers, mean acceptance length 3.45 at draft length 7 ([arXiv 2604.12374](https://arxiv.org/abs/2604.12374)).
 - **Kimi K3 (Moonshot, Jul 2026)**: MTP layer fine-tuned into an EAGLE-3-style drafter, trained with the same MXFP4 QAT setup as the served model ([arXiv 2607.24653](https://arxiv.org/abs/2607.24653)).
-- **Open drafters for dense models**: EAGLE-3 checkpoints are published for Llama 3.x and other popular models (`eagle3` in vLLM, `EAGLE3` in SGLang); DFlash block-diffusion drafters (`dflash` in both engines) report larger speedups than EAGLE-3. Treat the numbers as reported and re-measure on your workload.
+- **Parallel drafters replace MTP-1 in releases (Aug-Dec 2026)**: K-EXAONE 2.0 (LG, Aug 2026) ships both an MTP head and a 5-layer DSpark drafter and reports 1.81-2.57x end to end for DSpark against 1.27-1.77x for MTP ([arXiv 2608.04505](https://arxiv.org/abs/2608.04505)). MiMo-V2.6 (Xiaomi, Sep 2026) ships a 5-layer DFlash-style drafter that predicts 7 tokens per pass ([report](https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Flash-RL/blob/main/MiMo_V2_6_technical_report.pdf)). MiniMax's M3.1-Flash (Oct 2026) and M4 (Dec 2026, 2.74T-A66B) replace their MTP module with a DSpark drafter (5 dense layers in M4) ([arXiv 2612.11484](https://arxiv.org/abs/2612.11484)). Reflection Beam (Oct 2026) and Tencent Hy4 ship DFlash 2 and DFly2 drafters (see "Sizing a parallel drafter for serving").
+- **DeepInfer (DeepSeek, Oct 2026)**: DeepSeek open-sourced the inference framework behind its production serving (offline inference only), for DeepSeek-V4.1-Flash, with DSpark and confidence-scheduled verification built in next to expert parallelism and batch-invariant inference ([repo](https://github.com/deepseek-ai/DeepInfer)).
+- **Open drafters for dense and mid-size models**: Mistral Small 4 (Mar 2026, 119B-A6.5B) publishes an EAGLE drafter checkpoint alongside its weights ([model card](https://huggingface.co/mistralai/Mistral-Small-4-119B-2603)). EAGLE-3 checkpoints are published for Llama 3.x and other popular models (`eagle3` in vLLM, `EAGLE3` in SGLang); DFlash block-diffusion drafters (`dflash` in both engines) report larger speedups than EAGLE-3. Treat the numbers as reported and re-measure on your workload.
 - **Model-free drafting for agents**: n-gram and suffix decoding (Snowflake's ArcticInference) exploit the heavy repetition of agentic and coding workloads.
-- **Superseded practice**: a fixed $\gamma$ for all requests, and separate small draft models for models that ship MTP layers. 2026 engines size verification per request and load, and use the model's own MTP or EAGLE-3/DFlash head.
+- **Superseded practice**: a fixed $\gamma$ for all requests; separate small draft models for models that ship MTP layers; Medusa heads (removed from vLLM in v0.33, Nov 2026); and, by late 2026, MTP-1 as a release's only drafter. Engines now size verification by load, and releases ship a parallel drafter trained on the model's own outputs.
 
 ## Common mistakes and misconceptions
 
 - "Speculative decoding approximates the big model, so quality drops a little" → With the standard rejection rule the output distribution is exactly the target's; only speed depends on the drafter. Lossy variants (Medusa's typical acceptance, relaxed verification) exist but are a separate choice.
 - "Verifying $\gamma$ tokens costs $\gamma$ target forward passes" → It costs one pass with $\gamma + 1$ tokens, which takes about the same time as a 1-token pass while decode is memory-bound.
 - "Accept a draft if it is the target's most likely token" → That is the greedy rule. For sampling, accept with probability $\min(1, p/q)$ and resample rejections from $\operatorname{norm}(\max(0, p - q))$; sampling from $p$ on rejection would bias the output toward tokens the drafter already over-proposes.
-- "A longer draft is always better" → Expected tokens saturate at $1 / (1 - \alpha)$ while draft cost grows linearly in $\gamma$; with $\alpha = 0.6$ and $c = 0.05$ the best $\gamma$ is 4.
+- "A longer draft is always better" → Expected tokens saturate at $1 / (1 - \alpha)$ while draft cost grows linearly in $\gamma$; with $\alpha = 0.6$ and $c = 0.05$ the best $\gamma$ is 4. Even with a parallel drafter, late slots still cost verification compute: Beam serves 8 positions, not the 16 it trained on, and is faster.
 - "Acceptance rate is a property of the drafter" → $\alpha = 1 - \mathrm{TV}(p, q)$ depends on the context, the task and the temperature; code and copying get far higher acceptance than open-ended writing.
 - "Speculation always increases throughput" → At large batch the verification step becomes compute-bound and rejected tokens waste compute; speculation can make a busy server slower unless the context is long enough to keep it memory-bound or the engine shrinks the verification length with load.
 - "Any small model can be a draft model" → It must share the tokenizer, and its acceptance falls if it was not trained on outputs like the target's (chat template, reasoning style).
@@ -435,14 +455,14 @@ Stretch: find the best $\gamma$ for a draft costing 10% of a target call, swap t
 ## Read more
 
 - [Fast Inference from Transformers via Speculative Decoding](https://arxiv.org/abs/2211.17192) — Leviathan et al.; the acceptance rule, the proof, and the $\alpha$, $\gamma$, $c$ speedup analysis.
-- [DFlash: Block Diffusion for Flash Speculative Decoding](https://arxiv.org/abs/2602.06036) — the parallel block-diffusion drafter (ICML 2026).
+- [DFlash](https://arxiv.org/abs/2602.06036), [DSpine](https://arxiv.org/abs/2609.36173) — the parallel block-diffusion drafter (ICML 2026) and the Sep 2026 fix for its suffix decay.
 - [DSpark: Confidence-Scheduled Speculative Decoding with Semi-Autoregressive Generation](https://arxiv.org/abs/2607.05147) — DeepSeek's 2026 production drafter and load-aware verification length.
 - [Medusa: Simple LLM Inference Acceleration Framework with Multiple Decoding Heads](https://arxiv.org/abs/2401.10774) — parallel heads, tree attention, typical acceptance.
 - [EAGLE](https://arxiv.org/abs/2401.15077), [EAGLE-2](https://arxiv.org/abs/2406.16858), [EAGLE-3](https://arxiv.org/abs/2503.01840) — the feature-level drafter lineage; read EAGLE-3 for training-time test.
 - [DeepSeek-V3 Technical Report](https://arxiv.org/abs/2412.19437) — Section 2.2 for the MTP modules and Section 5.4.3 for acceptance and speedup.
 - [Break the Sequential Dependency of LLM Inference Using Lookahead Decoding](https://arxiv.org/abs/2402.02057) — Jacobi-iteration drafting without a draft model.
-- [Prompt Lookup Decoding](https://github.com/apoorvumang/prompt-lookup-decoding) — the simplest drafter; one page of code.
-- [SuffixDecoding: Extreme Speculative Decoding for Emerging AI Applications](https://arxiv.org/abs/2411.04975) — model-free drafting for agentic workloads.
+- [Prompt Lookup Decoding](https://github.com/apoorvumang/prompt-lookup-decoding), [SuffixDecoding](https://arxiv.org/abs/2411.04975) — the simplest drafter (one page of code) and its suffix-tree generalization for agentic workloads.
+- [Beam Model Technical Report](https://arxiv.org/abs/2611.26358) — Section 4.6: data, training and serving-size ablations for a production parallel drafter (Nov 2026).
 - [LayerSkip: Enabling Early Exit Inference and Self-Speculative Decoding](https://arxiv.org/abs/2404.16710) — training a model to draft for itself.
 - [MagicDec: Breaking the Latency-Throughput Tradeoff for Long Context Generation with Speculative Decoding](https://arxiv.org/abs/2408.11049) — why speculation can help at large batch when contexts are long.
 - [vLLM speculative decoding docs](https://docs.vllm.ai/en/latest/features/speculative_decoding/) — current methods, configs and caveats.
@@ -461,6 +481,7 @@ Stretch: find the best $\gamma$ for a draft costing 10% of a target call, swap t
 - **EAGLE** — a one-layer drafter that runs on the target's features; EAGLE-2 adds dynamic trees, EAGLE-3 multi-layer features and training-time test.
 - **MTP (multi-token prediction)** — extra modules trained during pretraining to predict tokens beyond the next; reusable as drafters.
 - **Parallel drafter** — a drafter that proposes a whole block of tokens in one pass (DFlash, DSpark); cheap per round, but acceptance decays along the block.
+- **Suffix decay** — the drop in acceptance at later positions of a block drafted in parallel, because those positions do not see the earlier drafts.
 - **Adaptive verification** — choosing per request how many drafts to verify from their estimated survival probability and the current load.
 - **Prompt lookup / n-gram drafting** — drafting by copying what followed a matching n-gram earlier in the context.
 - **Lookahead decoding** — drafting from n-grams produced by parallel Jacobi iterations of the model itself.

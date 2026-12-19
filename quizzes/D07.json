@@ -90,31 +90,31 @@
    "id": "D07-q04",
    "type": "mcq",
    "difficulty": 2,
-   "ref": "RegMix: mixture as regression",
-   "prompt": "RegMix trains 512 tiny models on random mixtures and fits a regressor from mixture weights to a target loss. Which target did the paper find correlated best with downstream performance?",
+   "ref": "Scale-aware and constrained mixing",
+   "prompt": "LinMix (2026) changes one step of RegMix-style proxy mixing: instead of sampling proxy mixtures from a Dirichlet, it samples vertices of the capped simplex, where every domain is either at its cap or absent. Why does this help when you have hundreds of topic x quality buckets?",
    "options": [
     {
-     "text": "Wikipedia validation loss, because Wikipedia is the cleanest, most factual text.",
+     "text": "Each proxy run is cheaper, because a vertex mixture contains fewer domains and so needs fewer training tokens.",
      "correct": false,
-     "why": "This is the common intuition RegMix tested and contradicted. Clean, narrow text is a poor proxy for broad downstream ability."
+     "why": "The proxy's token budget does not depend on how many domains are in its mix. The gain is statistical (how well you can fit and read the regression), not a cheaper proxy run."
     },
     {
-     "text": "Pile-CC (filtered web) validation loss.",
+     "text": "Domain effects become decorrelated across runs, so a simple linear fit's coefficients act as per-domain attributions, and the mix keeps the domains with positive attribution.",
      "correct": true,
-     "why": "Correct. Loss on broad, diverse web text tracked downstream benchmarks best, with HellaSwag correlation close to 1.0."
+     "why": "Correct. With Dirichlet samples, hundreds of small weights move together and a linear fit cannot separate their effects. On/off-at-cap designs make each domain's effect identifiable."
     },
     {
-     "text": "Training loss on the mixture itself, since it measures how well the model fits what it saw.",
+     "text": "Vertex mixtures repeat each domain exactly once, so the proxy finally sees the repetition damage of the full-scale run.",
      "correct": false,
-     "why": "Training loss under different mixtures is not comparable: each mixture defines a different distribution. You need a fixed target."
+     "why": "Proxies still train on a few billion tokens and see little repetition. The cap bounds a domain's weight; it does not simulate a 12T-token run's epochs."
     },
     {
-     "text": "The average validation loss over all domains with equal weight.",
+     "text": "Dirichlet samples do not sum to 1, so their regression targets are biased; vertices fix the normalization.",
      "correct": false,
-     "why": "Equal averaging gives tiny niche domains as much say as the web. The paper's target was a single broad domain, Pile-CC."
+     "why": "Dirichlet samples always lie on the simplex and sum to 1. The problem with them is correlated, low-contrast designs at high dimension, not normalization."
     }
    ],
-   "explanation": "RegMix's regression target was Pile-CC validation loss. The lesson for your own searches: optimize loss on broad, diverse held-out text, not on a narrow set that looks clean. Narrow targets invite over-tuning."
+   "explanation": "A regression from mixture weights to loss is only as good as the design of the sampled mixtures. With 288 fine-grained domains, Dirichlet samples give hundreds of small, correlated weights. LinMix's vertex design (each domain at its cap or absent) decorrelates them, so a linear model works and its coefficients read as domain attributions; it beat the best nonlinear baseline by 11% average accuracy at 288 domains. It is tested only at 1-4B, so confirm at larger scale as usual."
   },
   {
    "id": "D07-q05",
@@ -305,22 +305,26 @@
    "id": "D07-q11",
    "type": "numeric",
    "difficulty": 1,
-   "ref": "Llama 3",
-   "prompt": "Llama 3 tested a small candidate dataset by annealing a 50%-trained 8B model to LR 0 over 40B tokens, with the candidate at 30% weight. How many tokens (in billions) of the candidate dataset does this anneal use?",
-   "answer": 12,
-   "tolerance": 0.01,
-   "unit": "B tokens",
+   "ref": "Upsampling high-quality data",
+   "prompt": "Reflection's Beam spent 35.47% of its 23.8T pretraining tokens on code, and its report says the code data was seen 2.32 times (epochs). About how many unique code tokens, in trillions, did it have?",
+   "answer": 3.64,
+   "tolerance": 0.02,
+   "unit": "T tokens",
    "common_errors": [
     {
-     "value": 28,
-     "why": "That is the 70% share of the default mix, not the candidate's 30%."
+     "value": 8.44,
+     "why": "That is the code tokens drawn, $0.3547 \\times 23.8$T. Divide by the epoch count to get unique tokens."
     },
     {
-     "value": 40,
-     "why": "That is the whole anneal. The candidate is only 30% of it."
+     "value": 19.6,
+     "why": "You multiplied the code tokens by the epochs. Epochs = tokens drawn / unique tokens, so unique = tokens drawn / epochs."
+    },
+    {
+     "value": 10.26,
+     "why": "You divided the whole 23.8T budget by 2.32 and forgot that only 35.47% of tokens are code."
     }
    ],
-   "explanation": "$0.30 \\times 40\\text{B} = 12$B tokens. This is why a microanneal can evaluate a 10-20B-token dataset: at 30% weight in a 40B decay it moves the model visibly, while in a 15T-token stable phase it would be diluted to nothing."
+   "explanation": "Code tokens drawn: $0.3547 \\times 23.8\\text{T} \\approx 8.44$T. Unique code: $8.44 / 2.32 \\approx 3.64$T. This is $e_k = w_k D / U_k$ solved for $U_k$. Even at 23.8T tokens, Beam kept its large domains between 1.5 and 2.3 epochs, well inside the ~4-epoch zone."
   },
   {
    "id": "D07-q12",
@@ -371,31 +375,31 @@
    "id": "D07-q14",
    "type": "mcq",
    "difficulty": 1,
-   "ref": "Classic curricula: mostly no gain",
-   "prompt": "Which statement best summarizes the evidence on classic easy-to-hard curriculum learning for LLM pretraining?",
+   "ref": "2026: generate the curriculum, do not sort the corpus",
+   "prompt": "Which statement best summarizes the evidence on easy-to-hard curriculum learning for LLM pretraining, including the 2026 results?",
    "options": [
     {
-     "text": "It reliably speeds up training by about 2x, which is why all frontier labs sort documents by difficulty.",
+     "text": "Sorting a fixed corpus by difficulty reliably speeds up training by about 2x, which is why frontier labs do it.",
      "correct": false,
-     "why": "No frontier lab reports fine-grained difficulty sorting, and studies such as Campos (2021) found no compelling gains. The curricula that do help are coarse: stage-wise mixtures, annealing on the best data, and short-to-long sequence length."
+     "why": "No frontier lab reports fine-grained difficulty sorting, and 2026 work found that methods which reorder a fixed corpus can gain about 6 points on one corpus and lose as much on another."
     },
     {
-     "text": "It is mostly not helpful: studies such as Campos (2021) found no compelling gains; what labs use is coarse stages plus annealing.",
+     "text": "Reordering a fixed corpus is fragile and only uniform sampling was robust; curricula helped when the stages were designed first and data was generated for each stage, and coarse stages plus annealing work.",
      "correct": true,
-     "why": "Correct. Fine-grained easy-to-hard ordering rarely beats shuffled data; coarse stage-wise mixtures and short-to-long context are the curricula that work."
+     "why": "Correct. Generative Curriculum Learning (2026) found grade-ordered generated math data beat uniform sampling by 3-6 points, while reordering existing corpora was unreliable."
     },
     {
-     "text": "It is harmful in all forms, so data must always be fully shuffled from start to end.",
+     "text": "Any curriculum is harmful, so data must always be fully shuffled from start to end.",
      "correct": false,
-     "why": "Too strong. Stage-wise mixtures, annealing on the best data and sequence-length warmup do help."
+     "why": "Too strong. Stage-wise mixtures with annealing, short-to-long sequence length and generated, staged data do help."
     },
     {
-     "text": "It only works for models above 100B parameters.",
+     "text": "A synthetic warm-up on formal languages (such as k-Dyck) before natural text is the curriculum that works best.",
      "correct": false,
-     "why": "No such threshold is known. The evidence is mixed at all scales studied and does not point to a size cutoff."
+     "why": "A 2026 compute-matched study found synthetic pre-pretraining never beat pure natural-language training, and plain repetition of a small corpus beat every synthetic warm-up."
     }
    ],
-   "explanation": "'Difficulty' is hard to define, large models learn many skills in parallel from shuffled data, and quality-sorted orders fight LR decay. What works is coarse: a broad stable phase, a decay phase on the best data, short-to-long sequence lengths, and checkpoint averaging."
+   "explanation": "'Difficulty' is hard to define and an existing corpus was never built to be progressive, so imposing an order on it gives unstable results. What works is coarse: a broad stable phase, a decay phase on the best data, short-to-long sequence lengths, checkpoint averaging, and, at small scale so far, curricula whose stages are generated on purpose."
   },
   {
    "id": "D07-q15",

@@ -274,32 +274,27 @@
     },
     {
       "id": "M03-q10",
-      "type": "mcq",
+      "type": "numeric",
       "difficulty": 2,
-      "prompt": "A training step costs about 1 forward + 2 forward-equivalents of backward. Roughly how much extra compute does full activation recomputation (one checkpoint per layer) add per step?",
-      "options": [
+      "prompt": "A dense-model run uses full activation recomputation (one checkpoint per layer). A step costs about 1 forward + 2 forward-equivalents of backward without recomputation. Your profiler counts every matmul FLOP the GPUs execute, recomputation included, and reports 48% of peak BF16 throughput (this is HFU). What MFU, in percent, should you report?",
+      "answer": 36.0,
+      "tolerance": 0.02,
+      "unit": "%",
+      "common_errors": [
         {
-          "text": "About 33%: one extra forward on top of 3 forward-equivalents.",
-          "correct": true,
-          "why": "Correct. Each segment's forward is re-run once during backward, so the step goes from about 3 to about 4 forward-equivalents."
+          "value": 48.0,
+          "why": "You reported HFU as MFU. MFU counts only the FLOPs the model needs (about 6N per token, 3 forward-equivalents); the recomputed forward is extra hardware work, not model work."
         },
         {
-          "text": "About 100%: the whole step runs twice.",
-          "correct": false,
-          "why": "Only the forward is repeated, not the backward. The backward (2 of the 3 units) runs once."
+          "value": 64.0,
+          "why": "You scaled the wrong way (48 × 4/3). Recomputation adds executed FLOPs, so useful FLOPs are a smaller share: multiply HFU by 3/4, not 4/3."
         },
         {
-          "text": "About 200%: backward has to be recomputed for every layer.",
-          "correct": false,
-          "why": "Recomputation regenerates forward activations; it never repeats the backward. The VJPs run once each."
-        },
-        {
-          "text": "0%: the recomputed values come from a cache, so it is free.",
-          "correct": false,
-          "why": "Checkpointing is a pure compute-for-memory trade. Nothing is cached except the checkpoints; everything else is recomputed, which costs one extra forward."
+          "value": 24.0,
+          "why": "You assumed recomputation doubles the whole step (48 / 2). Only the forward is re-run once; the backward (2 of the 3 forward-equivalents) runs once, so the step goes from 3 to 4, not from 3 to 6."
         }
       ],
-      "explanation": "Full recomputation: 1 (forward) + 1 (recompute) + 2 (backward) = 4 vs 3, so about +33% FLOPs. Selective recomputation recomputes only cheap, memory-heavy ops (in Korthikanti et al., the attention scores and softmax; other stacks add norms and activations) and costs a few percent.",
+      "explanation": "Full recomputation: 1 (forward) + 1 (recompute) + 2 (backward) = 4 forward-equivalents executed, against 3 that the model needs, so about +33% FLOPs. MFU = HFU × 3/4 = 48% × 0.75 = 36%. Selective recomputation re-runs only cheap, memory-heavy ops (in Korthikanti et al., the attention scores and softmax; other stacks add norms and activations), costs a few percent, and keeps MFU close to HFU. This is why reports such as Mistral Large 4's state that their MFU excludes recomputation.",
       "ref": "Gradient checkpointing"
     },
     {
@@ -420,12 +415,12 @@
       "id": "M03-q15",
       "type": "multi",
       "difficulty": 3,
-      "prompt": "Select every statement about initialization and recomputation in recent frontier and open models that the lesson's sources support.",
+      "prompt": "Select every statement about initialization, saved activations and residual design in recent frontier and open models that the lesson's sources support.",
       "options": [
         {
-          "text": "DeepSeek-V3 reports initializing all learnable parameters with standard deviation 0.006.",
+          "text": "Kimi K3 treats recomputation, FP8 quantization and offload as storage policies for saved activations and chooses among them per tensor.",
           "correct": true,
-          "why": "Stated in the DeepSeek-V3 technical report, section 4.2."
+          "why": "Stated in section 5.2.2 of the Kimi K3 report: its unified activation manager combines these policies per tensor; most activations are stored in block-wise FP8 and offloaded, and element-wise ops are recomputed."
         },
         {
           "text": "OLMo 2 switched from a depth-scaled init to N(0, 0.02) for every parameter and reports fewer loss spikes.",
@@ -443,17 +438,17 @@
           "why": "Stated in section 3.2.3 of the DeepSeek-V3 report."
         },
         {
-          "text": "Frontier labs avoid activation recomputation because 33% extra compute is never worth it.",
+          "text": "Storing saved activations in FP8 gives exactly the same gradients as storing them in BF16, just as recomputation and offloading do.",
           "correct": false,
-          "why": "Recomputation (often selective, costing a few percent) is standard practice in Megatron-LM, TorchTitan and DeepSeek-V3. Memory, not compute, is usually the binding limit for long sequences."
+          "why": "Recomputation and offloading return the same bits, so they are exact. FP8 storage rounds the saved tensor, and the VJP (for example $\\bar W = \\bar Y^\\top X$) then uses the rounded copy, so the gradient changes. It is a low-precision approximation you must validate with loss curves."
         },
         {
-          "text": "Because mHC widens the residual stream to 4 streams, DeepSeek-V4 stores all four streams at every layer for the backward pass instead of recomputing them.",
+          "text": "Qwen's Gated Residual widens the residual to 4 branches and therefore needs mHC's doubly stochastic constraint on a 4×4 mixing matrix to keep the skip path stable.",
           "correct": false,
-          "why": "It does the opposite. Storing 4 streams per layer would make residual activations 4× larger, so V4 recomputes most hidden states between layers and all normalized layer inputs during backward. A wider residual raises activation memory, which is exactly when recomputation pays off."
+          "why": "GR drops the mixing matrix altogether. Each branch is only written by blocks ($R_i \\leftarrow R_i + s_i y$) and read through a gate, so each branch keeps a plain identity skip path and no constraint is needed. Constraining the mixing (mHC) and removing it (GR) are two different ways to protect the identity path."
         }
       ],
-      "explanation": "Init scales differ a lot between labs (0.006 vs 0.02, scaled vs unscaled), which is why you validate the combination of init, norm placement and LR at small scale. Recomputation is universal; the open question is only which ops to recompute. The 2026 pattern is the same: DeepSeek-V4 recomputes its 4× wider mHC residual state rather than storing it, using a tensor-level checkpointing framework.",
+      "explanation": "Init scales differ between labs (scaled vs unscaled, 0.006 vs 0.02), which is why you validate the combination of init, norm placement and learning rate at small scale. Recomputation is universal; in 2026 it became one of several per-tensor storage policies (recompute, offload, quantize), and only quantization changes the gradient. Widened residuals must protect the identity path: mHC constrains the mixing matrix to be doubly stochastic, Qwen's Gated Residual removes it.",
       "ref": "How frontier labs do it"
     },
     {

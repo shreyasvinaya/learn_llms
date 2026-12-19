@@ -145,61 +145,61 @@
    "id": "D08-q06",
    "type": "mcq",
    "difficulty": 2,
-   "ref": "WRAP",
-   "prompt": "WRAP trained models on C4 rephrased by Mistral-7B. When the authors trained on synthetic text *only* (no real C4), what happened?",
+   "ref": "Worked example: what does synthetic data cost for a 32B run?",
+   "prompt": "You have a fixed GPU budget to make 1T tokens of rephrased web data. A colleague wants to switch the rephraser from a 1.7B model to a 30B model \"to get better data\". Based on the 2026 FinePhrase study, which change is most likely to improve the pretraining value of the data instead?",
    "options": [
     {
-     "text": "Perplexity improved on every Pile subset, because synthetic text is cleaner.",
-     "correct": false,
-     "why": "Clean is the problem. Synthetic-only training raised perplexity on domains with special characters and odd formatting (OpenWebText2, HackerNews). The model never saw messy text."
-    },
-    {
-     "text": "Perplexity rose on domains with special characters and unusual formatting, so the recipe keeps real data (1:1 real to synthetic).",
+     "text": "Keep a small (about 1-2B) rephraser and spend the effort on output formats (tables, math problems, FAQs, tutorials) and on choosing the source documents.",
      "correct": true,
-     "why": "Right. The paper notes synthetic data is 'very clean containing few special characters'. The model must still see the messy real web."
+     "why": "Right. FinePhrase found no extra benefit from generators above about 1B, while prompt format and source data mattered a lot. The small generator also costs about 18 times less compute per token than a 30B one, so the same budget buys more and more varied outputs."
     },
     {
-     "text": "Training diverged because rephrased text has lower entropy.",
+     "text": "Use the 30B rephraser, because a larger model knows more facts and adds them to the rewrite.",
      "correct": false,
-     "why": "Nothing in WRAP reports divergence. Lower entropy text is easier to fit, not destabilizing; the issue was coverage of real-world styles."
+     "why": "This treats rephrasing as a knowledge source. In rephrasing the knowledge comes from the source document; the generator only changes its form. Added facts from the generator are a fidelity failure, not a gain."
     },
     {
-     "text": "Results were identical to the 1:1 mix, showing real data is unnecessary.",
+     "text": "Lower the sampling temperature to 0.2 with the 1.7B model so every rewrite is as faithful as possible.",
      "correct": false,
-     "why": "The paper found the opposite: real data was needed for style-diverse and noisy domains. That is why the main recipe mixes 1:1."
+     "why": "Very low temperature cuts diversity and pushes outputs toward one mode. Fidelity comes from grounding in the source and fidelity checks, and diversity comes from varied prompts; a near-greedy sampler gives up the second for little gain in the first."
+    },
+    {
+     "text": "Rephrase each document once with the 30B model instead of several times with the 1.7B model, because one excellent rewrite beats several good ones.",
+     "correct": false,
+     "why": "The evidence points the other way: several rephrasings of the same source behave more like fresh data (Kimi K2's ablation, and data efficiency growing up to 32 rephrases in the megadocs study). Fewer, more expensive rewrites lose that."
     }
    ],
-   "explanation": "WRAP's synthetic-only ablation is the first clear evidence for a real-data floor: rephrased text is too clean to teach the model the messy formats of the real web."
+   "explanation": "Rephrasing is a style transformation, so generator size saturates early: Kang et al. saw no reliable gain above about 8B, and FinePhrase (April 2026) saw none above about 1B. What moved results was the output format and the source data. Redoing the lesson's cost estimate with a 1.7B generator puts generation at about 0.35% of training FLOPs, so a small rephraser also lets you afford more rephrasings per document."
   },
   {
    "id": "D08-q07",
    "type": "mcq",
    "difficulty": 2,
-   "ref": "Nemotron-CC",
-   "prompt": "Nemotron-CC applies different prompts to documents of different quality. Which assignment matches the paper?",
+   "ref": "A rephrasing pipeline in code",
+   "prompt": "In a 100B-token late-stage ablation, adding synthetic Q&A seeded from the *training* splits of public benchmarks raised a Nemotron-family base checkpoint's GPQA from 30.8 to 41.9. No test items were used. How should you treat such data in your 32B run?",
    "options": [
     {
-     "text": "Low-quality documents are discarded; high-quality ones get one Wikipedia-style rewrite.",
-     "correct": false,
-     "why": "Nemotron-CC deliberately keeps low-quality documents and rewrites them, to recover their information. Discarding them is the classic filtering approach it improves on."
-    },
-    {
-     "text": "Low-quality documents get Wikipedia-style rephrasing; high-quality ones get several new views: diverse QA pairs, Wikipedia rephrasing, knowledge extraction, knowledge lists and distillation.",
+     "text": "Use it if you want, but label it, report it separately, and compare your base model only with bases trained on the same kind of data.",
      "correct": true,
-     "why": "Right. Low quality: clean it up. High quality: multiply it into several forms, which supports a long 15T-token run without heavy repetition."
+     "why": "Right. It is not test-set leakage, but it teaches the benchmark's format, so part of the jump may be format familiarity rather than skill. Provenance labels let you report and ablate it honestly."
     },
     {
-     "text": "Both buckets get the same five prompts so that the data stays balanced.",
+     "text": "Treat it like any other data: since no test items were used, the 11-point gain is a pure gain in reasoning skill.",
      "correct": false,
-     "why": "Generating five views of noisy low-quality text would multiply the noise. The design point is quality-dependent treatment."
+     "why": "This confuses 'no leakage' with 'no inflation'. Data built in the benchmark's own format makes the base model better at the format of the test, so comparisons with bases that never saw such data can overstate the skill gap."
     },
     {
-     "text": "High-quality documents are left untouched; only low-quality ones are rewritten, with QA pairs.",
+     "text": "Drop it: any data derived from a benchmark is contamination and invalidates all results.",
      "correct": false,
-     "why": "High-quality documents are the ones that get the most synthetic views (QA pairs alone are 499.5B tokens). They are worth multiplying."
+     "why": "Training splits exist to be trained on; contamination means test items (or their paraphrases) in training. The right response is labeling and separate reporting, not a ban."
+    },
+    {
+     "text": "Use it, and skip decontamination for it because it was built only from training splits.",
+     "correct": false,
+     "why": "Generated Q&A can still reproduce test items by chance or through the generator's memory. Decontaminate all synthetic data against benchmarks, as Cosmopedia and Nemotron 3 Super did."
     }
    ],
-   "explanation": "Nemotron-CC's rule: rewrite low-quality text to keep its content, and turn high-quality text into many views. About 1.9T synthetic tokens were made with Mistral NeMo 12B."
+   "explanation": "NVIDIA's Specialized-v1.2 (released with Nemotron 3 Ultra, June 2026) shows that a small amount of benchmark-format synthetic data late in training moves base-model scores a lot. That is a real lever, but a measurement trap: label the data, report it separately, decontaminate it anyway, and do not compare against bases trained without it as if the gap were skill."
   },
   {
    "id": "D08-q08",
@@ -236,7 +236,7 @@
    "type": "mcq",
    "difficulty": 3,
    "ref": "Trillion-scale rephrasing and the counter-trend",
-   "prompt": "Over 90% of Nemotron-CC-v2.1 is model-rephrased text, yet DeepSeek-V4 filters out 'batched auto-generated and templated content' and GLM-5 excludes synthetic data from its math and science pretraining data. How do you reconcile this for your 32B project?",
+   "prompt": "Over 90% of Nemotron-CC-v2.1 is model-rephrased text, yet DeepSeek-V4 filters out 'batched auto-generated and templated content', GLM-5 excludes synthetic data from its math and science pretraining data, and a September 2026 study found that AI web tokens hurt models with large human-text budgets. How do you reconcile this for your 32B project?",
    "options": [
     {
      "text": "The labs disagree, so pick one camp: either all-synthetic or no synthetic.",
@@ -249,9 +249,9 @@
      "why": "Right. You control the first (provenance, verification, share in the mix); you cannot control the second, so you filter it."
     },
     {
-     "text": "Filtering AI text is unnecessary because the web contains almost no LLM-written pages.",
+     "text": "Filtering AI text is unnecessary because quality filters already remove almost all LLM-written pages.",
      "correct": false,
-     "why": "DeepSeek-V4 explicitly filters batched auto-generated and templated web content, citing model-collapse risk, and DeepSeek-R1's Nature paper reports web pages in its crawl containing many OpenAI-generated answers. Such text is already in the crawl."
+     "why": "Quality filters do not remove it. Russell et al. (2026) labeled about 27.5% of quality-filtered June 2026 web tokens as AI-generated, rising to 31.1% by August, and found that this wild AI text raised loss on human text for well-fed models. Such text is in the crawl and needs its own classifier."
     },
     {
      "text": "Only rephrase with the same model you are training, so collapse cannot happen.",
@@ -259,7 +259,7 @@
      "why": "Training on your own outputs is the recursive setup that leads to collapse. Grounding in real documents, mixing real data and verification are what reduce the risk."
     }
    ],
-   "explanation": "2025-2026 practice has two sides: trillion-scale deliberate rephrasing (Nemotron-CC-v2.1, Kimi K2) and explicit filtering of uncontrolled model text (DeepSeek-V4, GLM-5). Keep both."
+   "explanation": "2025-2026 practice has two sides: trillion-scale deliberate rephrasing (Nemotron-CC-v2.1, Kimi K2) and explicit filtering of uncontrolled model text (DeepSeek-V4, GLM-5). The September 2026 wild-AI-text study explains why both fit: deliberate synthetic data is grounded, labeled and its share is chosen; wild AI text is unlabeled, from many models, and around 30% of filtered web tokens. Its advice is to filter AI text when the target is human text and to repeat human data before adding AI web text."
   },
   {
    "id": "D08-q10",

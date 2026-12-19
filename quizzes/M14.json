@@ -65,31 +65,31 @@
       "id": "M14-q03",
       "type": "mcq",
       "difficulty": 2,
-      "ref": "Measuring data value with micro-anneals",
-      "prompt": "Llama 3 reports that annealing on the GSM8K and MATH training sets improved its 8B model's GSM8K and MATH validation scores by 24.0% and 6.4%, but gave negligible gains on the 405B model. What is the best lesson for a 32B project?",
+      "ref": "Catastrophic forgetting and the stability gap",
+      "prompt": "You continue training an already post-trained 32B assistant on a few billion tokens of internal documents. Internal-QA accuracy rises, but instruction following (IFEval) collapses. You want instruction following back without losing the new knowledge. Which next step fits the 2025-2026 evidence best?",
       "options": [
         {
-          "text": "Annealing is useless for models above 8B and should be skipped",
+          "text": "Run SFT on a large off-the-shelf instruction dataset",
           "correct": false,
-          "why": "Llama 3 still annealed the 405B (with averaging) and OLMo 2/3 32B gain from mid-training. 'Negligible on one benchmark for 405B' is not 'useless at every scale and for every skill'."
+          "why": "SFT is off-policy: it pulls the model toward someone else's outputs. That moves it away from the current model (high KL). It can restore the format, but SDFT (2026) found SFT forgets much more than on-policy training, so you risk trading one loss for another."
         },
         {
-          "text": "The 405B model must have been contaminated, so its gains were hidden",
+          "text": "Raise the LR and train longer on the documents so the knowledge consolidates",
           "correct": false,
-          "why": "Llama 3 offers a capability explanation instead: the 405B has strong in-context learning and reasoning and does not need in-domain training samples. Nothing in the report points to contamination, so \"must have been\" is a guess without evidence."
+          "why": "More high-LR training on the same narrow data moves the model further from the base, which is what caused the forgetting. A higher LR forgets more, not less."
         },
         {
-          "text": "Only data that is already in the eval format helps during annealing",
-          "correct": false,
-          "why": "The experiment annealed on exactly that kind of data (the GSM8K and MATH training sets) and still saw negligible gains at 405B, so in-format data is no guarantee. For the final annealing mix Llama 3 kept benchmark training sets out, to measure real few-shot generalization."
-        },
-        {
-          "text": "Annealing gains depend on scale: measure them at your own model size",
+          "text": "On-policy distillation with the pre-CPT model as the teacher",
           "correct": true,
-          "why": "Right. A larger model may already solve those problems from pretraining and in-context learning; a 32B model will likely sit between the two extremes, so measure."
+          "why": "Right. The student samples its own answers and is pulled toward the original model's distribution on them. On-policy updates stay close to the base (low KL), which RL's Razor ties to less forgetting. Thinking Machines got IFEval back to 83% with internal QA at 41%."
+        },
+        {
+          "text": "Merge the weights back toward the base model with 90% weight on the base",
+          "correct": false,
+          "why": "Weight averaging with the base is a real tool, but it trades back the new knowledge along with the forgetting. With 90% on the base, expect to lose much of the internal-QA gain. Pick α on a validation set; it is not a free fix."
         }
       ],
-      "explanation": "Data effects measured at one scale do not transfer blindly. Use micro-anneals at (or near) the target scale to decide what goes into the final mid-training mix."
+      "explanation": "RL's Razor (Sep 2025) found that forgetting tracks the KL divergence between the tuned and the base model on the new task, and that on-policy updates find low-KL solutions. On-policy distillation from the pre-CPT model uses this directly. In Thinking Machines' Qwen3-8B experiment, 100% documents dropped IFEval to 45%; a 70/30 document/chat mix gave IFEval 79% and internal QA 36%; on-policy distillation then reached IFEval 83% with internal QA 41%. SDFT (Jan 2026) gets the same on-policy effect from plain demonstrations, with the demonstration-conditioned model as its own teacher."
     },
     {
       "id": "M14-q04",
@@ -154,7 +154,7 @@
           "why": "Long context is a base-model capability that needs next-token training on long documents; most labs do it during pretraining stages (Llama 3, Qwen3, DeepSeek-V3, Olmo 3). Only some (GLM 4.5) extend after SFT."
         }
       ],
-      "explanation": "Cost (attention grows with s), data (few long documents), and efficiency (adaptation needs only about 1-5% of the pretraining tokens, e.g. 100B for Olmo 3 32B or ~800B for Llama 3 405B) all favour a late extension stage."
+      "explanation": "Cost (attention grows with s), data (few long documents), and efficiency all favour a late extension stage. Adaptation needs only a few percent of the pretraining tokens: about 100B for Olmo 3 32B to reach 65K, ~800B for Llama 3 405B, and about 1.9T (8%, its whole mid-training) for K2-Horizon-32B, run at 32K-512K. The 1M-context flagships of 2026 grow length through pretraining instead, but still train most tokens short."
     },
     {
       "id": "M14-q06",
@@ -229,9 +229,9 @@
           "why": "More of the same narrow distribution usually increases the drift away from general skills. The cause is the mix, so fix the mix."
         },
         {
-          "text": "Mix in high-quality short-context data, as ProLong and Olmo 3 do",
+          "text": "Mix high-quality short sequences back into the stage",
           "correct": true,
-          "why": "Right. ProLong found long data must be combined with high-quality short data (60% long / 40% short); Olmo 3 used 34% long / 66% mid-training data. Llama 3 required short-context scores to fully recover before moving on."
+          "why": "Right. ProLong found long data must be combined with high-quality short data (60% long / 40% short); Olmo 3 used 34% long / 66% mid-training data. Nemotron 3 Super (2026) added 17B tokens that alternate 1M and 4K sequences to limit a small math drop from its 1M-only stage. Llama 3 required short-context scores to fully recover before moving on."
         },
         {
           "text": "Drop document masking so the model sees more cross-document context",
@@ -239,7 +239,7 @@
           "why": "Cross-document attention adds noise, and it does not address the loss of short-context skills. Labs keep document masks."
         }
       ],
-      "explanation": "Long-context extension is a small continual-pretraining run with a big distribution shift; like any CPT it needs 'replay' of the general high-quality distribution to avoid forgetting."
+      "explanation": "Long-context extension is a small continual-pretraining run with a big distribution shift. Like any CPT it needs 'replay' of the general high-quality distribution to avoid forgetting. In 2026, Nemotron 3 Ultra followed Super's fix: 8% of its long-context steps were 4K sequences of math and code data, the rest 1M."
     },
     {
       "id": "M14-q09",

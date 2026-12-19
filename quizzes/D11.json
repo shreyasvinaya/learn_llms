@@ -255,6 +255,20 @@
         "Gives concrete rejection criteria tied to these tests."
       ],
       "explanation": "Benchmark accuracy is a weak predictor of RL outcomes on its own. A credible plan combines per-domain benchmark scores with on-policy best-of-N, bias slices, lineage, and a short RL run that would reveal over-optimization early."
+    },
+    {
+      "id": "D11-q18",
+      "type": "mcq",
+      "difficulty": 2,
+      "ref": "Position bias and self-preference in judges",
+      "prompt": "You run GRPO (advantage = reward minus the group mean, divided by the group std) with a pairwise GRM that compares each of 16 rollouts for a prompt against one fixed reference answer. The GRM favours whichever answer sits in the second slot. Like Beam (Nov 2026), you put the reference in the same slot for every rollout of a prompt. Why does this control position bias without scoring both orders?",
+      "options": [
+        {"text": "Every rollout of that prompt gets the same position shift, and subtracting the group mean removes a shift shared by the whole group, so the ranking inside the group is unchanged.", "correct": true, "why": "Correct. A constant added to every reward in a group cancels in reward minus group mean. GRPO only uses within-group differences, so a shared bias does not change which rollouts are pushed up."},
+        {"text": "Fixing the slot removes the judge's position bias, so the raw rewards themselves become unbiased.", "correct": false, "why": "The judge is just as biased as before; every raw reward is still shifted. The fix works only because GRPO ignores a shift shared by the whole group, not because the rewards become correct."},
+        {"text": "It is exactly the same as scoring both orders and averaging, at half the judge cost.", "correct": false, "why": "Scoring both orders removes the bias from each verdict. A fixed slot leaves each verdict biased and only cancels the part of the bias that is the same for all rollouts. If the bias depends on content (e.g. stronger on near-ties), it does not cancel fully."},
+        {"text": "GRPO reinforces rollouts by their absolute reward level, so a uniform shift makes all rollouts look better and speeds up learning.", "correct": false, "why": "GRPO does not use the absolute level: it uses reward minus the group mean. A uniform shift gives zero change in advantage, so it neither helps nor hurts learning."}
+      ],
+      "explanation": "GRPO advantage for rollout $i$ is $(r_i - \\bar r)/s$. If the judge adds the same position shift $b$ to every rollout of a prompt, then $r_i + b - (\\bar r + b) = r_i - \\bar r$, and the std is unchanged, so the advantages are unchanged. Beam fixed the order of policy answer and anchor per prompt \"so that position bias was canceled within a GRPO group\". Limits: it removes only the shared part of the bias. A bias that changes with content, or a five-level verdict that saturates at the top, does not cancel, so keep a check set where you swap orders and measure flips."
     }
   ]
 }

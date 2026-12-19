@@ -35,30 +35,30 @@
       "id": "O03-q02",
       "type": "numeric",
       "difficulty": 2,
-      "prompt": "DeepSeek-V4-Pro has 1.6T total and 49B active parameters and was pretrained on 33T tokens. Estimate its pretraining compute with $C \\approx 6 N_{\\text{act}} D$. Answer in units of $10^{24}$ FLOPs.",
-      "answer": 9.70,
-      "tolerance": 0.02,
+      "prompt": "Microsoft's MAI Base 2 (October 2026) is an MoE with 2.8T total and 80B active parameters, pretrained on a 50T-token mix. Estimate its pretraining compute with $C \\approx 6 N_{\\text{act}} D$. Answer in units of $10^{24}$ FLOPs.",
+      "answer": 24,
+      "tolerance": 0.03,
       "unit": "x 10^24 FLOPs",
       "common_errors": [
         {
-          "value": 316.8,
-          "why": "You used the 1.6T total parameters. In an MoE each token only passes through the active experts, so training FLOPs scale with active parameters (49B). Total parameters set memory, not compute."
+          "value": 840,
+          "why": "You used the 2.8T total parameters. Each token passes only through the active experts, so training FLOPs scale with the 80B active parameters. Total parameters set memory, not compute."
         },
         {
-          "value": 3.234,
-          "why": "You used $2ND$, which counts only the forward pass. Training also needs the backward pass (about 2x the forward), so the factor is 6, not 2."
+          "value": 8,
+          "why": "You used $2ND$, which counts only the forward pass. Training also needs the backward pass (about 2x the forward), so the factor is 6."
         },
         {
-          "value": 9.408,
-          "why": "You used 32T tokens, which is V4-Flash's count. V4-Pro trained on 33T tokens."
+          "value": 2.4,
+          "why": "Unit slip: $2.4 \\times 10^{25}$ FLOPs is $24 \\times 10^{24}$. Check the power of ten the question asks for."
         },
         {
-          "value": 2.496,
-          "why": "You computed V4-Flash (13B active, 32T tokens). The question asks about V4-Pro (49B active, 33T tokens)."
+          "value": 27.6,
+          "why": "This is the hardware-side estimate (16k GB200 × 38 days × 2.5 PFLOP/s × 21% MFU). It is the right cross-check, about 15% above $6ND$ (probably attention FLOPs, which $6ND$ ignores, plus rounding), but the question asks for $6ND$."
         }
       ],
-      "explanation": "$C = 6 \\times 49 \\times 10^9 \\times 33 \\times 10^{12} = 9.70 \\times 10^{24}$ FLOPs. The formula ignores attention FLOPs, so it is a lower bound, but it puts V4-Pro at the top of the open-model band of about $1$-$10 \\times 10^{24}$ FLOPs.",
-      "ref": "Back out compute from a report"
+      "explanation": "$C = 6 \\times 80 \\times 10^9 \\times 50 \\times 10^{12} = 2.4 \\times 10^{25} = 24 \\times 10^{24}$ FLOPs. Cross-check with the hardware numbers Microsoft gives: $16{,}000 \\times 38 \\times 86{,}400\\ \\text{s} \\times 2.5 \\times 10^{15} \\times 0.21 \\approx 2.8 \\times 10^{25}$, within about 15%, so the disclosure is self-consistent. It sits well above the open-model band of about $1$-$10 \\times 10^{24}$ FLOPs.",
+      "ref": "Side by side: the numbers"
     },
     {
       "id": "O03-q03",
@@ -122,32 +122,32 @@
     {
       "id": "O03-q05",
       "type": "mcq",
-      "difficulty": 1,
-      "prompt": "What did DeepSeek Sparse Attention (DSA), introduced in DeepSeek-V3.2, change?",
+      "difficulty": 2,
+      "prompt": "DeepSeek-V3.2's DSA lets each query attend to the top 2,048 earlier tokens chosen by a light indexer. StepFun's Step 5 Preview (2026) uses a DSA-style indexer in its global layers, but it scores **blocks of 8 tokens** and keeps the top 512 blocks (4,096 tokens). What does scoring blocks instead of single tokens buy?",
       "options": [
         {
-          "text": "A light indexer scores all earlier tokens, and each query attends only to the top 2,048 of them",
+          "text": "The global layers become linear attention, so their KV cache stops growing with context",
+          "correct": false,
+          "why": "Selection does not change what is cached: every earlier token still has its keys and values, and the indexer must score all of them. Only a fixed-size state (Gated DeltaNet, KDA) stops the cache from growing."
+        },
+        {
+          "text": "The global layers turn into a sliding window over the most recent 4,096 tokens",
+          "correct": false,
+          "why": "A window is chosen by position. The blocks are chosen by indexer scores, by content, so a block 900K tokens back can still be read. Step 5's local layers are the ones with a (512-token) window."
+        },
+        {
+          "text": "The indexer and top-k selection handle 8x fewer candidates, so their cost falls about 8x, and each query still reads content-chosen tokens from anywhere in the context",
           "correct": true,
-          "why": "Right. Core attention cost drops from $O(L^2)$ to $O(Lk)$ with $k = 2048$. The indexer is still $O(L^2)$ but uses few heads and FP8, so it is cheap."
+          "why": "Right. StepFun reports that block size 8 cuts indexer and top-k cost 8x. Selection stays content-based, as in DSA."
         },
         {
-          "text": "Every attention layer was replaced by a linear-attention layer with a fixed-size state",
+          "text": "The indexer pass becomes O(L), so attention cost is linear in context length end to end",
           "correct": false,
-          "why": "That describes Gated DeltaNet or Kimi Delta Attention hybrids (Qwen3-Next, Kimi Linear). DSA keeps softmax attention and selects which tokens it reads."
-        },
-        {
-          "text": "Each query attends only to a fixed sliding window of recent tokens",
-          "correct": false,
-          "why": "A sliding window is fixed by position. DSA picks tokens by content (indexer scores), so a query can still read a relevant token 100K positions back."
-        },
-        {
-          "text": "Keys and values are compressed into a small latent to shrink the KV cache",
-          "correct": false,
-          "why": "That is MLA, which DeepSeek already used in V3. DSA changes which cached positions are read, not how they are stored."
+          "why": "Each query still scores every earlier block, so the indexer stays O(L^2) in total. Blocks divide that cost by 8; they do not change its order."
         }
       ],
-      "explanation": "DSA = lightning indexer + top-k token selection. It was added to V3.1-Terminus by continued training (about 2.1B tokens of indexer warm-up, then about 944B tokens of sparse training), not by training from scratch.",
-      "ref": "DeepSeek-V3.1 and V3.2 (August-December 2025): one model, sparse attention, agentic RL"
+      "explanation": "DSA = a light indexer + top-k selection. DeepSeek added it to V3.1-Terminus by continued training (about 2.1B tokens of indexer warm-up, then about 944B tokens of sparse training). Step 5 Preview scores blocks of 8 tokens instead of single tokens: 512 blocks = 4,096 tokens per query, with indexer and top-k cost 8x lower. Its local layers use gated 512-token sliding windows at 3:1, so it joins the small-window and sparse-attention families.",
+      "ref": "2026 newcomers: sliding windows come back"
     },
     {
       "id": "O03-q06",
@@ -348,31 +348,31 @@
       "id": "O03-q13",
       "type": "mcq",
       "difficulty": 2,
-      "prompt": "MiniMax-M1 used a linear-attention hybrid. Why did MiniMax-M2 go back to full GQA attention in every layer?",
+      "prompt": "MiniMax-M2 and Mistral Large 4 dropped sliding-window layouts after agentic and long-context losses. Yet MiMo-V2-Flash, Step 3.5 Flash, Beam and Amazon Ergo all ship 128- to 512-token windows in 2026. Which conclusion fits the evidence best?",
       "options": [
         {
-          "text": "Their ablation showed a sliding-window hybrid matched full attention on MMLU but lost at 128K context and on agentic tasks after SFT",
+          "text": "Sliding windows always hurt agentic tasks; the newer models simply accept the loss to get cheaper serving",
+          "correct": false,
+          "why": "This generalizes two negative results to every layout. MiMo-V2-Flash's 32B ablation found SWA-128 with a learned sink at or above all-global attention, including on the MRCR long-context test (34.4 vs 32.5), so there was no loss to accept."
+        },
+        {
+          "text": "Windows must be large to be safe, so 512 tokens or more fixes the problem",
+          "correct": false,
+          "why": "Intuitive but wrong here: in MiMo's ablation the 512-token window with a sink fell to 19.6 on MRCR, far below the 128-token window (34.4). Window size is not a monotonic safety knob."
+        },
+        {
+          "text": "The outcome depends on the configuration: a learned sink or output gate made a 128-token window work in MiMo's ablation, so copy a proven layout exactly and still re-test it at 128K and on agentic tasks after SFT",
           "correct": true,
-          "why": "Right. MMLU 85.6 vs 85.5 (equal), but RULER-128K CWE 72.0 vs 90.0 and SWE-bench Verified after SFT 50.2 vs 54.7, in favor of full attention."
+          "why": "Right. The sink (or gate), the window size, and extra KV cuts (Mistral also used cross-layer KV sharing) decide the result, and only long-context and post-SFT agentic evals reveal it."
         },
         {
-          "text": "Full attention is cheaper than linear attention at long context",
+          "text": "Short-context benchmarks such as MMLU are enough to choose a layout, as long as a sink is used",
           "correct": false,
-          "why": "It is the opposite: full attention costs $O(L^2)$ compute and a KV cache that grows with $L$. MiniMax accepted that cost for quality, and later moved to sparse attention (MSA in M3, MSA2 in M4) to reduce it."
-        },
-        {
-          "text": "Linear attention cannot be trained with MoE layers",
-          "correct": false,
-          "why": "Qwen3-Next, Qwen3.5, Kimi Linear and Nemotron 3 all combine linear or state-space layers with MoE. Compatibility was not the issue."
-        },
-        {
-          "text": "Full attention needed fewer pretraining tokens",
-          "correct": false,
-          "why": "M2 used 29.2T tokens, a typical 2026 count. The decision came from evaluation results, not token efficiency."
+          "why": "MiMo's SWA-512 with a sink matched on MMLU (58.3) yet collapsed on long context. Judging on short-context scores is exactly the trap Mistral Large 4 and MiniMax-M2 describe."
         }
       ],
-      "explanation": "Short-context benchmarks hide long-context and agentic losses. MiniMax's later answer was block-sparse attention (MSA in M3, then MSA2 in M4, designed for GPU arithmetic intensity), not a return to linear attention.",
-      "ref": "MiniMax: M1, M2 and the return to full attention"
+      "explanation": "The 2026 evidence does not say 'never use sliding windows' or 'always use them'. MiMo-V2-Flash shows a learned attention sink is essential and that a smaller window can win at long context; MiniMax-M2 and Mistral Large 4 show losses that short-context metrics hide. Rule: adopt a published layout with its sink or gate, then validate at 128K and on agentic tasks after SFT.",
+      "ref": "2026 newcomers: sliding windows come back"
     },
     {
       "id": "O03-q14",
@@ -383,7 +383,7 @@
         {
           "text": "Parameter counts of the flagship models",
           "correct": false,
-          "why": "No closed lab disclosed parameter counts in this period. Numbers you see online come from rumors or guesses from price and speed, and should be written as 'not disclosed'."
+          "why": "Anthropic, OpenAI and Google did not disclose parameter counts. Numbers you see online for their models are rumors or guesses from price and speed; write 'not disclosed'. The 2026 exceptions among closed labs are other companies: Microsoft (MAI Base 2: 2.8T total / 80B active) and xAI (a '1.5T-scale' Grok family)."
         },
         {
           "text": "Results of dangerous-capability and safety evaluations, and capability-threshold decisions",
@@ -393,7 +393,7 @@
         {
           "text": "For Gemini 3 Pro, that it is a sparse mixture-of-experts transformer trained on TPUs",
           "correct": true,
-          "why": "Correct. Google's Gemini 3 Pro model card states the architecture class, which is the most any closed lab disclosed. It gives no sizes."
+          "why": "Correct. Google's Gemini 3 Pro card states the architecture class, the most these three labs disclose. It gives no sizes; the Gemini 4 Argon card adds only that Argon is a fresh pretrain, not a fine-tune."
         },
         {
           "text": "General categories of training data and the knowledge cutoff",
@@ -406,14 +406,14 @@
           "why": "Cards say that RL is used (for reasoning, with effort levels) and describe reward-hack monitoring, but not the algorithm or hyperparameters. Those details come only from open reports."
         }
       ],
-      "explanation": "Closed cards are safety and deployment documents. They confirm trends (sparse MoE, RL-trained reasoning with effort levels, synthetic data, classifier safeguards) but give no numbers you could build from.",
+      "explanation": "Closed cards are safety and deployment documents. They confirm trends (sparse MoE, RL-trained reasoning with effort levels, synthetic data, classifier safeguards) but give no numbers you could build from. Microsoft AI's MAI Base 2 post (October 2026) is the one closed-lab exception with full pretraining numbers.",
       "ref": "Anthropic, OpenAI and Google"
     },
     {
       "id": "O03-q15",
       "type": "mcq",
       "difficulty": 1,
-      "prompt": "Why is Meta's Muse Glimmer 30B (August 2026) singled out as the closest published blueprint for this guide's target?",
+      "prompt": "Why is Meta's Muse Glimmer 30B (August 2026) one of the published blueprints for this guide's target?",
       "options": [
         {
           "text": "It is a 1T-parameter MoE that can be pruned to 30B",
@@ -436,7 +436,7 @@
           "why": "All its layers use softmax attention; three of four are local (2,048-token window) and one is global. Qwen4-35B-A3B is the linear-hybrid blueprint at this size."
         }
       ],
-      "explanation": "At 30-40B, the three published blueprints are Qwen3-32B (plain dense), Muse Glimmer 30B (dense, local:global, distillation pretraining) and Qwen4-35B-A3B (hybrid MoE with N-gram memory).",
+      "explanation": "At 30-40B the published blueprints are Qwen3-32B (plain dense), Muse Glimmer 30B (dense, local:global, distillation pretraining), K2-Horizon 32B (dense and fully open, with per-stage token counts) and Qwen4-35B-A3B (hybrid MoE with N-gram memory).",
       "ref": "Meta: Llama 4 and Muse Glimmer 30B"
     },
     {
@@ -491,7 +491,7 @@
       "type": "free",
       "difficulty": 3,
       "prompt": "Using the December 2026 trend summary, pick **three** frontier trends you would adopt in a first 30-40B model and **two** you would postpone to a second model. Justify each choice with evidence from the reports and the risk it adds or removes.",
-      "reference_answer": "Adopt: (1) gated attention plus QK-norm or normalized queries and keys: cheap, removes the attention sink, used from Qwen3-Next to Muse Glimmer, low risk. (2) A 3:1 local:global attention pattern with a 2,048-token window (Muse Glimmer) or at least a design evaluated at 128K and on agentic tasks after SFT: cuts KV memory about 4x; the MiniMax-M2 and Mistral Large 4 results say to validate it on long-context agentic evals, not perplexity. (3) The 2026 post-training shape: short SFT, a few specialist RL runs, merged by on-policy distillation; the Qwen3 table shows OPD beating RL at about one tenth of the GPU-hours, and V4, K3 and Nemotron 3 Ultra use it. Muon for matrix weights is also a reasonable adopt, given V4/K3/GLM-5/Qwen4, if tested in the small-scale ladder. Postpone: (a) a very sparse MoE with hundreds of experts, or N-gram memory tables: big infrastructure (expert parallelism, host-memory prefetch) and new failure modes; (b) FP4 pretraining (NVFP4): proven only by NVIDIA on Blackwell with a long list of BF16 exceptions; FP8 is the safe default. Also postpone compressed attention like CSA/HCA or model surgery: complex kernels, needed mainly at 1M context.",
+      "reference_answer": "Adopt: (1) gated attention plus QK-norm or normalized queries and keys: cheap, removes the attention sink, used from Qwen3-Next to Muse Glimmer, low risk. (2) A 3:1 local:global attention pattern copied from a proven layout (Muse Glimmer's 2,048-token window, or a small window with a learned sink or gate as in MiMo-V2-Flash): cuts KV memory about 4x; MiniMax-M2 and Mistral Large 4 say to validate it on long-context agentic evals after SFT, not perplexity. (3) The 2026 post-training shape: short SFT, a few specialist RL runs, merged by on-policy distillation; the Qwen3 table shows OPD beating RL at about one tenth of the GPU-hours, and V4, K3 and Nemotron 3 Ultra use it; freeze the router during RL (MiMo-V2.6 saw cold experts jump from 0.5% to 22% without it). Muon for matrix weights is also a reasonable adopt, given V4/K3/GLM-5/Qwen4, if tested in the small-scale ladder. Postpone: (a) a very sparse MoE with hundreds of experts, or N-gram memory tables: big infrastructure (expert parallelism, host-memory prefetch) and new failure modes; (b) FP4 pretraining (NVFP4): proven only by NVIDIA on Blackwell with a long list of BF16 exceptions; FP8 is the safe default. Also postpone compressed attention like CSA/HCA or model surgery: complex kernels, needed mainly at 1M context.",
       "rubric": [
         "Chooses exactly three adopt and two postpone items that come from the lesson's trend tables",
         "Each choice cites concrete evidence (a named model or report and what it showed)",

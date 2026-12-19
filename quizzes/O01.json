@@ -296,7 +296,7 @@
       "id": "O01-q11",
       "type": "mcq",
       "difficulty": 2,
-      "prompt": "Chinchilla-optimal for 32B is ~640B tokens, yet modern ~32B models train on 6-36T tokens. Why?",
+      "prompt": "Chinchilla-optimal for 32B is ~640B tokens, yet OLMo 3 32B pretrained on 5.5T tokens and K2-Horizon-32B (2026) on 22.9T (~700 tokens per parameter). Why?",
       "options": [
         {
           "text": "Inference cost scales with model size, so a smaller model trained longer is cheaper to serve for the same quality",
@@ -319,7 +319,7 @@
           "why": "The tokenizer is trained once on a sample and frozen; dataset size does not change its efficiency."
         }
       ],
-      "explanation": "Over-training: train past Chinchilla-optimal because loss keeps dropping with more tokens at fixed $N$, and serving cost depends on $N$. Llama 3 8B saw ~15T tokens (~1,900 tokens/param).",
+      "explanation": "Over-training: train past Chinchilla-optimal because loss keeps dropping with more tokens at fixed $N$, and serving cost depends on $N$. Llama 3 8B saw ~15T tokens (~1,900 tokens/param); K2-Horizon-32B saw 22.9T / 32B ≈ 716 tokens/param before mid-training.",
       "ref": "Worked example: a 32B model end to end, in numbers"
     },
     {
@@ -329,9 +329,9 @@
       "prompt": "You want to study exactly which data filters and mixes produced a 32B model, and rerun them. Which release type gives you that?",
       "options": [
         {
-          "text": "A fully open release like OLMo 3 (weights + data + code + checkpoints)",
+          "text": "A fully open release like OLMo 3 32B or K2-Horizon-32B (weights + data + code + checkpoints)",
           "correct": true,
-          "why": "Right. OLMo 3 publishes Dolma 3, Dolci, training code and intermediate checkpoints, so you can inspect and rerun every stage."
+          "why": "Right. OLMo 3 publishes Dolma 3, Dolci, training code and intermediate checkpoints; K2 Horizon (2026) publishes its data, xLLM training code, training logs and intermediate checkpoints. You can inspect and rerun every stage."
         },
         {
           "text": "An open-weight release like Qwen3-32B",
@@ -346,10 +346,10 @@
         {
           "text": "Any model on Hugging Face with an Apache 2.0 license",
           "correct": false,
-          "why": "A permissive license on the weights says nothing about whether the training data and code are released."
+          "why": "A permissive license on the weights says nothing about whether the training data and code are released. The reverse also holds: many 2026 open-weight models use custom licenses, so check the license before you host or distill from a model."
         }
       ],
-      "explanation": "Fully open (OLMo, SmolLM, Marin, NVIDIA Nemotron 3) > open-weight (DeepSeek, Qwen, Llama, Kimi, gpt-oss) > closed (Claude, GPT, Gemini) in terms of what you can learn about *how* the model was built.",
+      "explanation": "Fully open (OLMo, SmolLM, Marin, NVIDIA Nemotron, MBZUAI K2 Horizon, Swiss AI Apertus) > open-weight (DeepSeek, Qwen, Llama, Muse Spark Open, Kimi, gpt-oss, Mistral 5) > closed (Claude, GPT, Gemini) in terms of what you can learn about *how* the model was built. The license is a separate question: it decides what you may do with the weights.",
       "ref": "Fully open labs"
     },
     {
@@ -445,33 +445,32 @@
     },
     {
       "id": "O01-q17",
-      "type": "mcq",
+      "type": "numeric",
       "difficulty": 1,
-      "prompt": "In this guide, which pair of lessons covers mid-training / continued pretraining?",
-      "options": [
+      "prompt": "K2-Horizon-32B (2026) used 22.9T pretraining tokens, then four mid-training stages of 1.1T, 498B, 110B and 199B tokens, then 269B tokens of SFT. What **percentage** of all its training tokens went to mid-training?",
+      "answer": 7.6,
+      "tolerance": 0.03,
+      "unit": "%",
+      "common_errors": [
         {
-          "text": "M14 (modeling) and D09 (long-context and mid-training data)",
-          "correct": true,
-          "why": "Right. M14 covers the method (annealing, long-context extension, CPT) and D09 the data that goes into it."
+          "value": 8.33,
+          "why": "You divided mid-training (1.907T) by pretraining only (22.9T). The question asks for the share of *all* training tokens: 1.907 / (22.9 + 1.907 + 0.269) = 1.907 / 25.076."
         },
         {
-          "text": "M12 and D07",
-          "correct": false,
-          "why": "M12 is the main pretraining recipe and D07 data mixing for pretraining. Mid-training builds on them but has its own lessons."
+          "value": 4.39,
+          "why": "You used only the first mid-training stage (1.1T). Mid-training is all four stages: 1.1T + 0.498T + 0.110T + 0.199T = 1.907T."
         },
         {
-          "text": "M15 and D10",
-          "correct": false,
-          "why": "Those cover SFT and SFT data, which come after mid-training."
+          "value": 8.68,
+          "why": "You counted the 269B SFT tokens as mid-training. SFT is a separate post-training stage; mid-training is the four context-extension stages only."
         },
         {
-          "text": "M18 and D13",
-          "correct": false,
-          "why": "Those are inference and eval data/decontamination."
+          "value": 1.07,
+          "why": "That is the SFT share (0.269 / 25.076), not the mid-training share."
         }
       ],
-      "explanation": "The two streams run in parallel along the lifecycle: each modeling lesson for a stage has a matching data lesson (pretraining: M12-M13 with D02-D08; mid-training: M14 with D09; SFT: M15 with D10; preference: M16 with D11; RL: M17 with D12; eval: M21 with D13).",
-      "ref": "The two streams"
+      "explanation": "Mid-training = 1.1 + 0.498 + 0.110 + 0.199 = 1.907T tokens. Total = 22.9 + 1.907 + 0.269 = 25.076T. Share = 1.907 / 25.076 ≈ 7.6%. For comparison, OLMo 3 32B (2025) used 200B mid-training and long-context tokens on top of 5.5T, about 3.5%. In K2 Horizon, mid-training is a ~2T-token stage that also carries the whole context extension (8K → 512K), so plan its compute as a real line item, not a rounding error.",
+      "ref": "Mid-training and continued pretraining (CPT)"
     },
     {
       "id": "O01-q18",

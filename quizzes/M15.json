@@ -155,31 +155,31 @@
       "id": "M15-q06",
       "type": "mcq",
       "difficulty": 2,
-      "ref": "LoRA math",
-      "prompt": "A colleague says: \"LoRA on all layers of a 32B model trains only 0.4% of the parameters, so each step costs about 0.4% of full fine-tuning compute.\" What is the best correction?",
+      "ref": "Why on-policy updates forget less",
+      "prompt": "Late in post-training you add a tool-use skill to your 32B chat model. You have 20k expert demonstrations but no stronger teacher model. Plain SFT on the demonstrations reaches the target tool-use score, but IFEval and MMLU drop. Which change best keeps the new skill while forgetting less?",
       "options": [
         {
-          "text": "Correct as stated: FLOPs scale with the number of trainable parameters.",
+          "text": "Use a 10× lower learning rate and 10× more epochs of SFT, so each step moves the weights less.",
           "correct": false,
-          "why": "This assumes compute follows trainable parameters. The forward pass and the input-gradient backward pass still run through the full frozen $W_0$, so FLOPs follow total parameters."
+          "why": "Forgetting tracks how far the final model sits from the base (KL on the new task), not the step size. SFT still fits someone else's text, so smaller steps over more epochs tend to end up about as far from the base once they reach the target score."
         },
         {
-          "text": "LoRA costs more FLOPs than full fine-tuning because of the extra matrices.",
+          "text": "Switch to LoRA with rank 256, so the adapter has room for the new skill without touching other abilities.",
           "correct": false,
-          "why": "The extra $r(d_{in}+d_{out})$ work is tiny, and LoRA skips the weight-gradient matmul for $W_0$, so it costs less, not more."
+          "why": "LoRA forgets less partly because it learns less (Biderman et al. 2024). A large rank makes it behave more like full fine-tuning, forgetting included, and the merged adapter still changes the function on every input."
         },
         {
-          "text": "LoRA still runs the forward and input-gradient passes through the frozen weights, so it costs about 2/3 of full fine-tuning FLOPs; the big saving is memory (no gradients or optimizer states for $W_0$).",
+          "text": "On-policy distillation that uses an unchanged copy of the current model, given the same prompt, as the teacher.",
+          "correct": false,
+          "why": "A teacher identical to the student gives zero KL at every token, so there is no signal. Self-distillation works only because the teacher copy sees privileged context (a demonstration or a verified trace) that the student does not."
+        },
+        {
+          "text": "Self-distillation: the model with a demonstration in context teaches the same model without it, on the student's own samples.",
           "correct": true,
-          "why": "Correct. Of about $6N$ FLOPs per token, only the roughly $2N$ for weight gradients of $W_0$ is skipped. Memory drops from about 16 bytes/param to about 2 bytes/param for the frozen base."
-        },
-        {
-          "text": "LoRA saves both memory and compute by about 99%, because the frozen weights are not loaded on the GPU.",
-          "correct": false,
-          "why": "The frozen weights must be on the GPU for the forward pass. QLoRA shrinks them to 4 bits, but they are still loaded and used every step."
+          "why": "Correct. Training on the model's own samples is on-policy, and on-policy updates find a solution close to the base. The demonstration in context gives the teacher copy the information the student lacks, so no reward or bigger model is needed."
         }
       ],
-      "explanation": "Training costs about $2N$ (forward) + $2N$ (input gradients) + $2N$ (weight gradients) FLOPs per token. LoRA removes the weight-gradient part for frozen weights, giving about $4N$, i.e. about 2/3. Its real win is memory: no FP32 master copy, gradients or Adam states for the 32B frozen weights."
+      "explanation": "RL's Razor (2025) found that forgetting tracks the KL between the fine-tuned and base model measured on the new task, and that on-policy training picks solutions close to the base; SFT on someone else's text can drift far. SDFT and OPSD (January 2026) build an on-policy signal from demonstrations or verified traces: the model with the demonstration in context is the teacher, the student without it samples, and the per-token divergence is minimized on those samples. SDFT beat SFT on new-task accuracy with less forgetting. With a stronger teacher, plain OPD on chat prompts also works (Thinking Machines brought IFEval back to 83% after document mid-training)."
     },
     {
       "id": "M15-q07",
@@ -444,13 +444,14 @@
       "difficulty": 3,
       "ref": "Reasoning-trace SFT",
       "prompt": "You have a strong reasoning teacher (same tokenizer as your student) and a 32B base model you have mid-trained. Design the distillation part of post-training to give the student long chain-of-thought. Compare sequence-level, logit and on-policy distillation, and say which you would use at which point and why.",
-      "reference_answer": "Start with sequence-level distillation: collect diverse prompts (math, code, science, general), have the teacher generate thinking traces, keep only traces whose final answers verify (rejection sampling), decontaminate against benchmarks, and mix in non-thinking examples with the template flag so one model supports both modes. SFT the 32B for about 2 epochs with long max length (32k+), document-masked packing and loss only on assistant tokens. This is cheap to store (text only), works with any teacher, and is what DeepSeek-R1's distilled models and s1/LIMO/OpenThoughts did; R1 found distillation beat RL directly on Qwen2.5-32B. Its weakness is exposure bias: the student only sees teacher prefixes. Logit distillation adds the teacher's full distribution (more bits per token) and needs a shared vocabulary, but storing full distributions is huge (about 524 KB per token for a 262k vocabulary in BF16), so you keep top-k or run the teacher online. After the off-policy SFT stage, run on-policy distillation: the student samples, the teacher scores each token, and the student minimizes per-token reverse KL. This fixes exposure bias and, per Qwen3, reached better AIME than RL at about 1/10 of the GPU hours. The teacher is the ceiling; to exceed it, move on to RL with verifiable rewards or preference tuning with contrast.",
+      "reference_answer": "Start with sequence-level distillation from one consistent teacher (Falcon-H1R found mixing teachers counterproductive), using full reasoning traces from an open-weight or in-house teacher, not summaries from a closed API (summaries are worse training data, and closed labs now block trace harvesting): collect diverse prompts (math, code, science, general), have the teacher generate thinking traces, keep only traces whose final answers verify (rejection sampling), with several verified traces per hard problem, decontaminate against benchmarks, and mix in non-thinking examples with the template flag so one model supports both modes. SFT the 32B for about 2 epochs with long max length (32k+), document-masked packing and loss only on assistant tokens. This is cheap to store (text only), works with any teacher, and is what DeepSeek-R1's distilled models and s1/LIMO/OpenThoughts did; R1 found distillation beat RL directly on Qwen2.5-32B. Its weakness is exposure bias: the student only sees teacher prefixes. Logit distillation adds the teacher's full distribution (more bits per token) and needs a shared vocabulary, but storing full distributions is huge (about 524 KB per token for a 262k vocabulary in BF16), so you keep top-k or run the teacher online. After the off-policy SFT stage, run on-policy distillation: the student samples, the teacher scores each token, and the student minimizes per-token reverse KL. This fixes exposure bias and, per Qwen3, reached better AIME than RL at about 1/10 of the GPU hours. The teacher is the ceiling; to exceed it, move on to RL with verifiable rewards or preference tuning with contrast.",
       "rubric": [
         "Describes sequence-level distillation with verification/rejection sampling and mixing thinking and non-thinking data with the template flag",
         "States that logit distillation needs a shared vocabulary and explains its storage or online-teacher cost",
         "Explains exposure bias and that on-policy distillation trains on student-sampled prefixes with per-token teacher feedback",
         "Gives a sensible order: off-policy SFT first, then on-policy distillation (and RL afterwards to exceed the teacher)",
-        "Mentions practical SFT settings for long traces: long max length, document-masked packing, assistant-only loss"
+        "Mentions practical SFT settings for long traces: long max length, document-masked packing, assistant-only loss",
+        "Chooses the trace source on purpose: one consistent teacher, several verified traces per hard problem, and full traces from an open-weight or in-house teacher rather than closed-API summaries"
       ],
       "explanation": "The usual recipe is off-policy (sequence-level) distillation to install the format and most of the skill, then on-policy distillation to fix exposure bias cheaply, with RL afterwards if you need to go beyond the teacher. Qwen3's strong-to-weak distillation follows this order; in 2026, DeepSeek-V4 and Kimi K3 use on-policy distillation from several RL-trained specialists as the final combining step."
     },
@@ -498,7 +499,7 @@
           "why": "OPD pulls the student toward the teacher; it does not raise the ceiling above the teacher (\"Demystifying On-Policy Distillation\", 2026). To go past the teachers you need more RL."
         }
       ],
-      "explanation": "Two ways to combine specialists: weight merging (free, but task vectors are diluted and interfere) and multi-teacher OPD, $\\mathcal{L} = \\sum_i w_i\\,\\mathrm{KL}(\\pi_\\theta \\Vert \\pi_{E_i})$ on student samples. DeepSeek-V4 distills more than ten specialists with the full-vocabulary KL; Kimi K3 distills 9 experts (3 domains × 3 effort levels) with a clipped per-token log-ratio reward. The price is teacher compute and memory during training; the ceiling is still the teachers."
+      "explanation": "Two ways to combine specialists: weight merging (free, but task vectors are diluted and interfere) and multi-teacher OPD, $\\mathcal{L} = \\sum_i w_i\\,\\mathrm{KL}(\\pi_\\theta \\Vert \\pi_{E_i})$ on student samples. DeepSeek-V4 distills more than ten specialists with the full-vocabulary KL; Kimi K3 distills 9 experts (3 domains × 3 effort levels) with a clipped per-token log-ratio reward. The price is teacher compute and memory during training; the ceiling is still the teachers. Two 2026 refinements: balance the domains (DN-MOPD rescales each domain's signal by its spread, because the more spread-out instruction-following feedback otherwise dominates the update), and use a small set of diverse prompts per domain (16 per domain matched full-data MOPD in OPD II)."
     }
   ]
 }

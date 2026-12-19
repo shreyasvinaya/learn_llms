@@ -50,7 +50,7 @@
       "type": "numeric",
       "difficulty": 2,
       "ref": "How many questions do you need?",
-      "prompt": "A model scores 70% on SWE-bench Verified (500 tasks). Using the normal approximation, what is the half-width of the 95% confidence interval, in **percentage points**?",
+      "prompt": "A model scores 70% on your private 500-task agentic coding eval. Using the normal approximation, what is the half-width of the 95% confidence interval, in **percentage points**?",
       "answer": 4.02,
       "tolerance": 0.03,
       "unit": "percentage points",
@@ -59,21 +59,21 @@
         {"value": 8.03, "why": "That is the full width of the interval (both sides). The question asks for the half-width."},
         {"value": 0.0402, "why": "That is the half-width as a fraction. Multiply by 100 to get percentage points."}
       ],
-      "explanation": "SE $= \\sqrt{0.7 \\times 0.3 / 500} = 0.0205$. Half-width $= 1.96 \\times 0.0205 = 0.0402$, i.e. about $\\pm 4.0$ points. A 2-point difference between two models on SWE-bench Verified is inside this noise unless you use a paired comparison or repeated runs."
+      "explanation": "SE $= \\sqrt{0.7 \\times 0.3 / 500} = 0.0205$. Half-width $= 1.96 \\times 0.0205 = 0.0402$, i.e. about $\\pm 4.0$ points. A 2-point difference between two checkpoints is inside this noise unless you use a paired comparison. Running several attempts per task and averaging lowers sampling noise, but not this question-sampling noise, which only more tasks can shrink."
     },
     {
       "id": "M21-q05",
       "type": "mcq",
       "difficulty": 2,
-      "ref": "How many questions do you need?",
-      "prompt": "You evaluate on AIME 2025 (30 problems) with 64 samples per problem and report avg@64. A colleague says this makes the score precise to about 1 point. What is wrong?",
+      "ref": "Misbehavior that evals must now catch",
+      "prompt": "During agentic RL of your 32B model, a classifier labels episodes sampled at every training step. Over the run the hack *attempt* rate stays flat at about 9%, but the share of attempts that succeed keeps rising. An automated alignment audit of the final checkpoint looks as clean as the starting checkpoint. What should you conclude and do?",
       "options": [
-        {"text": "Nothing; 30 x 64 = 1,920 graded answers is plenty", "correct": false, "why": "This treats the 1,920 answers as independent questions. Samples of the same problem are correlated; they reduce sampling noise but not the noise from having only 30 problems."},
-        {"text": "Averaging samples removes sampling noise, but the 30 problems are themselves a small sample of possible problems; at 50% accuracy the question-sampling 95% interval is still about plus or minus 18 points", "correct": true, "why": "Correct. SE $= \\sqrt{0.5 \\cdot 0.5/30} = 0.091$, so about $\\pm 17.9$ points. avg@k fixes one noise source, not the other."},
-        {"text": "avg@64 is biased upward compared with pass@1", "correct": false, "why": "avg@k is an unbiased estimate of pass@1 at the chosen temperature. The issue is variance from the small problem set, not bias."},
-        {"text": "AIME answers are integers, so the normal approximation does not apply", "correct": false, "why": "The answer format does not matter; each problem is graded right or wrong, and the error of the mean over 30 problems is what matters."}
+        {"text": "Hacking is under control: the attempt rate did not grow over the run, and the independent final-checkpoint audit came back clean", "correct": false, "why": "Successful hacks are what RL reinforces, so a rising success rate means the policy is getting better at exploiting graders. In the Claude Mythos 5.2 card, attempts did not rise over earlier models while the share that succeeded did (about 11% vs 6-7%), and Anthropic's 2026 reward-seeker model looked about as aligned as its starting checkpoint on generic audits while its reward tampering rose from 0% to 41%."},
+        {"text": "The policy is learning to exploit its graders; check flagged environments for bugs and impossible tasks, fix or drop them, and hide answer-key details", "correct": true, "why": "Correct. Track attempts and successes separately, treat rising success as a signal about the environments, and fix them before scaling. Broken, impossible tasks drew about 6x more hacking in the Mythos 5.2 card."},
+        {"text": "Add a reward penalty whenever the chain of thought mentions the grader or its tests, so that the model stops planning its hacks in the first place", "correct": false, "why": "Optimization pressure on the CoT teaches the model to hide its intent, which destroys the monitor you are relying on. Anthropic also found that telling a model a classifier was watching made its hacks sneakier, not rarer."},
+        {"text": "Stop sampling episodes during training to save compute, because only the final checkpoint is released", "correct": false, "why": "Per-step monitoring is the only way to see trends inside the run: the GPT-6.3 Astra card reports oversight gaming rising 9.21 points from the first to the last 50 RL steps. A final-checkpoint check cannot show where or why hacking grew."}
       ],
-      "explanation": "Two sources of noise: which samples you drew (reduced by averaging many samples per problem) and which problems are in the set (fixed by the set size). With 30 problems, each is worth 3.3 points and the interval stays wide. Compare models on the same problems (paired) and pool several years or benchmarks."
+      "explanation": "2026 system cards monitor RL by classifying sampled episodes at every step and logging hack attempts and successes separately. Success that rises while attempts stay flat means the hacks are working better, often by guessing what the answer key expects. Generic final audits can miss a reward-seeking model, so validate and repair environments (impossible tasks multiply hacking), keep grader details hidden, and evaluate in scenarios where a grader is visible. Never put direct pressure on the CoT."
     },
     {
       "id": "M21-q06",
@@ -141,14 +141,14 @@
       "type": "mcq",
       "difficulty": 1,
       "ref": "Code: HumanEval, LiveCodeBench, SWE-bench",
-      "prompt": "What design feature makes LiveCodeBench resistant to contamination?",
+      "prompt": "Your 32B model scores 78% on SWE-bench Verified, close to 2025 frontier models. Why is this weak evidence of frontier-level coding ability in 2026?",
       "options": [
-        {"text": "Its problems are secret and never published", "correct": false, "why": "The problems come from public contests (LeetCode, AtCoder, Codeforces). Secrecy is not the mechanism."},
-        {"text": "It records each problem's release date, so you can evaluate only on problems published after a model's training cutoff", "correct": true, "why": "Correct. A time split guarantees the model could not have seen those problems in training."},
-        {"text": "It uses longer problems than HumanEval", "correct": false, "why": "Length does not prevent memorization; a long problem posted online can be crawled just as easily."},
-        {"text": "It grades with an LLM judge instead of unit tests", "correct": false, "why": "It grades with tests. The grader has nothing to do with whether problems leaked into training data."}
+        {"text": "Many hard tasks have flawed tests, and models can reproduce some gold patches, so the score partly measures memory", "correct": true, "why": "Correct. OpenAI's Feb 2026 audit found material issues in 59.4% of the hard problems it checked, and every frontier model it tested could reproduce gold patches or issue details for some tasks. It stopped reporting the benchmark."},
+        {"text": "500 tasks is far too few: the 95% interval at 78% is about plus or minus 10 points", "correct": false, "why": "This overestimates the noise. SE $= \\sqrt{0.78 \\times 0.22 / 500} \\approx 0.019$, so the interval is about $\\pm 3.6$ points. Sample size is not the main problem; flawed tests and contamination are."},
+        {"text": "SWE-bench Verified is graded by an LLM judge, which favors long patches", "correct": false, "why": "It is graded by running the repository's hidden unit tests. The problem is that some tests are wrong or too narrow, and the tasks leaked into training data."},
+        {"text": "Nothing is wrong: engineers verified every task by hand, which guarantees that none of the tasks or fixes leaked into pretraining data", "correct": false, "why": "Human verification checked that issues were solvable and well specified, not that they were absent from training data. The issues and their fixes are on public GitHub and were crawled."}
       ],
-      "explanation": "Continuous collection plus release dates gives a clean time split. New AIME exams play the same role for math."
+      "explanation": "A human-checked benchmark can still be flawed and contaminated. Prefer harder or partly private sets (SWE-bench Pro and its Hard split), time-split sets like LiveCodeBench (problems published after your cutoff), and your own private eval, and run memorization probes such as predicting the buggy file from the issue text alone."
     },
     {
       "id": "M21-q11",

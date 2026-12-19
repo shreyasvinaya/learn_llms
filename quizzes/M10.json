@@ -210,27 +210,33 @@
     },
     {
       "id": "M10-q08",
-      "type": "numeric",
-      "difficulty": 1,
-      "prompt": "Gemma 2 soft-caps final logits with $c = 30$: $z \\leftarrow c \\tanh(z / c)$. What does a raw logit of $z = 60$ become? Give 2 decimals.",
-      "answer": 28.92,
-      "tolerance": 0.01,
-      "common_errors": [
+      "type": "mcq",
+      "difficulty": 2,
+      "prompt": "Xiaomi's MiMo-V2-Flash report (Jan 2026) compared attention layouts on a 32B dense model (MMLU on the base models, NoLiMa after 32K extension, MRCR after long-context SFT):\n\n| Layout | MMLU | NoLiMa | MRCR |\n|---|---|---|---|\n| All global | 57.3 | 49.7 | 32.5 |\n| SWA 128, no sink | 54.9 | not reported | not reported |\n| SWA 128 + learned sink | 58.3 | 51.2 | 34.4 |\n| SWA 512 + learned sink | 58.3 | 38.5 | 19.6 |\n\nWhich conclusion do these numbers support?",
+      "options": [
         {
-          "value": 30.0,
-          "why": "That is a hard clip. Soft-capping approaches 30 only asymptotically: $30 \\tanh(2) \\approx 28.92$."
+          "text": "Larger windows are safer: pick 512, since it ties the 128 window on MMLU and sees more context.",
+          "correct": false,
+          "why": "This assumes more local context can only help. MMLU ties, but the 512 window fell far behind on both long-context tests (NoLiMa 38.5 vs 51.2, MRCR 19.6 vs 34.4). Short benchmarks could not see the difference."
         },
         {
-          "value": 60.0,
-          "why": "You left the logit unchanged. The cap is applied to every logit; it is close to identity only when $|z| \\ll c$."
+          "text": "Windowed layers cannot match full attention on long context, so all-global is the safe choice.",
+          "correct": false,
+          "why": "The 128-token window with a sink beat all-global attention on NoLiMa and MRCR (and MMLU). A hybrid can match or beat full attention; it depends on the window and the sink."
         },
         {
-          "value": 27.73,
-          "why": "You computed $60 \\tanh(0.5)$, swapping the roles of $z$ and $c$."
+          "text": "The sink makes the tiny window work, and only the long-context tests separate the two windows.",
+          "correct": true,
+          "why": "Correct. Without the sink MMLU drops 3.4 points; with it, the 128 window is the best layout. The 128 and 512 windows tie on MMLU and differ only on NoLiMa and MRCR."
+        },
+        {
+          "text": "The sink only matters for long-context retrieval; short knowledge tests like MMLU do not depend on it.",
+          "correct": false,
+          "why": "The opposite of the data: removing the sink cost 3.4 MMLU points (58.3 to 54.9). A head with a tiny window needs somewhere to put attention mass when nothing in the window is relevant, at any context length."
         }
       ],
-      "explanation": "$30 \\tanh(60/30) = 30 \\tanh(2) = 30 \\cdot 0.964 = 28.92$. Small logits pass nearly unchanged (e.g. $z = 3 \\to 2.99$), large ones are squashed toward $\\pm 30$.",
-      "ref": "Logit soft-capping"
+      "explanation": "Two lessons. (1) A learned per-head sink (a bias in the softmax denominator, as in gpt-oss) is what lets a 128-token window work; gated attention is the other 2026 way to remove the need for a sink. (2) Window size is not monotone: the 512 window tied on MMLU but lost badly on long-context tests. So judge layouts on post-SFT long-context and agentic evals, not on MMLU or perplexity. This is one ablation at 250B tokens, so re-test in your own setting.",
+      "ref": "The late-2026 attention block: RoPE local, NoPE global"
     },
     {
       "id": "M10-q09",
@@ -299,7 +305,7 @@
           "why": "Correct. For $V = 151{,}936$ and $d = 5120$, untying costs 0.78B parameters, 2.4% of a 32B model."
         }
       ],
-      "explanation": "Tie when $Vd$ is a big fraction (small models, big vocabularies); untie when it is small. Google is the notable exception, tying even at 27B-31B.",
+      "explanation": "Tie when $Vd$ is a big fraction (small models, big vocabularies); untie when it is small. Google is the notable exception, tying even at 27B-31B; IBM's Granite 4.1 30B (2026) also ties.",
       "ref": "Tied vs untied embeddings"
     },
     {
@@ -487,7 +493,7 @@
         {
           "text": "Reject it at once: any sliding-window layer always hurts quality, so 2026 models use only full attention.",
           "correct": false,
-          "why": "Too strong. Gemma 4 31B, Olmo 3 32B and Muse Glimmer 30B all ship local:global layouts with 1-4K windows. The point is to test on the right tasks, not to ban windows."
+          "why": "Too strong. Gemma 4 31B, Olmo 3 32B and Muse Glimmer 30B ship local:global layouts with 1-4K windows, Amazon's agentic Ergo (Dec 2026) ships 512-token windows, and MiMo-V2-Flash's 128-token window with sinks beat all-global attention on long-context tests. The point is to test on the right tasks, not to ban windows."
         },
         {
           "text": "Adopt it, but add QK-norm and z-loss, because the quality risk of KV savings is a training-stability problem.",
@@ -495,7 +501,7 @@
           "why": "QK-norm and z-loss fix logit growth, not lost long-range information. The agentic penalty comes from what the attention layout can see, not from instability."
         }
       ],
-      "explanation": "Short-context perplexity and knowledge benchmarks barely depend on long-range attention, so they cannot rank layouts for long-context agentic use. Mistral Large 4's report calls the gap the \"agentic penalty\": SWE-bench Verified fell going from full attention to sliding windows and fell again with cross-layer KV sharing. MiniMax-M2 saw RULER-128K CWE drop from 90 to 72 with a sliding-window hybrid at equal MMLU (85.5 vs 85.6). Evaluate after SFT, at the target context, on the target kind of task.",
+      "explanation": "Short-context perplexity and knowledge benchmarks barely depend on long-range attention, so they cannot rank layouts for long-context agentic use. Mistral Large 4's report calls the gap the \"agentic penalty\": SWE-bench Verified fell going from full attention to sliding windows and fell again with cross-layer KV sharing. MiniMax-M2 saw RULER-128K CWE drop from 90 to 72 with a sliding-window hybrid at equal MMLU (85.5 vs 85.6). Evaluate after SFT, at the target context, on the target kind of task. The 2026 evidence cuts both ways (MiMo-V2-Flash, Ergo): the verdict depends on window size, sinks and positions, which is why you test instead of assume.",
       "ref": "Picking an architecture for your 30-40B model"
     }
   ]

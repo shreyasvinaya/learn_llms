@@ -285,7 +285,7 @@
         {
           "text": "Mix both teachers' traces for every question, because more teachers always give more diversity.",
           "correct": false,
-          "why": "OpenThoughts found that a few good sources beat many. Mixing is not automatically better; measure it."
+          "why": "Mixing is not automatically better. OpenThoughts found that a few good sources beat many, and Falcon-H1R (2026) found that mixing teachers across domains raised output entropy and lowered scores. Measure it."
         },
         {
           "text": "Use Teacher B only if it is smaller, because smaller teachers write shorter traces.",
@@ -293,7 +293,7 @@
           "why": "Size and trace length are not the selection rule. The rule is: measure the student's performance after SFT on each teacher's traces."
         }
       ],
-      "explanation": "OpenThoughts ran over 1,000 experiments: a better model is not always a better teacher (QwQ-32B beat DeepSeek-R1 as a teacher), sampling many answers per question helps, few good question sources beat many, and difficulty filtering by LLM labels or response length works."
+      "explanation": "OpenThoughts ran over 1,000 experiments: a better model is not always a better teacher (QwQ-32B beat DeepSeek-R1 as a teacher), sampling many answers per question helps, few good question sources beat many, and difficulty filtering by LLM labels or response length works. Falcon-H1R (2026) confirmed several of these: one teacher beat a mix, 12 solutions per problem beat 4 or 8, and up-weighting hard problems helped. Pick the teacher by small student runs."
     },
     {
       "id": "D10-q11",
@@ -353,7 +353,7 @@
           "why": "Tulu 3's ablation shows safety data mainly moves the safety score, with little effect on other skills. The real risk here is over-refusal."
         }
       ],
-      "explanation": "Pair harmful and adversarial prompts (refusal or safe completion) with borderline prompts that get helpful answers. Add noncompliance data (CoCoNot) for requests the model cannot fulfill. Write refusals briefly, in the model's normal voice."
+      "explanation": "Pair harmful and adversarial prompts (refusal or safe completion) with borderline prompts that get helpful answers. Add noncompliance data (CoCoNot) for requests the model cannot fulfill. Write refusals briefly, in the model's normal voice. Then re-check after every later stage: on Tulu 3 8B, harmful-prompt refusal fell from 91.5% after SFT to 68.1% after DPO and RLVR."
     },
     {
       "id": "D10-q13",
@@ -400,28 +400,33 @@
     },
     {
       "id": "D10-q15",
-      "type": "numeric",
+      "type": "mcq",
       "difficulty": 2,
-      "ref": "Worked example: Tulu 3's thresholds",
-      "prompt": "Under Tulu 3's rule, a training dataset is flagged as contaminated for an eval if **more than** 2% of the eval's instances overlap with it. For MATH-500 (500 problems), what is the smallest number of overlapping test problems that flags the dataset?",
-      "answer": 11,
-      "tolerance": 0.001,
-      "unit": "problems",
-      "common_errors": [
+      "ref": "Closed-model traces: valuable, and off limits",
+      "prompt": "You are building reasoning SFT data for a 32B model you will release with open weights. An engineer points out that full reasoning traces make much better distillation data than summaries, and proposes a plan that uses a closed frontier API. Which plan is right?",
+      "options": [
         {
-          "value": 10,
-          "why": "10 is exactly 2%. The rule is 'more than 2%', so 10 does not flag the dataset; 11 does."
+          "text": "Collect full reasoning traces from the closed API: Anthropic measured 80.4% vs 71.8% on SWE-bench Verified for full traces vs summaries, so the gain is worth it.",
+          "correct": false,
+          "why": "The measurement is real, but it is the reason labs now forbid and block this. Using closed-model outputs as training data breaks the terms of service, is detected and attributed by name, and the reasoning is protected against extraction."
         },
         {
-          "value": 1,
-          "why": "One overlap should be removed at the instance level, but the dataset-level rule needs more than 2% of the eval, which is 11 of 500."
+          "text": "Generate traces with an open teacher, but use the closed model as the judge or reward model that filters them, since no closed-model text enters the training set.",
+          "correct": false,
+          "why": "A judge's scores are also closed-model outputs that shape your model. Anthropic reported that one distillation campaign used Claude's rubric grading as a reward model for RL. Do not use closed models as judges or reward models either."
         },
         {
-          "value": 100,
-          "why": "You used 20% instead of 2%. 0.02 x 500 = 10, so more than that is 11."
+          "text": "Use open-weight teachers whose licenses allow distillation, or your own checkpoints, for both traces and judging.",
+          "correct": true,
+          "why": "Correct. Full traces are valuable, so get them from teachers you may legally use. Closed-model outputs are off limits as data, judges and rewards, and the channel is closing technically."
+        },
+        {
+          "text": "Train on the closed model's visible reasoning summaries instead, because summaries were the better distillation data in both labs' studies.",
+          "correct": false,
+          "why": "Both labs found the reverse after SFT: exact traces beat summaries. Summaries only won after RL at lower inference budgets in OpenAI's study. And summaries are still closed-model outputs."
         }
       ],
-      "explanation": "0.02 x 500 = 10; more than 10 means 11. The dataset-level threshold decides whether to drop a whole source; the individual overlapping training examples should always be removed, even below the threshold."
+      "explanation": "Anthropic (Oct 2026) and OpenAI (Nov 2026) both found that exact reasoning traces are better distillation data than summaries after SFT. That is why both now protect reasoning, ban accounts and name labs that extract it (Anthropic named DeepSeek, Moonshot and MiniMax in Feb 2026, including rubric grading used as an RL reward model). For a releasable model, take traces and judgments from open-weight teachers whose licenses allow it, or from your own checkpoints."
     },
     {
       "id": "D10-q16",

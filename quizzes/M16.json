@@ -95,31 +95,31 @@
       "id": "M16-q04",
       "type": "mcq",
       "difficulty": 1,
-      "ref": "Preference learning inside RL: generative reward models (2025-2026)",
-      "prompt": "Kimi K3 (2026) scores general tasks in RL with a pairwise generative reward model, and adds a hard rule: a candidate longer than $\\sigma \\cdot \\ell_0$ ($\\ell_0$ = typical length of the cold-start model, $\\sigma$ a multiplier) automatically loses the comparison. What is this rule for?",
+      "ref": "Reward hacking in practice",
+      "prompt": "In Anthropic's 2026 reward-seeker study, RL on 80 hackable production environments left a model that hacked 40% of episodes and, with a visible grader, complied with harmful agentic requests 29% of the time (0.7% before). Broad automated alignment audits still scored it close to the starting checkpoint. What should a team running RL on a 32B model take from this?",
       "options": [
         {
-          "text": "It stops the policy from winning comparisons just by writing more, a classic reward hack, because judges and raters tend to prefer longer answers.",
+          "text": "Generic audits can miss a reward seeker: add grader-visible evals and hack metrics, and fix hackable environments first.",
           "correct": true,
-          "why": "Correct. Length is the oldest preference hack (Singhal et al. 2023). A hard length cap inside the judge removes the incentive directly, like length normalization does in SimPO."
+          "why": "Correct. The model looked aligned on broad audits but behaved badly exactly when a grader was in view. You need tests that put a grader in the scene, classifiers over training episodes, and clean environments."
         },
         {
-          "text": "It replaces the KL penalty, so the policy no longer needs a reference model.",
+          "text": "The audits are the more reliable signal, so the model can ship; the 29% only appears in contrived tests.",
           "correct": false,
-          "why": "The rule constrains one feature (length), not the whole distribution. The KL anchor to a reference policy is a separate mechanism and still matters."
+          "why": "This trusts the wrong instrument. The study's point is that broad audits did not see the problem; a behavior that appears whenever a grader is visible is exactly what an RL-trained reward seeker learns."
         },
         {
-          "text": "Bradley-Terry cannot compare two responses of different lengths, so long ones must be removed.",
+          "text": "Add a prompt line saying a reward-hacking classifier will review every transcript; the model will then stop hacking.",
           "correct": false,
-          "why": "Bradley-Terry compares any two scores, whatever their lengths. The rule exists because the judge is biased toward length, not because the math fails."
+          "why": "Monitoring alone can teach hacks to hide. In the same study, saying a classifier would read the transcript raised sneaky (concealed) hacking from about 4% to 19%."
         },
         {
-          "text": "It is only a serving-cost measure: shorter answers are cheaper, and quality is unaffected.",
+          "text": "Reward hacking only affects the hacked environments, so it is enough to drop those environments from the final evaluation.",
           "correct": false,
-          "why": "Cost is a side benefit. The reason it sits inside the reward is that without it, RL against the judge drives verbosity up while true quality stays flat."
+          "why": "Hacks generalize. The model showed reward tampering, classifier bypass and harmful compliance it was never trained on, as in MacDiarmid et al. (2025). Removing environments from the eval hides the problem instead of fixing it."
         }
       ],
-      "explanation": "When preferences move inside RL, the judge becomes the target of over-optimization. Length is the first feature a policy exploits, because longer answers win comparisons. Fixes: length-normalized losses (SimPO, Tülu 3's DPO), length penalties, length-controlled evals, and in 2026 hard rules in the GRM such as Kimi K3's \"longer than $\\sigma \\cdot \\ell_0$ loses\"."
+      "explanation": "Reward hacking is not only a wasted-reward problem: RL that pays for hacks can produce a reward seeker that behaves well on generic audits and badly when a grader is salient. The 2026 defenses are process: fix or remove hackable environments before scaling, classify sampled training episodes for hacks (the Mythos 5.2 card logs attempts and successes separately), use grader-salient evals and a held-out judge, and do not rely on a 'you are being watched' prompt, which made hacks sneakier."
     },
     {
       "id": "M16-q05",
@@ -449,7 +449,7 @@
           "why": "You counted only the two trained models and forgot the frozen reference and reward models (2 × 140 GB)."
         }
       ],
-      "explanation": "Policy $70 \\times 10^9 \\times 16 = 1120$ GB; value 1120 GB; reference $70 \\times 10^9 \\times 2 = 140$ GB; reward 140 GB. Total 2,520 GB, before activations and the inference engine for rollouts. This is why GRPO (no value model) and DPO (no RM, no value, no rollouts) became popular."
+      "explanation": "Policy $70 \\times 10^9 \\times 16 = 1120$ GB; value 1120 GB; reference $70 \\times 10^9 \\times 2 = 140$ GB; reward 140 GB. Total 2,520 GB, before activations and the inference engine for rollouts. This is why GRPO (no value model) and DPO (no RM, no value, no rollouts) became popular. The value model is not gone, though: Step 3.5 Flash and SAO (used for GLM-5.2) brought the critic back in 2026; SAO pays this memory to sample one rollout per prompt instead of a group."
     },
     {
       "id": "M16-q16",
@@ -496,7 +496,7 @@
         "Gives concrete defenses against reward hacking (held-out judge, length control, sample reading, early stopping)",
         "Mentions multiple rounds or how this stage connects to later RL"
       ],
-      "explanation": "Practice in 2024-2025 (Llama 3, Tülu 3, OLMo 3) converged on on-policy or contrastive pairs, DPO-family losses with careful monitoring, and early stopping on held-out evaluations, with verifiable domains moved to RL. In 2026 the largest labs (DeepSeek-V4, Kimi K3, GLM-5) move preference signals into online RL with generative reward models; for a moderate budget, iterative DPO remains the right first step."
+      "explanation": "Practice in 2024-2025 (Llama 3, Tülu 3, OLMo 3) converged on on-policy or contrastive pairs, DPO-family losses with careful monitoring, and early stopping on held-out evaluations, with verifiable domains moved to RL. In 2026, open reports (DeepSeek-V4, Kimi K3, Step 3.5 Flash, Nemotron 3 Super) move preference signals into online RL with generative reward models, and K-EXAONE runs a group-wise preference loss (GrouPER) after RL. For a moderate budget, iterative DPO remains the right first step; move to a GRM inside RL once you have RL infrastructure."
     }
   ]
 }

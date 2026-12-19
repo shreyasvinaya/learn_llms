@@ -290,31 +290,31 @@
       "id": "M05-q11",
       "type": "mcq",
       "difficulty": 2,
-      "ref": "Multilingual fertility",
-      "prompt": "Your tokenizer has fertility 1.3 tokens/word in English and 5.2 tokens/word in Hindi. What is NOT a consequence for Hindi users and training?",
+      "ref": "Pre-tokenization regex",
+      "prompt": "Your byte-level BPE tokenizer uses a GPT-4-style pre-tokenization regex. Even with a 1M-entry vocabulary, it never learns a single token for the very common string \" of the\". K-EXAONE (2026) uses SuperBPE, which does learn such tokens. What is the reason, and what does SuperBPE change?",
       "options": [
         {
-          "text": "The model's weights for Hindi are quantized to lower precision.",
+          "text": "The regex starts a new chunk at each space and merges never cross chunk boundaries; SuperBPE first learns ordinary subwords with whitespace pre-tokenization, then keeps merging without the whitespace split, so late merges can form multi-word tokens.",
           "correct": true,
-          "why": "Correct — this is NOT a consequence. Fertility affects sequence length, cost and context, not the numeric precision of any weights."
+          "why": "Correct. Pre-tokenization, not vocabulary size, is the hard limit. SuperBPE's two-stage curriculum lifts the whitespace split only after a transition point, so the subword vocabulary stays intact and the remaining merges become superwords."
         },
         {
-          "text": "The same 32k-token context window holds about 4x fewer Hindi words.",
+          "text": "\" of the\" is not frequent enough; SuperBPE weights pair counts by document length so that common phrases win more merges.",
           "correct": false,
-          "why": "This IS a consequence: context is counted in tokens, so higher fertility means fewer words fit."
+          "why": "Frequency is not the problem: \" of the\" is among the most frequent strings in English. No count can produce the merge, because the two words are in different pre-tokenization chunks."
         },
         {
-          "text": "API users pay about 4x more per Hindi sentence when billed per token.",
+          "text": "Byte-level BPE cannot represent spaces inside a token; SuperBPE switches to a character-level base vocabulary that can.",
           "correct": false,
-          "why": "This IS a consequence; per-token billing makes high-fertility languages more expensive (the 'tokenization premium')."
+          "why": "Tokens like \" the\" already contain a space byte, and byte-level BPE can represent any byte string. The limit is the regex split, and SuperBPE keeps BPE's byte-level base."
         },
         {
-          "text": "Each Hindi word needs about 4x more sequential decoding steps to generate.",
+          "text": "Multi-word tokens are learned but then pruned by a Unigram step; SuperBPE turns off the pruning.",
           "correct": false,
-          "why": "This IS a consequence: one forward pass produces one token, so more tokens per word means more steps."
+          "why": "This mixes up BPE and Unigram. BPE has no pruning step; it only adds merges, and a merge across chunks is never even counted."
         }
       ],
-      "explanation": "Fertility multiplies everything counted in tokens: context length, compute per word, generation latency and per-token cost. Petrov et al. found up to 15x differences between languages. The fix is to include enough of the language in the tokenizer's training sample and give it vocabulary (Llama 3 added 28k non-English tokens)."
+      "explanation": "BPE counts pairs only inside pre-tokenization chunks, and the GPT-2/GPT-4 regexes start a new chunk before each space-led word. So \" of\" and \" the\" can never merge, at any vocabulary size. SuperBPE (Liu et al., 2025) trains in two stages: ordinary BPE with whitespace pre-tokenization up to a transition vocabulary size, then more merges without the whitespace split. At a fixed 200k vocabulary it used up to 33% fewer tokens. K-EXAONE (January 2026) shipped it in a released model, with about 20% of a 150K vocabulary as superwords."
     },
     {
       "id": "M05-q12",
@@ -382,7 +382,7 @@
       "difficulty": 3,
       "ref": "Vocabulary size trade-offs",
       "prompt": "You are designing the tokenizer for a 32B dense model that must be strong in English, code and about 20 other languages, trained on about 15T tokens. Propose an algorithm, a vocabulary size, a pre-tokenization policy (including numbers) and a plan to validate the tokenizer before pretraining. Justify each choice with the trade-offs.",
-      "reference_answer": "Use byte-level BPE (as Llama 3, Qwen3, DeepSeek-V3, gpt-oss do): 256-byte base, so no unknown tokens, mature fast tooling. Vocabulary about 128k-160k (or up to ~200k if the 20 languages matter a lot): at d≈5,120 a 150k vocabulary costs ~0.78B parameters per matrix (~1.6B untied, ~5% of 32B) and ~2% of forward FLOPs, but gives much better compression on code and non-English text; Tao et al. show the optimal vocabulary grows with compute, and 32k is far too small at this scale. Pad the embedding to a multiple of 128. Pre-tokenization: a GPT-4/Llama 3-style regex — letters with optional leading space/punctuation, contractions, separate handling of newlines and whitespace runs (so code indentation becomes few tokens), and numbers as 1-3 digit chunks or single digits; consider right-aligned grouping or single digits and test arithmetic on a small ablation, since left-to-right 3-digit groups misalign place value. Reserve special tokens now: document boundary, chat roles, tool calls, thinking delimiters, FIM, plus a few hundred unused ids; ensure user text cannot produce them. Train the tokenizer on a sample of the actual pretraining mixture, upweighting the target languages and code. Validate: round-trip on arbitrary Unicode; bytes/token and fertility per language and per domain against a reference tokenizer (e.g. Llama 3, Qwen3); count each token id over the tokenized corpus and remove near-zero ones (glitch-token risk); small-model ablations (e.g. 1B on 100B tokens) comparing BPB and downstream scores across 2-3 candidate tokenizers.",
+      "reference_answer": "Use byte-level BPE (as Llama 3, Qwen3, DeepSeek-V3, gpt-oss do): 256-byte base, so no unknown tokens, mature fast tooling. Vocabulary about 128k-160k (or up to ~200k if the 20 languages matter a lot): at d≈5,120 a 150k vocabulary costs ~0.78B parameters per matrix (~1.6B untied, ~5% of 32B) and ~2% of forward FLOPs, but gives much better compression on code and non-English text; Tao et al. show the optimal vocabulary grows with compute, and 32k is far too small at this scale. Pad the embedding to a multiple of 128. A SuperBPE-style second stage (superword tokens across spaces, shipped in K-EXAONE in 2026) is an option for extra compression, but ablate it first. Pre-tokenization: a GPT-4/Llama 3-style regex — letters with optional leading space/punctuation, contractions, separate handling of newlines and whitespace runs (so code indentation becomes few tokens), and numbers as 1-3 digit chunks or single digits; consider right-aligned grouping or single digits and test arithmetic on a small ablation, since left-to-right 3-digit groups misalign place value. Reserve special tokens now: document boundary, chat roles, tool calls, thinking delimiters, FIM, plus a few hundred unused ids; ensure user text cannot produce them. Train the tokenizer on a sample of the actual pretraining mixture, upweighting the target languages and code. Validate: round-trip on arbitrary Unicode; bytes/token and fertility per language and per domain against a reference tokenizer (e.g. Llama 3, Qwen3); count each token id over the tokenized corpus and remove near-zero ones (glitch-token risk); small-model ablations (e.g. 1B on 100B tokens) comparing BPB and downstream scores across 2-3 candidate tokenizers.",
       "rubric": [
         "Chooses byte-level BPE (or SentencePiece with byte fallback) and explains the no-unknown-token benefit",
         "Picks a vocabulary in roughly the 100k-260k range and justifies it with compression vs embedding/output-head cost, ideally with a parameter estimate",
@@ -411,26 +411,26 @@
       "id": "M05-q16",
       "type": "numeric",
       "difficulty": 1,
-      "ref": "Next-token prediction as cross-entropy",
-      "prompt": "A model outputs the uniform distribution over Llama 3's vocabulary of $V = 128{,}256$ tokens. What is its cross-entropy loss in nats per token, as `F.cross_entropy` would report it?",
-      "answer": 11.7618,
-      "tolerance": 0.01,
-      "unit": "nats",
+      "ref": "Characters, words, subwords",
+      "prompt": "A tokenizer refresh raises your average compression from 3.5 to 4.55 bytes per token on your corpus (30% more bytes per token). By what percentage does the token count of the same corpus fall?",
+      "answer": 23.08,
+      "tolerance": 0.02,
+      "unit": "%",
       "common_errors": [
         {
-          "value": 16.969,
-          "why": "You used $\\log_2$, which gives bits. `F.cross_entropy` uses the natural log, so the answer is $\\ln V$."
+          "value": 30,
+          "why": "A 30% rise in bytes per token is not a 30% fall in tokens. Tokens = bytes / (bytes per token), so the count is multiplied by $1/1.3 \\approx 0.769$, a 23.1% fall."
         },
         {
-          "value": 5.108,
-          "why": "You used $\\log_{10}$. Cross-entropy in PyTorch uses the natural log."
+          "value": 76.92,
+          "why": "That is the new token count as a percentage of the old one ($1/1.3$). The question asks for the reduction, $1 - 1/1.3$."
         },
         {
-          "value": 128256,
-          "why": "That is the perplexity of the uniform model, $e^{\\ln V} = V$, not the loss."
+          "value": 1.05,
+          "why": "You subtracted the two compression ratios (4.55 - 3.5). The token count scales with the inverse of bytes per token."
         }
       ],
-      "explanation": "Uniform gives every token probability $1/V$, so the loss is $-\\ln(1/V) = \\ln 128{,}256 \\approx 11.76$ nats. Its perplexity is exactly $V$."
+      "explanation": "For a fixed corpus of $B$ bytes, the token count is $B / r$, where $r$ is bytes per token. Raising $r$ from 3.5 to 4.55 multiplies the count by $3.5/4.55 = 1/1.3 \\approx 0.769$, so it falls by about 23.1%. This is how to read claims such as K-EXAONE's \"about 30% better bytes per token\": at a fixed token budget the model sees 30% more text, and a fixed corpus becomes about 23% fewer tokens."
     },
     {
       "id": "M05-q17",

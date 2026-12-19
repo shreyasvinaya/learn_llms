@@ -439,7 +439,7 @@
       "difficulty": 2,
       "ref": "Synthetic long-context tasks",
       "prompt": "Compare natural long documents and synthetic long-context tasks as sources of long-context training signal. Why do synthetic tasks help so much per token, what are their two main risks, and how would you combine the two?",
-      "reference_answer": "Natural long documents (books, repos, papers) give realistic text, but the long-range signal is sparse: most tokens can be predicted from nearby context, so only a few tokens need information from tens of thousands of tokens back, and the gradient toward using far context is small. Synthetic tasks make that dependency explicit and dense: the answer requires a detail placed anywhere in the context (IN2), information spread over several chunks (Llama 3 chunk QA, hierarchical summarization), cross-file code dependencies, or aggregation over the whole input (CWE, REX in OLMo 3). That is why very little helps: Llama 3 mixed about 0.1% synthetic long-context data into SFT. Risks: (1) template overfitting: the model learns the task format (e.g. passkey retrieval) and scores well on matching benchmarks without general long-context use; (2) locality: generators see chunks shorter than the target context, so questions often depend on one local chunk and do not teach real long-range use; also the synthetic text can be unnatural. Combination: use natural long documents, upsampled per source, as the bulk of the long-context stage with plenty of short data, and add a small, diverse set of synthetic tasks (different formats, multi-chunk questions) in the extension stage or SFT; evaluate on held-out task types (HELMET, NoLiMa-style) to check that gains are not just template matching.",
+      "reference_answer": "Natural long documents (books, repos, papers) give realistic text, but the long-range signal is sparse: most tokens can be predicted from nearby context, so only a few tokens need information from tens of thousands of tokens back, and the gradient toward using far context is small. Synthetic tasks make that dependency explicit and dense: the answer requires a detail placed anywhere in the context (IN2), information spread over several chunks (Llama 3 chunk QA, hierarchical summarization), cross-file code dependencies, or aggregation over the whole input (CWE, REX in OLMo 3). That is why very little helps: Llama 3 mixed about 0.1% synthetic long-context data into SFT. Risks: (1) template overfitting: the model learns the task format (e.g. passkey retrieval) and scores well on matching benchmarks without general long-context use; (2) locality: generators see chunks shorter than the target context, so questions often depend on one local chunk and do not teach real long-range use; also the synthetic text can be unnatural. Combination: use natural long documents, upsampled per source, as the bulk of the long-context stage with plenty of short data, and add a small, diverse set of synthetic tasks (different formats, multi-chunk questions) in the extension stage or SFT. Beam (2026) is a concrete example: its 512K stage was 50% natural long data (books, papers, repos), 15% synthetic long-context QA and 35% recall data. Joining related synthetic text into one long document (megadocs: all rephrases of one source document joined together) is a middle ground that helped long-context loss most. Evaluate on held-out task types (HELMET, NoLiMa-style) to check that gains are not just template matching.",
       "rubric": [
         "Explains that natural long documents give sparse long-range signal because most tokens are predictable from local context.",
         "Explains that synthetic tasks make long-range dependencies dense or required, with at least one concrete example (IN2, chunk QA, summarization, repo code, CWE/REX).",
@@ -447,36 +447,36 @@
         "Names a second risk such as locality of generated questions or unnatural text.",
         "Proposes a combination: natural data as the bulk, a small diverse share of synthetic tasks, and evaluation on held-out task types."
       ],
-      "explanation": "Natural data is realistic but sparse in long-range dependencies; synthetic tasks are dense but narrow. Recipes use natural long data as the base and a small, diverse amount of synthetic tasks, then check generalization on held-out benchmarks."
+      "explanation": "Natural data is realistic but sparse in long-range dependencies; synthetic tasks are dense but narrow. Recipes use natural long data as the base and a small, diverse share of synthetic tasks (Llama 3: about 0.1% of SFT; Beam: 15% of its 512K stage), then check generalization on held-out benchmarks."
     },
     {
       "id": "D09-q18",
       "type": "mcq",
       "difficulty": 2,
-      "prompt": "Nemotron 3 Nano (Dec 2025) first ran its long-context phase on batches made only of 512K-token sequences. What did NVIDIA observe, and what did they change?",
+      "prompt": "NVIDIA's Nemotron 3 models all extend to very long context at the end of pretraining. Nano first tried batches of only 512K-token sequences; Super first trained 34B tokens of 1M-token sequences only. Both then changed the recipe, and Ultra (2026) built the change in from the start: 92% of steps at 1M and 8% at 4K, with the math and code SFT-style data placed only in the 4K steps. What problem does this pattern fix, and why does it work?",
       "options": [
         {
-          "text": "Long-context scores collapsed, so they dropped the 512K stage and relied on YaRN at inference instead.",
-          "correct": false,
-          "why": "The long-context phase worked; the side effect was on short-context scores. The model reports RULER up to 1M after this phase, so the long stage was kept, not replaced by inference-time scaling."
-        },
-        {
-          "text": "Short-context scores dropped a little, so they trained on a mixture of 512K and 4K sequences, which improved both short- and long-context scores.",
+          "text": "Long-only phases cost a little short-context skill (math for Super). Short sequences that carry the data short benchmarks depend on keep the model on that distribution while the 1M steps teach long-range use.",
           "correct": true,
-          "why": "Correct. Keeping short sequences in the long phase protects short-context skill. It matches ProLong (37% short) and OLMo 3 Longmino (66% short)."
+          "why": "Correct. Any long-only phase shifts the model away from the short distribution that most benchmarks use. Nano's 512K+4K mix improved both short and long scores, Super's alternating 1M/4K stage reduced a small math regression, and Ultra put the math and code data in the 4K steps. It is the same rule as ProLong (37% short) and OLMo 3 Longmino (66% short)."
         },
         {
-          "text": "Nothing changed on short tasks, because short skills are fixed after pretraining; they only added more synthetic retrieval data.",
+          "text": "Long-context scores collapsed at 1M, so the 4K steps are needed to teach retrieval, a skill the model can only learn at short sequence lengths and then transfer to 1M.",
           "correct": false,
-          "why": "Short-context skill is not frozen: any long-only phase shifts the model. Synthetic retrieval was only 1% of their blend; the fix was mixing sequence lengths."
+          "why": "The long phase worked (Ultra base still scores 76.8 on RULER at 1M). The side effect was on short-context scores. Retrieval learned at short length does transfer, but the 4K steps are there to protect short skills, not to teach long ones."
         },
         {
-          "text": "Training became unstable, so they removed document masking to let 512K rows attend across documents.",
+          "text": "The 4K steps exist only to save compute: attention cost grows with sequence length, so mixing in short steps makes the phase cheaper with no effect on quality.",
           "correct": false,
-          "why": "Removing document masking does not address short-context loss, and attending across unrelated packed documents is noise (Zhao et al., ProLong). The reported issue and fix were about sequence-length mix."
+          "why": "This confuses a side benefit with the reason. NVIDIA added the 4K sequences after seeing short-context (math) regressions, and Ultra placed math and code data specifically in the 4K steps to keep those scores. Cost is not why the data was split this way."
+        },
+        {
+          "text": "Math and code documents are too short to fill a 1M row, so they cannot be used in the long phase at all; the 4K steps are just where leftover data goes.",
+          "correct": false,
+          "why": "With packing, short documents can fill a 1M row (80% of Super's long-phase blend was downscaled Phase-2 pretraining data). NVIDIA reports that putting math and code only in the 4K steps worked best for short-benchmark scores: a choice, not a packing limit."
         }
       ],
-      "explanation": "Nemotron 3 Nano's 121B-token long phase mixed 512K and 4K sequences (blend: 20% long-document QA, 1% synthetic retrieval, 79% Phase-2 pretraining data) after a 512K-only attempt hurt short-context scores. The general rule since ProLong: keep short, high-quality data in every long-context stage.",
+      "explanation": "Nemotron 3 Nano (Dec 2025) saw short-context scores drop with 512K-only batches and moved to a 512K+4K mix; Super (Apr 2026) trained 34B tokens at 1M, then 17B alternating 1M and 4K to reduce a small math regression; Ultra (Jun 2026) ran 33B tokens with 92% of steps at 1M and 8% at 4K, and put math and code SFT-style data only in the 4K steps. The rule since ProLong: keep short, high-quality data in every long-context stage, because a long-only phase drifts away from what short benchmarks measure.",
       "ref": "How frontier labs do it"
     }
   ]

@@ -466,7 +466,37 @@
           "why": "That would be sigmoid attention, a different design. Gated attention keeps softmax attention and adds an elementwise sigmoid gate on its output."
         }
       ],
-      "explanation": "Attention sinks are a learned way to 'do nothing' under the constraint that softmax weights sum to 1. Two 2025-2026 fixes give heads an explicit way instead: a learned sink logit in the denominator (weights on real keys can sum to less than 1) or an output gate after attention (the head's output can be scaled to near 0). Qiu et al. report that the gate also removes massive activations (max activation about 1,053 → 94) and improves perplexity."
+      "explanation": "Attention sinks are a learned way to 'do nothing' under the constraint that softmax weights sum to 1. Two 2025-2026 fixes give heads an explicit way instead: a learned sink logit in the denominator (weights on real keys can sum to less than 1) or an output gate after attention (the head's output can be scaled to near 0). Qiu et al. report that the gate also removes massive activations (max activation about 1,053 → 94) and improves perplexity. Reflection's Beam report (2026) tried attention sinks and a headwise gate (one scalar per head) and kept the elementwise gate (one value per channel), which did better against gradient spikes and for long-context modeling. The two fixes also differ for kernels: the sink logit changes the softmax, so the attention kernel must support it (FlashAttention-4 takes it as `learnable_sink`), while the gate multiplies the kernel's output and works with any kernel."
+    },
+    {
+      "id": "M06-q18",
+      "type": "mcq",
+      "difficulty": 3,
+      "ref": "Scaling with context length",
+      "prompt": "A model is trained at 4k context. At 128k context, a retrieval head that picked one key cleanly at 4k now spreads its weight almost evenly. The scores are already divided by $\\sqrt{d_k}$ and use QK-norm. Which change targets this failure most directly?",
+      "options": [
+        {
+          "text": "Multiply the logits by a factor that grows with context length, such as $s \\log n$ (Scalable-Softmax).",
+          "correct": true,
+          "why": "Correct. With $n$ keys, one key needs a score margin of about $\\ln(n-1)$ to keep weight 0.5: 8.3 at 4k, 11.8 at 128k. A logit multiplier that grows with length supplies the extra margin, so the head stays sharp."
+        },
+        {
+          "text": "Divide by $d_k$ instead of $\\sqrt{d_k}$ so the logits are better normalized.",
+          "correct": false,
+          "why": "This mixes up the two scales. The $d_k$ factor deals with head size, not number of keys, and a larger divisor makes the logits smaller, so the softmax gets even flatter."
+        },
+        {
+          "text": "Remove QK-norm, because it is what limits the logits at long context.",
+          "correct": false,
+          "why": "QK-norm protects against logit growth during training, and removing it gives up that stability. Beam kept QK-norm *and* its learnable gains (removing the gains hurt extrapolation), and added a separate length-dependent logit scale for length extrapolation."
+        },
+        {
+          "text": "Add a learned sink logit so the head can put its spare weight on the sink.",
+          "correct": false,
+          "why": "A sink lets a head attend to nothing. It does not make the head sharper on the one key it needs; the margin problem from $n-1$ competing keys stays."
+        }
+      ],
+      "explanation": "The $1/\\sqrt{d_k}$ scale makes the score variance independent of head size, but the softmax denominator still grows with the number of keys. For one key with margin $\\Delta$ over $n-1$ equal keys, its weight is $e^{\\Delta}/(e^{\\Delta}+n-1)$, so the needed margin grows like $\\ln n$. Scalable-Softmax multiplies the query by $s\\log n$; Beam (Reflection, 2026) multiplies logits by $(1+p/2048)^{0.1}$ at query position $p$ (1.33 at 32k, 1.52 at 128k) to improve length extrapolation."
     }
   ]
 }

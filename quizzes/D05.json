@@ -29,7 +29,7 @@
           "why": "This mixes up two separate filters. The fastText classifier does not use KenLM perplexity, and DCLM found the classifier beat perplexity filtering (30.2 vs 29.0 CORE at 1B)."
         }
       ],
-      "explanation": "A binary classifier estimates how much a page looks like the positives versus random web text, so choosing positives chooses the target distribution. DCLM compared targets with controlled training runs; OH-2.5 + ELI5 (clear, question-answering explanations) selected the top 10% of heuristically filtered Common Crawl, which trained the best 7B model."
+      "explanation": "A binary classifier estimates how much a page looks like the positives versus random web text, so choosing positives chooses the target distribution. DCLM compared targets with controlled training runs; OH-2.5 + ELI5 (clear, question-answering explanations) selected the top 10% of heuristically filtered Common Crawl, which trained the best 7B model. Apple's \"Removing Noise, not Finding Gold\" (revised 2026) adds a caveat: the classifier works mainly by removing noise, and models trained on the selected web can even beat models trained on the reference set itself, so treat the positives as a direction, not a mix to copy."
     },
     {
       "id": "D05-q02",
@@ -308,12 +308,17 @@
           "why": "Correct. Code has its own PII types (keys, tokens, passwords); Dolma used detect-secrets; StarCoder trained StarPII and StarCoder2 reused it."
         },
         {
+          "text": "For smaller high-risk sources (forums, SFT data), run a small token-classification model such as OpenAI Privacy Filter to catch names and addresses, and tune its precision/recall operating point.",
+          "correct": true,
+          "why": "Correct. Names and addresses have no reliable regex. A small open tagger (50M active parameters; its Viterbi decoder has tunable transition biases) is affordable on smaller sources, and you set the precision/recall trade-off at run time."
+        },
+        {
           "text": "Skip PII handling, because deduplication already removes any string that could be memorized.",
           "correct": false,
           "why": "Deduplication removes repeated documents, not unique personal data inside them. A phone number that appears once per page on many different pages survives dedup and can be memorized."
         }
       ],
-      "explanation": "The standard pipeline: high-precision regexes for emails, IPs and phone numbers; typed placeholders for sparse PII; removal of PII-dense documents; and specialized detectors for code secrets. Dolma found masking vs removal had no measurable effect on model quality because so little text is affected."
+      "explanation": "The standard pipeline: high-precision regexes for emails, IPs and phone numbers; typed placeholders for sparse PII; removal of PII-dense documents; specialized detectors for code secrets; and, since April 2026, small open taggers such as OpenAI Privacy Filter for names and addresses in higher-risk sources. Dolma found masking vs removal had no measurable effect on model quality because so little text is affected."
     },
     {
       "id": "D05-q12",
@@ -457,30 +462,30 @@
       "type": "mcq",
       "difficulty": 2,
       "ref": "AI-generated and templated web text",
-      "prompt": "DeepSeek-V4 (2026) added a web filter that removes \"batched auto-generated and templated content\". Why doesn't a DCLM-style fastText quality classifier already remove these pages?",
+      "prompt": "Russell et al. (2026) found that about 30% of 2026 web tokens that pass FineWeb filtering are AI-generated. You train a 32B model on 15T tokens, your target is human-written text, and you are short of fresh human tokens. Which plan follows their evidence?",
       "options": [
         {
-          "text": "Generated pages get very high perplexity, so they are already removed by any KenLM filter in the pipeline.",
+          "text": "Keep the AI-written pages: they are fresh unique tokens, and more unique tokens always beat repeating data.",
           "correct": false,
-          "why": "The opposite is usual: fluent generated and templated text tends to get *low* perplexity, which perplexity filters keep. That is one of the known failures of perplexity filtering."
+          "why": "This is the Chinchilla-style 'all tokens are equal' intuition. In the paper's 800 models (up to 973M parameters), AI web text helped only data-starved models (below about 10 human tokens per parameter) and raised loss almost at once for models with plenty of human text. Even a few trillion human tokens is far above 10 per parameter for a 32B model, and Chinchilla-style laws do not predict the harm."
         },
         {
-          "text": "The classifier rewards fluent, explanatory style like its positives; generated pages have that style, and the real signal (many pages from one template or batch) is a property across pages that a per-page style score cannot see.",
+          "text": "Rely on the DCLM-style fastText quality classifier to remove them, because it was trained to prefer high-quality text.",
+          "correct": false,
+          "why": "The classifier rewards fluent, explanatory style, which is exactly what generated text has. The AI share was measured *after* FineWeb filtering, and FineTranslations found FineWeb-Edu classifier filtering did not help on Gemma-translated text."
+        },
+        {
+          "text": "Filter AI-written web text with a dedicated detector, repeat human text (within the usual epoch limits) before adding AI web text, and report validation loss on human and AI text separately.",
           "correct": true,
-          "why": "Correct. A quality classifier scores one page against a style target. Batched generation shows up as structure shared across many pages and bursts of similar domains, so it needs its own detector."
+          "why": "Correct. These are the paper's three recommendations: filter when the target is human text, prefer repetition of human text over unfiltered AI text, and track the two losses apart so the harm is visible."
         },
         {
-          "text": "Exact deduplication removes them, so the new filter only matters for pages that dedup missed by accident.",
+          "text": "Remove every synthetic token, including the verified rephrasings and generated math you made on purpose.",
           "correct": false,
-          "why": "Templated pages differ in their filled-in slots, so they are not exact duplicates, and fuzzy dedup misses those whose slot content differs enough. That is why labs added a dedicated filter."
-        },
-        {
-          "text": "The filter exists for legal reasons: training on AI-generated text is not allowed.",
-          "correct": false,
-          "why": "DeepSeek-V4 gives a quality reason: reducing the risk of model collapse from training on generated text. Deliberate, verified synthetic data is still widely used (D08)."
+          "why": "This confuses uncontrolled AI web text with deliberate, verified synthetic data (D08), which is a separate, controlled source. The filter targets AI text in the crawl, not your own curated synthetic sets."
         }
       ],
-      "explanation": "Style-based quality classifiers learn \"looks like a good explanation\", and LLM-generated filler looks exactly like that. The signal that separates batched generated pages is shared structure across many pages (templates, bursts of similar domains), so 2026 pipelines (DeepSeek-V4, GLM-5 for math and science) add a dedicated templated/AI-generated filter alongside quality classifiers."
+      "explanation": "AI-generated web text is now a large share of filtered crawls (27.5% in June 2026, 31.1% by August, per Pangram labels). Style-based quality classifiers let it through. Russell et al. fit a benefit-and-harm scaling law: for data-starved models AI text helps and then hurts; for models with plenty of human text it hurts almost at once. So filter it with a dedicated detector (plus DeepSeek-V4-style template filters), repeat human text first (D07), and report human and AI validation loss separately."
     }
   ]
 }

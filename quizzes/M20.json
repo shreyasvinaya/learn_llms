@@ -21,7 +21,7 @@
         {
           "text": "KV-cache size at long context",
           "correct": false,
-          "why": "Each loop of each layer produces its own keys and values, so a naive looped model caches 64 layers' worth, the same as the dense model. Only cache-sharing tricks (e.g. Ouro's last-loop reuse at decode) reduce it."
+          "why": "Each loop of each layer produces its own keys and values, so a naive looped model caches 64 layers' worth, the same as the dense model. Only cache-sharing designs reduce it, e.g. Ouro's last-loop reuse at decode, or Dory1.0, which caches only the last loop so its cache equals a non-looped model's."
         },
         {
           "text": "Activation memory in training with full backpropagation through all loops",
@@ -94,31 +94,31 @@
       "id": "M20-q04",
       "type": "mcq",
       "difficulty": 2,
-      "ref": "Recurrent depth with input injection (Huginn)",
-      "prompt": "Huginn trains with truncated backpropagation: the first $r - k$ core iterations run without gradients and only the last $k = 8$ get gradients. How can the **prelude** still learn, given that it runs before all the no-gradient iterations?",
+      "ref": "Stability theory and compute-matched wins (2026)",
+      "prompt": "A team pretrains a looped MoE (its middle layers are visited twice) and a standard MoE with the same total parameters and the same FLOPs per token, both with AdamW. The looped model wins clearly. Following LoopTitan (Nov 2026), which extra experiment best tests whether *reusing weights* is what causes the win?",
       "options": [
         {
-          "text": "It cannot; the prelude is frozen after initialization",
-          "correct": false,
-          "why": "This assumes the only path from the prelude to the loss goes through $s_0$. In Huginn the prelude output $e$ also enters every iteration, including the last $k$ ones with gradients."
-        },
-        {
-          "text": "Because $e$ is injected into each of the last $k$ iterations, gradients reach the prelude through those injections",
+          "text": "Train a standard MoE with the looped model's shape (more, narrower layers, each visited once) at equal parameters and FLOPs, and run both models again under Muon",
           "correct": true,
-          "why": "Correct. The no-grad steps only cut the path through the early states; the direct path from $e$ into the last $k$ steps still carries gradient to the prelude."
+          "why": "Correct. This control removes weight reuse but keeps the extra depth, and the Muon rerun removes the residual-scale effect that acts like a lower learning rate under AdamW. LoopTitan found that this deeper standard MoE gets 90.2% of the gain of one extra loop under Muon."
         },
         {
-          "text": "Through a separate auxiliary loss on the prelude output",
+          "text": "Run the looped model with more loops at inference and check that its score keeps rising",
           "correct": false,
-          "why": "No auxiliary loss is needed. This option guesses a fix for a problem that input injection already solves."
+          "why": "A rising test-time curve shows that the looped model uses extra passes. It does not show that a model of the same shape without reuse would do worse, so it cannot separate reuse from shape. On SWE-bench Verified, gains also flatten after about three passes (Inkling's research checkpoint)."
         },
         {
-          "text": "Because the random initial state $s_0$ carries gradients from the prelude",
+          "text": "Give the standard MoE twice as many experts so that it has more total parameters",
           "correct": false,
-          "why": "$s_0$ is sampled noise and does not depend on the prelude at all, so no gradient flows through it."
+          "why": "This changes the parameter count, not the depth, so it does not test the confound. LoopTitan found that one extra visit beats doubling the experts, so this baseline would lose and you might wrongly credit reuse."
+        },
+        {
+          "text": "Repeat both AdamW runs with three random seeds",
+          "correct": false,
+          "why": "Seeds measure noise, not confounds. The shape difference and the residual-scale effect under AdamW stay the same in every seed, so the looped model would keep winning for the wrong reason."
         }
       ],
-      "explanation": "Truncation fixes training memory at $k$ core steps for any $r$. It cuts the gradient path through the early states, but because the input embedding $e$ is re-injected at every step, the prelude still receives gradient from each of the last $k$ iterations. This is one more reason input injection matters."
+      "explanation": "A matched-parameter, matched-FLOP win can still be confounded. A looped model is deeper and narrower than its baseline, and its residual scale acts like a lower learning rate on revisited layers. LoopTitan used non-revisit controls of the same shape and found that revisiting weights 'buys almost nothing': most of the gain comes from shape, the rest from residual scale, and that part largely disappears under Muon. So before you adopt looping, compare it with a deeper, narrower standard MoE under your real optimizer."
     },
     {
       "id": "M20-q05",
@@ -444,10 +444,10 @@
       "difficulty": 3,
       "ref": "Questions to ask any paper",
       "prompt": "A new paper claims: 'Our 1B-parameter looped transformer (8 unique layers x 6 loops) beats a 1B dense transformer by 4 points on GSM8K, so looping is a better way to build LLMs.' List the questions you would ask before adopting this for a 32B model, and explain why each matters.",
-      "reference_answer": "First, the comparison is matched on parameters, not compute: the looped model applies 48 layers per token, so it uses far more FLOPs (and, naively, KV cache) than the 1B dense model. The fair baselines are a dense model with the same training and inference FLOPs, or a comparison at equal training FLOPs. Ouro compares its 1.4B/2.6B looped models with 4B/8B dense models, and Loopie (2026) matters precisely because it claims a win at equal training compute. Second, how strong and well tuned is the baseline (modern recipe, tuned LR, same data and tokens)? Third, scale: does it hold at more than one size and token budget? Results flip with scale (MoR trailed vanilla at 135M and matched or beat it from 360M up). Fourth, inference cost: KV cache per loop, behavior in batched serving with adaptive depth, kernel and engine support, pipeline parallelism with a revisited stage. Fifth, training stability at depth (Ouro had to drop from 8 to 4 loops) and whether more loops at inference help or hurt beyond the trained depth. Sixth, downstream breadth and post-training: one GSM8K number is noisy (1,319 problems); check many benchmarks, and whether SFT and RL work on top. Finally, are weights and code released for reproduction? Only after matched-compute wins at two scales would I test it as a side track at 1B in my own pipeline.",
+      "reference_answer": "First, the comparison is matched on parameters, not compute: the looped model applies 48 layers per token, so it uses far more FLOPs (and, naively, KV cache) than the 1B dense model. The fair baselines are a dense model with the same training and inference FLOPs, or a comparison at equal training FLOPs. Ouro compares its 1.4B/2.6B looped models with 4B/8B dense models, and Loopie (2026) matters precisely because it claims a win at equal training compute. Second, how strong and well tuned is the baseline (modern recipe, tuned LR, same data and tokens), and is there a control with the same shape but no weight reuse? LoopTitan (Nov 2026) found that a deeper, narrower standard MoE recovers most of a looped MoE's gain, especially under Muon, so even a compute-matched win may come from shape, not looping. Third, scale: does it hold at more than one size and token budget? Results flip with scale (MoR trailed vanilla at 135M and matched or beat it from 360M up). Fourth, inference cost: KV cache per loop, behavior in batched serving with adaptive depth, kernel and engine support, pipeline parallelism with a revisited stage. Fifth, training stability at depth (Ouro had to drop from 8 to 4 loops) and whether more loops at inference help or hurt beyond the trained depth. Sixth, downstream breadth and post-training: one GSM8K number is noisy (1,319 problems); check many benchmarks, and whether SFT and RL work on top. Finally, are weights and code released for reproduction? Only after matched-compute wins at two scales would I test it as a side track at 1B in my own pipeline.",
       "rubric": [
         "Points out the comparison is parameter-matched, not compute-matched, and that the looped model uses about 6x the FLOPs per token (48 layer applications) and, naively, more KV cache",
-        "Asks for a strong, tuned baseline trained on the same data and tokens",
+        "Asks for a strong, tuned baseline on the same data and tokens, ideally a same-shape control without weight reuse (shape and optimizer can explain the gain, as LoopTitan found)",
         "Asks whether the result holds at multiple scales, noting results can flip with scale",
         "Raises inference and systems costs (KV cache per loop, batching with adaptive depth, kernels/engine support) or training stability at depth",
         "Asks for broader evaluation than one benchmark and/or evidence that post-training (SFT/RL) still works",
@@ -461,13 +461,13 @@
       "difficulty": 3,
       "ref": "Worked example: when is diffusion faster?",
       "prompt": "Your product team wants a coding assistant with very low latency for single users, and separately a high-throughput batch API. Explain, with the memory-bandwidth argument, where a diffusion LM would help and where it would not, and what quality risks you would check.",
-      "reference_answer": "At batch 1, autoregressive decoding is memory-bound: each token needs a full read of the weights (e.g. 64 GB for a 32B bf16 model, 19 ms on a 3.35 TB/s H100, so about 52 tokens/s), while the arithmetic takes well under 1 ms. A diffusion LM commits several tokens per forward pass by predicting many masked positions in parallel: a 256-token block in 64 steps does useful work on 256 positions per weight read, so a step becomes compute-bound and throughput rises several times (about 145 tokens/s at 60% utilization in the lesson's example; Mercury and Gemini Diffusion report 700-1,500 tokens/s). So for the low-latency single-user assistant, diffusion can help a lot. For the high-throughput batch API, AR decoding with large batches is already compute-bound (many sequences share each weight read), and diffusion spends many more FLOPs per generated token (every step recomputes all positions), so its advantage shrinks or disappears; continuous batching and speculative decoding are the standard tools there. Quality risks: tokens unmasked in the same step are sampled independently and can be inconsistent; fewer steps trade quality for speed; reported diffusion models are close to AR on code benchmarks but behind on knowledge and reasoning (Gemini Diffusion vs Flash-Lite on GPQA Diamond 40.4% vs 56.5%); KV caching needs block structure; and post-training and RL tooling is less mature. I would benchmark quality at the chosen step count on our own code evals and measure latency at our real batch sizes.",
+      "reference_answer": "At batch 1, autoregressive decoding is memory-bound: each token needs a full read of the weights (e.g. 64 GB for a 32B bf16 model, 19 ms on a 3.35 TB/s H100, so about 52 tokens/s), while the arithmetic takes well under 1 ms. A diffusion LM commits several tokens per forward pass by predicting many masked positions in parallel: a 256-token block in 64 steps does useful work on 256 positions per weight read, so a step becomes compute-bound and throughput rises several times (about 145 tokens/s at 60% utilization in the lesson's example; Mercury and Gemini Diffusion report 700-1,500 tokens/s). So for the low-latency single-user assistant, diffusion can help a lot. For the high-throughput batch API, AR decoding with large batches is already compute-bound (many sequences share each weight read), and diffusion spends many more FLOPs per generated token (every step recomputes all positions), so its advantage shrinks or disappears; ZAYA1.5-8B-Diffusion, which drafts by diffusion and verifies autoregressively, measures this on one B200: 2.1x over AR decoding at 1 request, 1.4x at 128. Continuous batching and speculative decoding are the standard tools there; a self-drafting or drafter design also keeps the AR model's output distribution, which removes the quality risk. Quality risks: tokens unmasked in the same step are sampled independently and can be inconsistent; fewer steps trade quality for speed; reported diffusion models are close to AR on code benchmarks but behind on knowledge and reasoning (Gemini Diffusion vs Flash-Lite on GPQA Diamond 40.4% vs 56.5%); KV caching needs block structure; and post-training and RL tooling is less mature. I would benchmark quality at the chosen step count on our own code evals and measure latency at our real batch sizes.",
       "rubric": [
         "Explains that AR decode at small batch is memory-bandwidth-bound (one weight read per token) with idle compute",
         "Explains that diffusion commits multiple tokens per forward pass, turning the step compute-bound and raising tokens/s at small batch",
         "States that at large batch AR is already compute-bound and diffusion uses more FLOPs per token, so the advantage shrinks for the batch API",
         "Names at least two quality or engineering risks (parallel-sampling inconsistency, step-count trade-off, weaker reasoning/knowledge results, KV caching, immature RL tooling)",
-        "Proposes measuring on own evals and real batch sizes before deciding"
+        "Proposes measuring on own evals and real batch sizes before deciding, or a diffusion drafter / self-drafting design (AR verification) that keeps AR output quality"
       ],
       "explanation": "Diffusion, batching and speculative decoding are three ways to get more useful work per weight read. Which helps depends on whether you are memory-bound (small batch) or compute-bound (large batch)."
     },

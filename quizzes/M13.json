@@ -177,7 +177,7 @@
           "why": "TP splits each matmul, not the batch, so it imposes no batch-divisibility constraint. That constraint belongs to DP and PP micro-batching."
         }
       ],
-      "explanation": "TP all-reduces activation tensors (size $s\\cdot b\\cdot h$) 4 times per layer, on the critical path. Inside a node NVLink makes this cheap; across nodes InfiniBand is 10-20× slower (and 400 Gb/s is 50 GB/s, not 400 GB/s). Hence the rule TP ≤ GPUs per NVLink domain."
+      "explanation": "TP all-reduces activation tensors (size $s\\cdot b\\cdot h$) 4 times per layer, on the critical path. Inside a node NVLink makes this cheap; across nodes InfiniBand is 10-20× slower (and 400 Gb/s is 50 GB/s, not 400 GB/s). Hence the rule TP ≤ GPUs per NVLink domain: 8 on HGX servers, up to 72 on GB200/GB300/Vera Rubin NVL72 racks, where the NVLink domain is the whole rack."
     },
     {
       "id": "M13-q07",
@@ -400,31 +400,31 @@
       "id": "M13-q15",
       "type": "mcq",
       "difficulty": 2,
-      "ref": "Expert parallelism",
-      "prompt": "DeepSeek-V3 trained a 671B-total MoE on 2,048 H800s with PP=16, EP=64 and ZeRO-1, and no tensor parallelism. Which explanation best fits their design?",
+      "ref": "How frontier labs do it",
+      "prompt": "In Nov 2026 the EUROPA consortium trained a 952B-total MoE (32.8B active) on JUPITER: 4 GH200 GPUs per node joined by NVLink, only ~25 GB/s of InfiniBand per GPU between nodes, and a 900 GB/s link from each GPU to its own Grace CPU memory. They chose 384-way FSDP, EP=4 inside each node, no pipeline parallelism, and 65,536-token sequences. Which reasoning best fits this layout?",
       "options": [
         {
-          "text": "Tensor parallelism cannot be combined with mixture-of-experts layers because the router needs the full hidden state on every GPU",
+          "text": "EP had to be 4 because the EP degree must always equal the number of GPUs in one node",
           "correct": false,
-          "why": "TP can be applied to attention and experts in MoE models (Megatron supports it). DeepSeek chose not to because of bandwidth and overhead, not impossibility."
+          "why": "EP degree is a design choice, not a fixed rule: DeepSeek-V3 used EP=64 across 8 nodes and Meta's Vera Rubin benchmark used EP=64 inside one NVL72 rack. EUROPA kept EP inside the node because its InfiniBand is slow, not because of a rule."
         },
         {
-          "text": "With FP8 training, TP is mathematically incorrect",
+          "text": "Long sequences cut FSDP memory, because FSDP shards each sequence's activations across the 384 ranks",
           "correct": false,
-          "why": "FP8 changes number formats, not the algebra of splitting matmuls. TP works with FP8 (TorchTitan combines them)."
+          "why": "FSDP shards model states, not activations. Longer sequences raise activation memory, which is why EUROPA offloaded activations to Grace memory. Their benefit is more compute per byte of weights gathered."
         },
         {
-          "text": "EP=64 already gives 64-way tensor parallelism for free",
-          "correct": false,
-          "why": "EP places whole experts on different GPUs; each expert's matmul runs on one GPU. It is a different axis from TP and needs all-to-all, not all-reduce."
-        },
-        {
-          "text": "Weak H800 NVLink (160 GB/s) made per-layer TP all-reduces costly; EP plus node-limited routing and DualPipe handle the experts",
+          "text": "The all-to-all blocks each MoE layer, so it stays on NVLink; FSDP gathers can hide behind compute, and longer sequences add compute but no gather bytes",
           "correct": true,
-          "why": "Right. Their memory savings (recomputing RMSNorm and MLA up-projections, EMA on CPU) let them avoid 'costly Tensor Parallelism'."
+          "why": "Right. The token all-to-all is hard to overlap, so it must use the fast in-node links. FSDP prefetches the next layer's weights while the current layer computes, and the bytes gathered per layer do not depend on tokens, so 65K-token sequences give enough compute to hide them on slow InfiniBand."
+        },
+        {
+          "text": "Pipeline parallelism was ruled out because its stage-to-stage traffic is an all-to-all that slow InfiniBand cannot carry",
+          "correct": false,
+          "why": "PP sends small point-to-point activations between neighbouring stages; it is usually the most InfiniBand-friendly axis. EUROPA skipped it because FSDP overlap was enough and steps without PP are shorter, which gives faster feedback; PP does not need all-to-all."
         }
       ],
-      "explanation": "DeepSeek-V3's export H800s have weak NVLink (160 GB/s). They avoid TP entirely, put experts on 64 GPUs across 8 nodes, cap each token at 4 nodes, write all-to-all kernels that use only 20 of 132 SMs, and overlap communication with DualPipe."
+      "explanation": "Map each axis to the link it can tolerate. EP's dispatch/combine all-to-all sits on the critical path of every MoE layer, so EUROPA kept it inside the 4-GPU NVLink node. FSDP's per-layer weight all-gathers can be prefetched behind compute, and their size is fixed per layer, so long sequences (65,536 tokens) give enough compute to hide them even at ~25 GB/s per GPU. The extra activation memory from long sequences went to Grace CPU memory over the 900 GB/s link. Throughput rose from 90 to about 1,300 tokens/s per GPU."
     },
     {
       "id": "M13-q16",
@@ -473,7 +473,7 @@
         {
           "text": "Slices cut through matrices that Newton-Schulz needs whole; give each rank whole matrices (or gather them first), balanced by Newton-Schulz cost",
           "correct": true,
-          "why": "Right. DeepSeek-V4 assigns complete matrices with knapsack balancing and padded buckets; Moonshot's Distributed Muon all-gathers each gradient matrix inside the DP group, then keeps the local slice of the result."
+          "why": "Right. DeepSeek-V4 assigns complete matrices with knapsack balancing and padded buckets; Moonshot's Distributed Muon all-gathers each matrix inside the DP group; MAI Base 2 (2026) reshards momentum with one all-to-all so every GPU holds whole matrices, and a second all-to-all sends the updates back."
         },
         {
           "text": "Muon needs twice as many optimizer bytes per parameter as Adam, so ZeRO-1 runs out of memory",
@@ -486,7 +486,7 @@
           "why": "0.2% of the whole cluster's step FLOPs becomes about 9 s per GPU if every rank repeats all of it, about 4.5 times the 2 s step in the lesson's 32B example. The work must be divided across ranks; only beyond a cap on the ZeRO degree does DeepSeek-V4 accept redundant computation."
         }
       ],
-      "explanation": "ZeRO was designed for element-wise optimizers and cuts flat buffers anywhere. Muon's update is a function of the whole matrix (Newton-Schulz orthogonalization, about $4m^2n + 2m^3$ FLOPs per iteration), so sharding must respect matrix boundaries and spread the orthogonalization work: whole-matrix assignment (DeepSeek-V4), gather-then-orthogonalize (Distributed Muon), or owner-only fetches (GLM-5, Kimi K3)."
+      "explanation": "ZeRO was designed for element-wise optimizers and cuts flat buffers anywhere. Muon's update is a function of the whole matrix (Newton-Schulz orthogonalization, about $4m^2n + 2m^3$ FLOPs per iteration), so sharding must respect matrix boundaries and spread the orthogonalization work: whole-matrix assignment (DeepSeek-V4; TorchTitan's FlexShard gives each rank whole experts, which need no communication), gather-then-orthogonalize (Distributed Muon), all-to-all resharding (MAI Base 2, 2.1% of step time on 16k GB200s), or owner-only fetches (GLM-5, Kimi K3)."
     }
   ]
 }

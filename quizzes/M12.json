@@ -83,32 +83,32 @@
     {
       "id": "M12-q04",
       "type": "mcq",
-      "difficulty": 1,
-      "prompt": "Llama 3 8B was trained on about 15T tokens, roughly 1,900 tokens per parameter, almost 100 times the Chinchilla-optimal amount. Why is this a sensible choice?",
+      "difficulty": 2,
+      "prompt": "Microsoft's MAI Base 2 recipe (Muon, Oct 2026) fits the optimal learning rate and weight decay as $\\eta^*\\lambda^* = 17.04/S$, where $S$ is the number of training steps. You plan a run twice as long at the same batch size ($2S$ steps). Using the weight-decay view from this lesson, what does the law tell you to do?",
       "options": [
         {
-          "text": "Chinchilla was shown to be wrong and the true optimum is about 2,000 tokens per parameter",
+          "text": "Keep $\\eta$ and $\\lambda$ as tuned for the shorter run; hyperparameters depend on width, not on run length",
           "correct": false,
-          "why": "Chinchilla's compute-optimal ratio has held up (Llama 3's own fit gave about 41 tokens per parameter at its budget). The misconception is that over-training means the training optimum moved; it is a different objective."
+          "why": "This assumes that only width moves the optimum (the muP view). The 2026 laws (MAI Base 2, Kim et al.) say the optimal LR and $\\eta\\lambda$ also move with steps and tokens, so a setting tuned for one run length is wrong for another."
         },
         {
-          "text": "Chinchilla minimizes training compute for a target loss, but a deployed model also pays about $2N$ FLOPs per generated token; a smaller model trained longer gives better quality per unit of inference cost",
+          "text": "Double $\\eta\\lambda$, because a longer run needs stronger regularization against overfitting",
+          "correct": false,
+          "why": "This treats weight decay as an overfitting regularizer. In pretraining, most tokens are fresh; what $\\eta\\lambda$ sets is how fast old updates are forgotten. Doubling it would halve the weights' memory while the run doubles, the opposite of what the law says."
+        },
+        {
+          "text": "Halve $\\eta\\lambda$, so the averaging time $1/(\\eta\\lambda)$ stays about 1/17 of the run, whatever its length",
           "correct": true,
-          "why": "Right. Extra tokens keep lowering the $B/D^\\beta$ term with diminishing returns, and the inference savings of a small model repay the extra training compute when the model is served heavily."
+          "why": "Right. $w \\leftarrow (1-\\eta\\lambda)w - \\eta\\hat u$ is an exponential moving average with time constant $1/(\\eta\\lambda)$. The law makes that constant $S/17.04$: a fixed fraction of the run, whatever its length."
         },
         {
-          "text": "Small models cannot learn from fewer tokens because their loss does not decrease until about 10T tokens",
+          "text": "Set $\\lambda = 17.04/(2S)$ and keep the proxy's learning rate, since the law only constrains the weight-decay term",
           "correct": false,
-          "why": "Loss falls smoothly from the start for every size. There is no threshold of 10T tokens."
-        },
-        {
-          "text": "Training longer makes the model's parameter count grow",
-          "correct": false,
-          "why": "Parameter count is fixed by the architecture. More tokens fill the same parameters better; they do not add parameters."
+          "why": "The law constrains the product $\\eta\\lambda$, because the product sets the averaging time. MAI's second law also lowers $\\eta^*$ itself as steps grow, so keeping the proxy's LR breaks both laws."
         }
       ],
-      "explanation": "Over-training trades extra training compute for lower serving cost. Llama 3 states its smaller models outperform compute-optimal models at the same inference budget. Qwen3-32B (about 1,100 tokens/param) and SmolLM3 (about 3,700) follow the same logic.",
-      "ref": "Over-training for inference"
+      "explanation": "Under AdamW-style decoupled decay the weights are an exponential moving average of recent updates with time constant $1/(\\eta\\lambda)$ steps. MAI Base 2's law sets this to $S/17.04$, about 6% of the run. Double $S$ and the product must halve. The second law, $\\log\\eta^* = -1.51 + 0.175\\log\\text{TPP} - 0.573\\log S$, says how to split the change: with twice the steps and twice the tokens per parameter, $\\eta^*$ changes by $2^{0.175-0.573} \\approx 0.76$, so $\\lambda^*$ changes by $0.5/0.76 \\approx 0.66$. Both fall. Laws like this belong to one optimizer and recipe, so refit them on your own proxies.",
+      "ref": "Scaling laws for hyperparameters"
     },
     {
       "id": "M12-q05",
@@ -303,7 +303,7 @@
     {
       "id": "M12-q11",
       "type": "mcq",
-      "difficulty": 2,
+      "difficulty": 1,
       "prompt": "PaLM adds a z-loss $10^{-4}(\\log Z)^2$ (OLMo 2 uses the same term with weight $10^{-5}$), where $Z = \\sum_j e^{z_j}$ over the output logits. What does it do?",
       "options": [
         {
@@ -482,10 +482,10 @@
         {
           "text": "Halve the token budget, because Muon is about 2x more efficient at every scale",
           "correct": false,
-          "why": "Careful comparisons found the gain of matrix optimizers over well-tuned AdamW shrinks with scale, from about 1.4x at 0.1B to about 1.1x at 1.2B. Plan the data budget for a modest gain, not 2x."
+          "why": "Measured gains over a well-tuned AdamW are about 1.1-1.4x, not 2x. Wen et al. (2025) saw 1.4x at 0.1B shrink to 1.1x at 1.2B; Qiu et al. kept about 1.4x up to 1.4B only by scaling the LR with muP and weight decay as 1/width. Plan the data budget for a modest gain."
         }
       ],
-      "explanation": "Muon is the 2026 default for hidden matrices, but it changes the recipe: split parameters between Muon and AdamW, match update size, and refit LR and batch-size laws. Its advantage over a carefully tuned AdamW is real but modest at scale, and AdamW (Mistral Large 4, betas 0.975/0.975) remains defensible.",
+      "explanation": "Muon is the 2026 default for hidden matrices, but it changes the recipe: split parameters between Muon and AdamW, match update size, and refit LR and batch-size laws. Its advantage over a carefully tuned AdamW is real but modest (about 1.1-1.4x), and it depends on scaling Muon's hyperparameters correctly with width. Small-scale work (Nov 2026) also found AdamW models fine-tune better past a tokens-per-parameter crossover, so judge the switch after SFT as well. AdamW (Mistral Large 4, betas 0.975/0.975) remains defensible.",
       "ref": "The 2026 optimizer default: Muon for matrices"
     }
   ]

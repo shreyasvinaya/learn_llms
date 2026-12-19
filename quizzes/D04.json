@@ -287,31 +287,31 @@
    "id": "D04-q11",
    "type": "mcq",
    "difficulty": 2,
-   "ref": "Suffix arrays in one picture",
-   "prompt": "What is the suffix array (1-indexed start positions) of the string `abab`?",
+   "ref": "Finding repeated spans and the cost",
+   "prompt": "You run suffix-array substring dedup that keeps one copy of each repeat (as OLMo 3 does) on a 20T-token corpus split into 60 shards. A 300-word cookie banner appears about 50 times in every shard. A 2026 alternative instead hashes normalized segments, counts each hash over the whole corpus, and then applies a frequency- and length-aware copy budget. What is the main difference in outcome?",
    "options": [
     {
-     "text": "(3, 1, 4, 2)",
+     "text": "About 60 banners survive per-shard dedup, a number set by the sharding; global counting sees all ~3,000 and its budget cuts this long, frequent repeat hard.",
      "correct": true,
-     "why": "Correct. Suffixes: abab(1), bab(2), ab(3), b(4). Sorted: ab(3) < abab(1) < b(4) < bab(2)."
+     "why": "Correct. Each shard sees only its own copies, so each keeps one and the total depends on the sharding. Global aggregation fixes the count, and the retention rule removes more of long, high-frequency repeats."
     },
     {
-     "text": "(1, 3, 2, 4)",
+     "text": "There is no difference: suffix arrays already find every repeat in the corpus, whatever the sharding, so both keep one banner.",
      "correct": false,
-     "why": "This puts abab before ab. In lexicographic order a prefix comes before any longer string that starts with it, so ab(3) comes first."
+     "why": "A suffix array only sees the shard it is built on. Repeats that cross shards are missed; that is the known trade-off of sharding, and the reason results depend on how the data is cut."
     },
     {
-     "text": "(1, 2, 3, 4)",
+     "text": "The global method removes every repeated segment down to exactly one copy, just faster and with less memory than suffix arrays.",
      "correct": false,
-     "why": "That is the unsorted list of positions. The suffix array is the positions ordered by the sorted suffixes."
+     "why": "The point of the 2026 method is that retention is not fixed: it keeps more copies of rare or short repeats and removes more of frequent or long ones. A uniform 'keep one' is the old rule."
     },
     {
-     "text": "(4, 3, 2, 1)",
+     "text": "The global method also catches repeats that start in the middle of a sentence, which per-shard suffix arrays miss, so it removes more.",
      "correct": false,
-     "why": "This sorts by suffix length, shortest first. The order is lexicographic: all suffixes starting with a come before those starting with b."
+     "why": "It is the other way round. Segment hashing matches only whole segments cut at natural boundaries; a suffix array finds any repeated span of at least L tokens, wherever it starts."
     }
    ],
-   "explanation": "List suffixes with their start positions, sort them lexicographically, read off positions: (3, 1, 4, 2). Note that the two suffixes beginning with the repeated substring `ab` (positions 3 and 1) are adjacent. That property lets one linear scan find all repeats of length at least $L$."
+   "explanation": "Suffix arrays need the data in memory, so trillion-token corpora are processed in shards, and each shard keeps at least one copy of a repeat it sees: about 60 banners survive here, and the number changes with the shard count. Wang et al. (2026) separate detection (natural-boundary segments, normalized exact hashing, global distributed counts) from retention (a copy budget by frequency and length). The trade-off: it only matches whole segments, so mid-sentence repeats still need a suffix array."
   },
   {
    "id": "D04-q12",
@@ -453,32 +453,32 @@
   {
    "id": "D04-q18",
    "type": "mcq",
-   "difficulty": 2,
-   "ref": "Cost model and a worked example",
-   "prompt": "In a MinHash dedup of 5 billion documents with $k = 112$ hashes ($b = 14$, $r = 8$), which part usually dominates wall-clock time on a cluster?",
+   "difficulty": 3,
+   "ref": "When it helps and the risks",
+   "prompt": "Your web corpus is clean under MinHash (5-grams, threshold 0.8). On 1B-parameter proxy models, adding a semantic-dedup pass changed nothing, so the team wants to skip it for the 32B run. What does Kazdan et al. (2026, \"Scale Dependent Data Duplication\") suggest?",
    "options": [
     {
-     "text": "The distributed shuffle that groups (band key, document id) records so equal keys meet on one worker.",
+     "text": "Do not trust the 1B result: capable models treat semantic equivalents (such as translations) more like copies, and repeats cost them more.",
      "correct": true,
-     "why": "Correct. That is a sort of about $7\\times10^{10}$ records across machines; hashing is embarrassingly parallel by comparison."
+     "why": "Correct. Small models' gradients follow surface wording, so semantic repeats look like new data to them. Larger models treat them more like copies, so the proxy underestimates the harm."
     },
     {
-     "text": "Computing the 112 hashes per shingle, because it cannot be parallelized.",
+     "text": "Skip it: if MinHash at threshold 0.8 finds no near-duplicates, there is no redundancy left for any model to remove.",
      "correct": false,
-     "why": "Hashing is at most about $5.6\\times10^{14}$ cheap integer operations, but each document is independent, so it scales across CPUs or GPUs."
+     "why": "MinHash measures shared word n-grams. Paraphrases and translations share few 5-grams, so they pass MinHash, yet they can still act as repeats for a large model."
     },
     {
-     "text": "Holding all signatures in RAM on one machine.",
+     "text": "Skip it: larger models generalize better, so they are less affected by repeated content than small ones.",
      "correct": false,
-     "why": "Signatures are about 2-4.5 TB and are written to disk, not held in one machine's RAM. Sharding avoids that limit."
+     "why": "This is the intuition the paper reverses. Sampling with replacement from a finite pool cost small models little and large models much more; memorization also grows with size (Carlini et al.)."
     },
     {
-     "text": "Comparing all pairs of documents.",
+     "text": "Run it, but only because semantic dedup is always cheaper than MinHash at scale, so adding it costs nothing.",
      "correct": false,
-     "why": "LSH exists to avoid all-pairs comparison ($\\sim10^{19}$ pairs). Only candidate pairs inside buckets are compared."
+     "why": "The reason is wrong. Semantic dedup needs an embedding pass over the whole corpus and is much more expensive than MinHash. Run it because of what it removes, and tune the threshold with ablations."
     }
    ],
-   "explanation": "Signatures: $5\\times10^9 \\times 112 \\times 8$ bytes $= 4.48$ TB on disk. Band keys: $7\\times10^{10}$ records to shuffle. The shuffle dominates, and running exact dedup first shrinks it (OLMo 3: -67% before MinHash)."
+   "explanation": "Kazdan et al. found that gradient alignment on semantically equivalent documents grows with model capability, that nearest-neighbour similarity in 192M FineWeb-Edu-Dedup embeddings departs from a power law at hundreds of billions of tokens, and that repetition from a finite pool hurts large models more. So a MinHash-clean corpus can still hold redundancy that a 32B model feels more than a 1B proxy. Their training runs only reached 344M parameters, with exact repeats standing in for semantic ones, so the size of the effect at 32B is unmeasured; the direction is what transfers. Plan a semantic pass, measure redundancy at the corpus level, and choose its threshold with ablations, because embeddings can also merge different facts on the same topic."
   }
  ]
 }

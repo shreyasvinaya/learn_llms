@@ -1,0 +1,2726 @@
+{
+ "generated": "2026-12-19",
+ "note": "Verified 2026 findings from the course update sweep. Each was checked against its source by a second agent; 1 rejected finding is excluded.",
+ "findings": [
+  {
+   "key": "OpenAI/Apollo anti-scheming stress test (covert actions + eval awareness)",
+   "date": "2025-09-19",
+   "kind": "safety",
+   "lessons": [
+    "M21",
+    "M16"
+   ],
+   "source": "https://arxiv.org/abs/2509.15541",
+   "in_course": false
+  },
+  {
+   "key": "LoRA Without Regret: rank-1 LoRA matches full fine-tuning in RL",
+   "date": "2025-09-29",
+   "kind": "paper",
+   "lessons": [
+    "M15",
+    "M17",
+    "O02"
+   ],
+   "source": "https://thinkingmachines.ai/blog/lora/",
+   "in_course": false
+  },
+  {
+   "key": "IcePop origin: Ring-1T (inclusionAI), not GLM-5",
+   "date": "2025-10-21",
+   "kind": "paper",
+   "lessons": [
+    "M17",
+    "O03"
+   ],
+   "source": "https://arxiv.org/abs/2510.18855",
+   "in_course": true
+  },
+  {
+   "key": "KVTC: transform coding for stored/offloaded KV caches (ICLR 2026, NVIDIA authors)",
+   "date": "2025-11-03",
+   "kind": "paper",
+   "lessons": [
+    "M18"
+   ],
+   "source": "https://arxiv.org/abs/2511.01815",
+   "in_course": false
+  },
+  {
+   "key": "The SWE-Bench Illusion (memorization diagnostics)",
+   "date": "2025-12-01",
+   "kind": "paper",
+   "lessons": [
+    "D13",
+    "M21"
+   ],
+   "source": "https://arxiv.org/abs/2506.12286",
+   "in_course": false
+  },
+  {
+   "key": "Amazon Nova 2 Lite service card",
+   "date": "2025-12-02",
+   "kind": "closed-model",
+   "lessons": [
+    "O01",
+    "D02",
+    "M17"
+   ],
+   "source": "https://docs.aws.amazon.com/ai/responsible-ai/nova-2-lite/overview.html",
+   "in_course": false
+  },
+  {
+   "key": "AWS Trainium3 / Trn3 UltraServers GA",
+   "date": "2025-12-02",
+   "kind": "hardware",
+   "lessons": [
+    "M13",
+    "O01"
+   ],
+   "source": "https://aws.amazon.com/about-aws/whats-new/2025/12/amazon-ec2-trn3-ultraservers",
+   "in_course": false
+  },
+  {
+   "key": "Hyperparameter transfer restores ~1.4x gains for Muon/SOAP/Shampoo across scales",
+   "date": "2025-12-05",
+   "kind": "paper",
+   "lessons": [
+    "M02",
+    "M12"
+   ],
+   "source": "https://arxiv.org/abs/2512.05620",
+   "in_course": false
+  },
+  {
+   "key": "Native Parallel Reasoner: RL-trained parallel thinking",
+   "date": "2025-12-08",
+   "kind": "paper",
+   "lessons": [
+    "M17",
+    "M19"
+   ],
+   "source": "https://arxiv.org/abs/2512.07461",
+   "in_course": false
+  },
+  {
+   "key": "INTELLECT-3 tech report: a fully open 106B-A12B RL recipe on prime-rl",
+   "date": "2025-12-18",
+   "kind": "open-model",
+   "lessons": [
+    "M17",
+    "O02",
+    "O03",
+    "D12",
+    "M13"
+   ],
+   "source": "https://arxiv.org/abs/2512.16144",
+   "in_course": false
+  },
+  {
+   "key": "Recursive Language Models: long context as an environment",
+   "date": "2025-12-31",
+   "kind": "paper",
+   "lessons": [
+    "M17",
+    "M08",
+    "M20"
+   ],
+   "source": "https://arxiv.org/abs/2512.24601",
+   "in_course": false
+  },
+  {
+   "key": "DeepEP V2-V2.6 (NCCL Gin backend, V1 removed, Ascend 950)",
+   "date": "2026",
+   "kind": "tool-or-infra",
+   "lessons": [
+    "M11",
+    "M13"
+   ],
+   "source": "https://github.com/deepseek-ai/DeepEP",
+   "in_course": false
+  },
+  {
+   "key": "RSL 1.0 (Really Simple Licensing)",
+   "date": "2026",
+   "kind": "legal-or-policy",
+   "lessons": [
+    "D02",
+    "D14"
+   ],
+   "source": "https://rslstandard.org/",
+   "in_course": false
+  },
+  {
+   "key": "LongCat-Flash-Lite: Scaling Embeddings Outperforms Scaling Experts (Meituan)",
+   "date": "2026-01",
+   "kind": "paper",
+   "lessons": [
+    "M11",
+    "M05",
+    "O03",
+    "M18"
+   ],
+   "source": "https://arxiv.org/html/2601.21204v2",
+   "in_course": false
+  },
+  {
+   "key": "GLM-4.7-Flash (Zhipu) 30B-A3B",
+   "date": "2026-01",
+   "kind": "open-model",
+   "lessons": [
+    "O02",
+    "M21",
+    "O03"
+   ],
+   "source": "https://huggingface.co/zai-org/GLM-4.7-Flash",
+   "in_course": false
+  },
+  {
+   "key": "LFM2.5-1.2B (Liquid AI)",
+   "date": "2026-01",
+   "kind": "open-model",
+   "lessons": [
+    "M12",
+    "M09",
+    "O01"
+   ],
+   "source": "https://huggingface.co/LiquidAI/LFM2.5-1.2B-Base",
+   "in_course": false
+  },
+  {
+   "key": "verl 0.7: verl-core / verl-trainer split, fully async, AgentLoop",
+   "date": "2026-01",
+   "kind": "tool-or-infra",
+   "lessons": [
+    "M17",
+    "O02"
+   ],
+   "source": "https://verl.readthedocs.io/en/latest/blog/v0.7.html",
+   "in_course": false
+  },
+  {
+   "key": "FineTranslations (Hugging Face)",
+   "date": "2026-01",
+   "kind": "dataset",
+   "lessons": [
+    "D06",
+    "D05",
+    "D08"
+   ],
+   "source": "https://huggingface.co/datasets/HuggingFaceFW/finetranslations",
+   "in_course": false
+  },
+  {
+   "key": "K-EXAONE tech report (LG AI Research)",
+   "date": "2026-01-05",
+   "kind": "open-model",
+   "lessons": [
+    "O03",
+    "M05",
+    "M02",
+    "M12",
+    "M09",
+    "M14",
+    "M17",
+    "M16"
+   ],
+   "source": "https://arxiv.org/html/2601.01739v2",
+   "in_course": false
+  },
+  {
+   "key": "Falcon-H1R 7B (TII) reasoning recipe",
+   "date": "2026-01-05",
+   "kind": "open-model",
+   "lessons": [
+    "M17",
+    "D10",
+    "D12",
+    "M15",
+    "M19"
+   ],
+   "source": "https://arxiv.org/html/2601.02346v1",
+   "in_course": false
+  },
+  {
+   "key": "MiMo-V2-Flash tech report architecture and SWA ablation (Xiaomi)",
+   "date": "2026-01-06",
+   "kind": "open-model",
+   "lessons": [
+    "M09",
+    "M08",
+    "M10",
+    "O03",
+    "M19",
+    "M12"
+   ],
+   "source": "https://arxiv.org/html/2601.02780v1",
+   "in_course": false
+  },
+  {
+   "key": "Quantifying test-set contamination in generative evals (MATH)",
+   "date": "2026-01-07",
+   "kind": "paper",
+   "lessons": [
+    "D13",
+    "M21",
+    "M12"
+   ],
+   "source": "https://arxiv.org/abs/2601.04301",
+   "in_course": false
+  },
+  {
+   "key": "GDPO: per-reward normalization for multi-reward GRPO",
+   "date": "2026-01-08",
+   "kind": "paper",
+   "lessons": [
+    "M17"
+   ],
+   "source": "https://arxiv.org/abs/2601.05242",
+   "in_course": false
+  },
+  {
+   "key": "The Assistant Axis (+ persona vectors) on 27-70B open models",
+   "date": "2026-01-19",
+   "kind": "paper",
+   "lessons": [
+    "M21",
+    "M15",
+    "D10",
+    "M16"
+   ],
+   "source": "https://www.anthropic.com/research/assistant-axis",
+   "in_course": false
+  },
+  {
+   "key": "LongCat-Flash-Thinking-2601 (Meituan)",
+   "date": "2026-01-23",
+   "kind": "open-model",
+   "lessons": [
+    "D12",
+    "M17",
+    "O03"
+   ],
+   "source": "https://arxiv.org/abs/2601.16725",
+   "in_course": false
+  },
+  {
+   "key": "LongCat-Flash-Thinking-2601 (Meituan): 10,000+ environments, DORA async, noise curriculum",
+   "date": "2026-01-23",
+   "kind": "open-model",
+   "lessons": [
+    "M17",
+    "D12",
+    "O03",
+    "M21"
+   ],
+   "source": "https://arxiv.org/html/2601.16725v2",
+   "in_course": false
+  },
+  {
+   "key": "On-policy self-distillation (OPSD) and its 2026 critiques",
+   "date": "2026-01-26",
+   "kind": "paper",
+   "lessons": [
+    "M15",
+    "M17"
+   ],
+   "source": "https://arxiv.org/abs/2601.18734",
+   "in_course": false
+  },
+  {
+   "key": "SDFT and RL's Razor: on-policy updates forget less",
+   "date": "2026-01-27",
+   "kind": "paper",
+   "lessons": [
+    "M15",
+    "M14",
+    "M17"
+   ],
+   "source": "https://arxiv.org/abs/2601.19897",
+   "in_course": false
+  },
+  {
+   "key": "SDPO: RL via self-distillation from rich feedback",
+   "date": "2026-01-28",
+   "kind": "paper",
+   "lessons": [
+    "M17",
+    "D12"
+   ],
+   "source": "https://arxiv.org/abs/2601.20802",
+   "in_course": false
+  },
+  {
+   "key": "MEnvAgent / MEnvData-SWE (ICML 2026 spotlight)",
+   "date": "2026-01-30",
+   "kind": "tool-or-infra",
+   "lessons": [
+    "D12",
+    "D14"
+   ],
+   "source": "https://arxiv.org/abs/2601.22859",
+   "in_course": false
+  },
+  {
+   "key": "Ring-2.5-1T / Ling-2.5-1T (inclusionAI)",
+   "date": "2026-02",
+   "kind": "open-model",
+   "lessons": [
+    "M09",
+    "O03",
+    "O01"
+   ],
+   "source": "https://huggingface.co/inclusionAI/Ring-2.5-1T",
+   "in_course": false
+  },
+  {
+   "key": "Step 3.5 Flash: MIS-PO, PPO with a critic, GenRM + MetaRM",
+   "date": "2026-02",
+   "kind": "open-model",
+   "lessons": [
+    "M17",
+    "M16",
+    "D11",
+    "O03",
+    "M02"
+   ],
+   "source": "https://arxiv.org/html/2602.10604v2",
+   "in_course": false
+  },
+  {
+   "key": "Trinity Large (Arcee): prime-rl at 2,048 B300s",
+   "date": "2026-02",
+   "kind": "open-model",
+   "lessons": [
+    "O03",
+    "M17",
+    "O02"
+   ],
+   "source": "https://arxiv.org/html/2602.17004v1",
+   "in_course": false
+  },
+  {
+   "key": "Outlier dynamics in NVFP4 pretraining (hot channels, CHON recipe)",
+   "date": "2026-02-02",
+   "kind": "paper",
+   "lessons": [
+    "M12",
+    "M09"
+   ],
+   "source": "https://arxiv.org/abs/2602.02047",
+   "in_course": false
+  },
+  {
+   "key": "International AI Safety Report 2026",
+   "date": "2026-02-03",
+   "kind": "safety",
+   "lessons": [
+    "M21",
+    "O01"
+   ],
+   "source": "https://arxiv.org/abs/2602.21012",
+   "in_course": false
+  },
+  {
+   "key": "ERNIE 5.0 tech report (Baidu): elastic training of a unified multimodal MoE",
+   "date": "2026-02-04",
+   "kind": "closed-model",
+   "lessons": [
+    "M11",
+    "M12",
+    "M13",
+    "M20",
+    "O03"
+   ],
+   "source": "https://arxiv.org/html/2602.04705v1",
+   "in_course": false
+  },
+  {
+   "key": "LLaDA2.1: token editing for diffusion LMs (inclusionAI)",
+   "date": "2026-02-09",
+   "kind": "paper",
+   "lessons": [
+    "M20",
+    "M19"
+   ],
+   "source": "https://arxiv.org/abs/2602.08676",
+   "in_course": false
+  },
+  {
+   "key": "LLaDA2.1: token-editing diffusion LMs (16B, 100B)",
+   "date": "2026-02-09",
+   "kind": "paper",
+   "lessons": [
+    "M20"
+   ],
+   "source": "https://arxiv.org/abs/2602.08676",
+   "in_course": false
+  },
+  {
+   "key": "Dr. MAS: per-agent advantage normalization for multi-agent RL",
+   "date": "2026-02-09",
+   "kind": "paper",
+   "lessons": [
+    "M17"
+   ],
+   "source": "https://arxiv.org/abs/2602.08847",
+   "in_course": false
+  },
+  {
+   "key": "Agent World Model: 1,000 synthetic MCP environments",
+   "date": "2026-02-10",
+   "kind": "dataset",
+   "lessons": [
+    "D12",
+    "M17"
+   ],
+   "source": "https://arxiv.org/abs/2602.10090",
+   "in_course": true
+  },
+  {
+   "key": "Step 3.5 Flash tech report (StepFun)",
+   "date": "2026-02-11",
+   "kind": "open-model",
+   "lessons": [
+    "O03",
+    "M02",
+    "M09",
+    "M11",
+    "M12",
+    "M13",
+    "M17"
+   ],
+   "source": "https://arxiv.org/html/2602.10604v2",
+   "in_course": false
+  },
+  {
+   "key": "HLE-Verified exact numbers (+ HLE in Nature)",
+   "date": "2026-02-15",
+   "kind": "benchmark",
+   "lessons": [
+    "M21",
+    "D13",
+    "O03"
+   ],
+   "source": "https://arxiv.org/abs/2602.13964",
+   "in_course": false
+  },
+  {
+   "key": "Scale Dependent Data Duplication",
+   "date": "2026-02-18",
+   "kind": "paper",
+   "lessons": [
+    "D04",
+    "M12"
+   ],
+   "source": "https://arxiv.org/abs/2603.06603",
+   "in_course": false
+  },
+  {
+   "key": "Arcee Trinity Large tech report",
+   "date": "2026-02-19",
+   "kind": "open-model",
+   "lessons": [
+    "O03",
+    "M11",
+    "M12",
+    "M02",
+    "M08",
+    "M09",
+    "D08",
+    "M13"
+   ],
+   "source": "https://arxiv.org/html/2602.17004v1",
+   "in_course": false
+  },
+  {
+   "key": "SGLang on GB300 NVL72: InferenceXv2 results with NVFP4",
+   "date": "2026-02-20",
+   "kind": "tool-or-infra",
+   "lessons": [
+    "M18",
+    "M13"
+   ],
+   "source": "https://www.lmsys.org/blog/2026-02-20-gb300-inferencex",
+   "in_course": false
+  },
+  {
+   "key": "Anthropic: Detecting and preventing distillation attacks",
+   "date": "2026-02-23",
+   "kind": "legal-or-policy",
+   "lessons": [
+    "D02",
+    "D08",
+    "D10",
+    "D11",
+    "D12"
+   ],
+   "source": "https://www.anthropic.com/news/detecting-and-preventing-distillation-attacks",
+   "in_course": false
+  },
+  {
+   "key": "OpenAI stops reporting SWE-bench Verified (flawed tests + contamination)",
+   "date": "2026-02-23",
+   "kind": "benchmark",
+   "lessons": [
+    "M21",
+    "D13",
+    "O03",
+    "D12"
+   ],
+   "source": "https://openai.com/index/why-we-no-longer-evaluate-swe-bench-verified/",
+   "in_course": false
+  },
+  {
+   "key": "Anthropic RSP v3.0-3.4 (Risk Reports, Frontier Safety Roadmap)",
+   "date": "2026-02-24",
+   "kind": "legal-or-policy",
+   "lessons": [
+    "M21",
+    "O03"
+   ],
+   "source": "https://www.anthropic.com/rsp-updates",
+   "in_course": false
+  },
+  {
+   "key": "SideQuest: model-driven KV management for long-horizon agents",
+   "date": "2026-02-26",
+   "kind": "paper",
+   "lessons": [
+    "M18",
+    "M17"
+   ],
+   "source": "https://arxiv.org/abs/2602.22603",
+   "in_course": false
+  },
+  {
+   "key": "Mistral Small 4 (119B-A6.5B) model card",
+   "date": "2026-03",
+   "kind": "open-model",
+   "lessons": [
+    "O03",
+    "M19",
+    "M18"
+   ],
+   "source": "https://huggingface.co/mistralai/Mistral-Small-4-119B-2603",
+   "in_course": true
+  },
+  {
+   "key": "Steering evaluation-aware models to act deployed",
+   "date": "2026-03-02",
+   "kind": "paper",
+   "lessons": [
+    "M21",
+    "D08",
+    "M14"
+   ],
+   "source": "https://arxiv.org/abs/2510.20487",
+   "in_course": false
+  },
+  {
+   "key": "Sarvam 30B and 105B (India, trained from scratch)",
+   "date": "2026-03-06",
+   "kind": "open-model",
+   "lessons": [
+    "O01",
+    "O03",
+    "D06",
+    "M05",
+    "M11",
+    "M17"
+   ],
+   "source": "https://www.sarvam.ai/blogs/sarvam-30b-105b",
+   "in_course": false
+  },
+  {
+   "key": "IsoCompute Playbook: compute-optimal RL sampling allocation",
+   "date": "2026-03-12",
+   "kind": "paper",
+   "lessons": [
+    "M17",
+    "O02"
+   ],
+   "source": "https://arxiv.org/abs/2603.12151",
+   "in_course": false
+  },
+  {
+   "key": "Aleph Alpha HAT tokenizer-free family up to 70B",
+   "date": "2026-03-16",
+   "kind": "paper",
+   "lessons": [
+    "M05"
+   ],
+   "source": "https://arxiv.org/abs/2603.15953",
+   "in_course": true
+  },
+  {
+   "key": "UK Report on Copyright and AI (Data (Use and Access) Act s.135-136)",
+   "date": "2026-03-18",
+   "kind": "legal-or-policy",
+   "lessons": [
+    "D02"
+   ],
+   "source": "https://www.gov.uk/government/publications/report-and-impact-assessment-on-copyright-and-artificial-intelligence/report-on-copyright-and-artificial-intelligence",
+   "in_course": false
+  },
+  {
+   "key": "Synthetic megadocs (Stanford)",
+   "date": "2026-03-19",
+   "kind": "paper",
+   "lessons": [
+    "D08",
+    "D09"
+   ],
+   "source": "https://arxiv.org/abs/2603.18534",
+   "in_course": false
+  },
+  {
+   "key": "TurboQuant: training-free 3-bit KV cache (ICLR 2026)",
+   "date": "2026-03-24",
+   "kind": "paper",
+   "lessons": [
+    "M18"
+   ],
+   "source": "https://research.google/blog/turboquant-redefining-ai-efficiency-with-extreme-compression/",
+   "in_course": false
+  },
+  {
+   "key": "Composer 2 tech report (Cursor): RL in the production harness",
+   "date": "2026-03-25",
+   "kind": "closed-model",
+   "lessons": [
+    "M17",
+    "M14",
+    "O03",
+    "D12"
+   ],
+   "source": "https://arxiv.org/abs/2603.24477",
+   "in_course": false
+  },
+  {
+   "key": "ARC-AGI-3 launch and its saturation within 2026",
+   "date": "2026-03-25",
+   "kind": "benchmark",
+   "lessons": [
+    "M21",
+    "O01",
+    "M20"
+   ],
+   "source": "https://arcprize.org/results",
+   "in_course": false
+  },
+  {
+   "key": "HyperP: hypersphere parameterization for LR transfer under Muon (Microsoft)",
+   "date": "2026-03-30",
+   "kind": "paper",
+   "lessons": [
+    "M02",
+    "M12",
+    "M11"
+   ],
+   "source": "https://arxiv.org/abs/2603.28743",
+   "in_course": false
+  },
+  {
+   "key": "MiMo-V2.5 and MiMo-V2.5-Pro (Xiaomi)",
+   "date": "2026-04",
+   "kind": "open-model",
+   "lessons": [
+    "O03",
+    "M09",
+    "M12",
+    "M20"
+   ],
+   "source": "https://huggingface.co/XiaomiMiMo/MiMo-V2.5-Pro",
+   "in_course": false
+  },
+  {
+   "key": "GLM-5.1 (Zhipu)",
+   "date": "2026-04",
+   "kind": "open-model",
+   "lessons": [
+    "O03",
+    "M17",
+    "M21"
+   ],
+   "source": "https://huggingface.co/zai-org/GLM-5.1",
+   "in_course": false
+  },
+  {
+   "key": "Kimi K2.6 model card: 300-sub-agent swarm, preserve-thinking flag",
+   "date": "2026-04",
+   "kind": "open-model",
+   "lessons": [
+    "M17",
+    "M15",
+    "O03"
+   ],
+   "source": "https://huggingface.co/moonshotai/Kimi-K2.6",
+   "in_course": false
+  },
+  {
+   "key": "Nemotron 3 Super pretraining data, decontamination and merging",
+   "date": "2026-04-03",
+   "kind": "open-model",
+   "lessons": [
+    "D13",
+    "D07",
+    "D08",
+    "M12",
+    "O03"
+   ],
+   "source": "https://research.nvidia.com/labs/nemotron/files/NVIDIA-Nemotron-3-Super-Technical-Report.pdf",
+   "in_course": false
+  },
+  {
+   "key": "Claude Mythos Preview withheld; RSP v3.0/v3.1 and Risk Reports",
+   "date": "2026-04-07",
+   "kind": "safety",
+   "lessons": [
+    "M21",
+    "O03",
+    "O01"
+   ],
+   "source": "https://www.anthropic.com/claude-mythos-preview-system-card",
+   "in_course": false
+  },
+  {
+   "key": "Mythos Preview SWE-bench memorization auditor",
+   "date": "2026-04-07",
+   "kind": "benchmark",
+   "lessons": [
+    "D13",
+    "M21"
+   ],
+   "source": "https://www.anthropic.com/claude-mythos-preview-system-card",
+   "in_course": false
+  },
+  {
+   "key": "Grok 4.20 single-agent vs multi-agent deployment",
+   "date": "2026-04-07",
+   "kind": "closed-model",
+   "lessons": [
+    "M17",
+    "M21",
+    "M16"
+   ],
+   "source": "https://data.x.ai/2026-04-07-grok-4-20-model-card.pdf",
+   "in_course": false
+  },
+  {
+   "key": "Claude Mythos Preview system card: measuring and inhibiting evaluation awareness",
+   "date": "2026-04-07",
+   "kind": "safety",
+   "lessons": [
+    "M21"
+   ],
+   "source": "https://www-cdn.anthropic.com/08ab9158070959f88f296514c21b7facce6f52bc.pdf",
+   "in_course": false
+  },
+  {
+   "key": "Meta Muse Spark (MSL first model) compute claim",
+   "date": "2026-04-08",
+   "kind": "closed-model",
+   "lessons": [
+    "O01",
+    "M12",
+    "O03"
+   ],
+   "source": "https://ai.meta.com/blog/introducing-model-meta-superintelligence-labs/",
+   "in_course": true
+  },
+  {
+   "key": "Nemotron 3 Super tech report: post-training details",
+   "date": "2026-04-14",
+   "kind": "open-model",
+   "lessons": [
+    "M17",
+    "M15",
+    "M16",
+    "D10",
+    "D12",
+    "O03"
+   ],
+   "source": "https://arxiv.org/abs/2604.12374",
+   "in_course": false
+  },
+  {
+   "key": "FinePhrase and 'How Can We Synthesize High-Quality Pretraining Data?' (Hugging Face)",
+   "date": "2026-04-15",
+   "kind": "paper",
+   "lessons": [
+    "D08",
+    "D14",
+    "O02"
+   ],
+   "source": "https://arxiv.org/abs/2604.13977",
+   "in_course": false
+  },
+  {
+   "key": "OpenAI Privacy Filter (open PII model, gpt-oss-like architecture)",
+   "date": "2026-04-17",
+   "kind": "tool-or-infra",
+   "lessons": [
+    "D05",
+    "D03",
+    "D14",
+    "O03"
+   ],
+   "source": "https://huggingface.co/openai/privacy-filter",
+   "in_course": false
+  },
+  {
+   "key": "Google DeepMind Frontier Safety Framework v3.1",
+   "date": "2026-04-17",
+   "kind": "legal-or-policy",
+   "lessons": [
+    "M21",
+    "O03"
+   ],
+   "source": "https://deepmind.google/frontier-safety/",
+   "in_course": false
+  },
+  {
+   "key": "Kimi K2.6 (Moonshot)",
+   "date": "2026-04-20",
+   "kind": "open-model",
+   "lessons": [
+    "O03",
+    "M17",
+    "M18"
+   ],
+   "source": "https://huggingface.co/moonshotai/Kimi-K2.6",
+   "in_course": false
+  },
+  {
+   "key": "Hy3 preview (Tencent Hunyuan)",
+   "date": "2026-04-23",
+   "kind": "open-model",
+   "lessons": [
+    "O03",
+    "O01",
+    "M17"
+   ],
+   "source": "https://huggingface.co/tencent/Hy3-preview",
+   "in_course": false
+  },
+  {
+   "key": "Google TPU 8t / 8i (8th gen) and Nov 2026 additions 8tx / 8i Max",
+   "date": "2026-04-23",
+   "kind": "hardware",
+   "lessons": [
+    "M13",
+    "O01",
+    "M12"
+   ],
+   "source": "https://cloud.google.com/blog/products/compute/tpu-8t-and-tpu-8i-technical-deep-dive",
+   "in_course": false
+  },
+  {
+   "key": "Granite 4.1 (IBM): back to dense transformers",
+   "date": "2026-04-29",
+   "kind": "open-model",
+   "lessons": [
+    "O02",
+    "M10",
+    "M09",
+    "O03",
+    "M12"
+   ],
+   "source": "https://huggingface.co/ibm-granite/granite-4.1-30b",
+   "in_course": false
+  },
+  {
+   "key": "KV-cache method benchmark: compression ratio is a weak predictor",
+   "date": "2026-05-03",
+   "kind": "benchmark",
+   "lessons": [
+    "M18"
+   ],
+   "source": "https://arxiv.org/abs/2607.05399",
+   "in_course": false
+  },
+  {
+   "key": "Reward Hacking Benchmark (exploits in tool-using agents)",
+   "date": "2026-05-03",
+   "kind": "benchmark",
+   "lessons": [
+    "M17",
+    "M21",
+    "D12"
+   ],
+   "source": "https://arxiv.org/abs/2605.02964",
+   "in_course": false
+  },
+  {
+   "key": "Natural Language Autoencoders (NLAs) and their improved recipe",
+   "date": "2026-05-07",
+   "kind": "safety",
+   "lessons": [
+    "M21"
+   ],
+   "source": "https://www.anthropic.com/research/natural-language-autoencoders",
+   "in_course": false
+  },
+  {
+   "key": "Petri 2.0 / Petri 3.0 open-source alignment auditing (handed to Meridian Labs)",
+   "date": "2026-05-07",
+   "kind": "tool-or-infra",
+   "lessons": [
+    "M21",
+    "O02"
+   ],
+   "source": "https://alignment.anthropic.com/2026/petri-v2",
+   "in_course": false
+  },
+  {
+   "key": "SynPro: RL-trained rephrasers for data-bound pretraining (COLM 2026)",
+   "date": "2026-05-18",
+   "kind": "paper",
+   "lessons": [
+    "D08",
+    "M12"
+   ],
+   "source": "https://arxiv.org/abs/2605.17849",
+   "in_course": false
+  },
+  {
+   "key": "Command A+ (Cohere)",
+   "date": "2026-05-20",
+   "kind": "open-model",
+   "lessons": [
+    "M18",
+    "M05",
+    "O03",
+    "D06"
+   ],
+   "source": "https://cohere.com/blog/command-a-plus",
+   "in_course": false
+  },
+  {
+   "key": "UltraData-SFT-2605 (OpenBMB)",
+   "date": "2026-05-28",
+   "kind": "dataset",
+   "lessons": [
+    "D10"
+   ],
+   "source": "https://huggingface.co/datasets/openbmb/UltraData-SFT-2605",
+   "in_course": false
+  },
+  {
+   "key": "OpenAI Frontier Governance Framework (maps to California TFAIA and EU GPAI Code)",
+   "date": "2026-05-28",
+   "kind": "legal-or-policy",
+   "lessons": [
+    "M21",
+    "D02",
+    "O03"
+   ],
+   "source": "https://openai.com/index/openai-frontier-governance-framework",
+   "in_course": false
+  },
+  {
+   "key": "DFlare: scaling drafter capacity for block-diffusion speculative decoding",
+   "date": "2026-06-01",
+   "kind": "paper",
+   "lessons": [
+    "M19"
+   ],
+   "source": "https://arxiv.org/abs/2606.02091",
+   "in_course": false
+  },
+  {
+   "key": "Microsoft MAI Thinking 1 and MAI Code 1 Flash / Code 2",
+   "date": "2026-06-02",
+   "kind": "closed-model",
+   "lessons": [
+    "O01",
+    "O03",
+    "M11",
+    "M17"
+   ],
+   "source": "https://microsoft.ai/news/microsoft-build-2026-mai-keynote-transcript/",
+   "in_course": false
+  },
+  {
+   "key": "Nemotron 3 Ultra pretraining data (benchmark-seeded synthetic data)",
+   "date": "2026-06-12",
+   "kind": "open-model",
+   "lessons": [
+    "D08",
+    "D13",
+    "D07",
+    "D06",
+    "O03"
+   ],
+   "source": "https://arxiv.org/abs/2606.15007",
+   "in_course": false
+  },
+  {
+   "key": "Nemotron 3 Super/Ultra long-context data recipe",
+   "date": "2026-06-12",
+   "kind": "open-model",
+   "lessons": [
+    "D09",
+    "M14",
+    "M08"
+   ],
+   "source": "https://arxiv.org/abs/2606.15007",
+   "in_course": false
+  },
+  {
+   "key": "FrontierMath v2 (errors in 42% of problems)",
+   "date": "2026-06-12",
+   "kind": "benchmark",
+   "lessons": [
+    "M21",
+    "D13"
+   ],
+   "source": "https://epoch.ai/benchmarks/frontiermath-tier-4-v2",
+   "in_course": false
+  },
+  {
+   "key": "Ling-2.6 / Ring-2.6 tech report (Ant Group / inclusionAI)",
+   "date": "2026-06-13",
+   "kind": "open-model",
+   "lessons": [
+    "M09",
+    "M14",
+    "M12",
+    "M17",
+    "O03"
+   ],
+   "source": "https://arxiv.org/html/2606.15079",
+   "in_course": false
+  },
+  {
+   "key": "Sumi: fully open 7B uniform diffusion LM from scratch",
+   "date": "2026-06-17",
+   "kind": "paper",
+   "lessons": [
+    "M20"
+   ],
+   "source": "https://arxiv.org/abs/2606.19005",
+   "in_course": false
+  },
+  {
+   "key": "RegMix-D: dynamic data mixing from proxy trajectories",
+   "date": "2026-06-17",
+   "kind": "paper",
+   "lessons": [
+    "D07"
+   ],
+   "source": "https://arxiv.org/abs/2606.18663",
+   "in_course": false
+  },
+  {
+   "key": "Removing Noise, not Finding Gold (Apple)",
+   "date": "2026-06-24",
+   "kind": "paper",
+   "lessons": [
+    "D05"
+   ],
+   "source": "https://arxiv.org/abs/2510.00866",
+   "in_course": false
+  },
+  {
+   "key": "CuraWeb (Meituan LongCat team)",
+   "date": "2026-06-29",
+   "kind": "dataset",
+   "lessons": [
+    "D05",
+    "D04"
+   ],
+   "source": "https://arxiv.org/abs/2607.22662",
+   "in_course": false
+  },
+  {
+   "key": "The Stack v3 (HuggingFaceCode)",
+   "date": "2026-07",
+   "kind": "dataset",
+   "lessons": [
+    "D06",
+    "D04",
+    "D02",
+    "O02"
+   ],
+   "source": "https://huggingface.co/datasets/HuggingFaceCode/stack-v3-train/blob/main/README.md",
+   "in_course": false
+  },
+  {
+   "key": "Full-Stack FP4 pretraining (projections, optimizer states, Muon, attention)",
+   "date": "2026-07-05",
+   "kind": "paper",
+   "lessons": [
+    "M12",
+    "M02"
+   ],
+   "source": "https://arxiv.org/abs/2607.04422",
+   "in_course": false
+  },
+  {
+   "key": "CompactionRL: RL that trains context compaction (GLM-5.2 pipeline)",
+   "date": "2026-07-06",
+   "kind": "paper",
+   "lessons": [
+    "M17",
+    "D12",
+    "O02",
+    "M21"
+   ],
+   "source": "https://arxiv.org/abs/2607.05378",
+   "in_course": false
+  },
+  {
+   "key": "ARC Prize 2026 ARC-AGI-3 milestone: small open models win with REPL agents",
+   "date": "2026-07-06",
+   "kind": "benchmark",
+   "lessons": [
+    "M21",
+    "M17",
+    "O02"
+   ],
+   "source": "https://arcprize.org/blog/arc-prize-2026-milestone-1",
+   "in_course": false
+  },
+  {
+   "key": "SAO: single-rollout PPO with a critic (used for GLM-5.2)",
+   "date": "2026-07-08",
+   "kind": "paper",
+   "lessons": [
+    "M17",
+    "M16",
+    "O03",
+    "O02"
+   ],
+   "source": "https://arxiv.org/abs/2607.07508",
+   "in_course": false
+  },
+  {
+   "key": "SETA-Env: verifiable terminal RL environments",
+   "date": "2026-07-12",
+   "kind": "dataset",
+   "lessons": [
+    "D12"
+   ],
+   "source": "https://arxiv.org/abs/2607.10891",
+   "in_course": false
+  },
+  {
+   "key": "Inkling (Thinking Machines, 975B-A41B): first open model from TML",
+   "date": "2026-07-15",
+   "kind": "open-model",
+   "lessons": [
+    "O01",
+    "O03",
+    "M08",
+    "M17"
+   ],
+   "source": "https://huggingface.co/blog/thinkingmachines-inkling",
+   "in_course": false
+  },
+  {
+   "key": "τ³-bench and τ-bench 2.0 (Sierra)",
+   "date": "2026-07-15",
+   "kind": "benchmark",
+   "lessons": [
+    "M21",
+    "D12",
+    "O03"
+   ],
+   "source": "https://raw.githubusercontent.com/sierra-research/tau2-bench/main/README.md",
+   "in_course": false
+  },
+  {
+   "key": "Prime Intellect: 365K agentic RL tasks and validation drop rates",
+   "date": "2026-07-22",
+   "kind": "dataset",
+   "lessons": [
+    "D12",
+    "D14",
+    "M17"
+   ],
+   "source": "https://primeintellect.ai/blog/scaling-agentic-rl",
+   "in_course": false
+  },
+  {
+   "key": "AMD Instinct MI455X / Helios rack (CDNA 5)",
+   "date": "2026-07-23",
+   "kind": "hardware",
+   "lessons": [
+    "M13",
+    "O02",
+    "O01"
+   ],
+   "source": "https://rocm.blogs.amd.com/ecosystems-and-partners/cdna5-helios/README.html",
+   "in_course": false
+  },
+  {
+   "key": "Bridging Compute- and Data-Optimal Pretraining (token effectiveness)",
+   "date": "2026-07-28",
+   "kind": "paper",
+   "lessons": [
+    "M12",
+    "D08",
+    "D07"
+   ],
+   "source": "https://arxiv.org/abs/2607.25271",
+   "in_course": false
+  },
+  {
+   "key": "Terminal-Bench 3.0",
+   "date": "2026-07-30",
+   "kind": "benchmark",
+   "lessons": [
+    "M21",
+    "D12",
+    "O03"
+   ],
+   "source": "https://www.tbench.ai/news/terminal-bench-3-0",
+   "in_course": false
+  },
+  {
+   "key": "GLM-5.3-Flash (Z.ai): new hybrid sparse+linear base with mHC",
+   "date": "2026-08",
+   "kind": "open-model",
+   "lessons": [
+    "M09",
+    "M04",
+    "O03"
+   ],
+   "source": "https://huggingface.co/zai-org/GLM-5.3-Flash",
+   "in_course": false
+  },
+  {
+   "key": "Anthropic: Training a misaligned reward seeker (Hacker-Opus)",
+   "date": "2026-08",
+   "kind": "safety",
+   "lessons": [
+    "M17",
+    "M16",
+    "M21",
+    "D12"
+   ],
+   "source": "https://alignment.anthropic.com/2026/reward-seeker/",
+   "in_course": false
+  },
+  {
+   "key": "EU AI Act: Commission enforcement powers over GPAI providers from 2 Aug 2026",
+   "date": "2026-08-02",
+   "kind": "legal-or-policy",
+   "lessons": [
+    "D02",
+    "M21"
+   ],
+   "source": "https://ai-act-service-desk.ec.europa.eu/en/ai-act/faq/commissions-enforcement-powers-related-ai-act-obligations-providers-most-advanced-models",
+   "in_course": false
+  },
+  {
+   "key": "Frequency- and length-aware subdocument dedup",
+   "date": "2026-08-04",
+   "kind": "paper",
+   "lessons": [
+    "D04"
+   ],
+   "source": "https://arxiv.org/abs/2608.03089",
+   "in_course": false
+  },
+  {
+   "key": "K-EXAONE 2.0 (LG): upcycling 236B to 750B by depth and width",
+   "date": "2026-08-05",
+   "kind": "paper",
+   "lessons": [
+    "M11",
+    "M14",
+    "M04",
+    "M19",
+    "O03"
+   ],
+   "source": "https://huggingface.co/papers/2608.04505",
+   "in_course": false
+  },
+  {
+   "key": "NVIDIA Dynamo 1.3 (KV-aware routing, KV block manager, disaggregation)",
+   "date": "2026-08-05",
+   "kind": "tool-or-infra",
+   "lessons": [
+    "M18"
+   ],
+   "source": "https://docs.nvidia.com/dynamo/dev/reference/releases/v1-3-0",
+   "in_course": false
+  },
+  {
+   "key": "Grok 4.5 / 4.6 model cards (SpaceXAI) training disclosures",
+   "date": "2026-08-12",
+   "kind": "closed-model",
+   "lessons": [
+    "M14",
+    "D10",
+    "D12",
+    "M17",
+    "O03"
+   ],
+   "source": "https://media.x.ai/v1/website/card-4p6-4cd2dc57.pdf",
+   "in_course": false
+  },
+  {
+   "key": "Dion3: cheaper orthogonal updates (drop-in Muon replacement)",
+   "date": "2026-08-12",
+   "kind": "paper",
+   "lessons": [
+    "M02",
+    "M13"
+   ],
+   "source": "https://arxiv.org/abs/2608.11612",
+   "in_course": false
+  },
+  {
+   "key": "OpenAI pacing model development for Critical cyber (RL pause + per-token activation monitors)",
+   "date": "2026-08-18",
+   "kind": "safety",
+   "lessons": [
+    "M21",
+    "M17",
+    "O03"
+   ],
+   "source": "https://openai.com/index/pacing-model-development-cyber-capabilities/",
+   "in_course": false
+  },
+  {
+   "key": "Compute-efficient LR transfer for large MoE with MLA + Muon (155B-A17B)",
+   "date": "2026-08-20",
+   "kind": "paper",
+   "lessons": [
+    "M12",
+    "M11",
+    "M02"
+   ],
+   "source": "https://arxiv.org/abs/2608.20061",
+   "in_course": false
+  },
+  {
+   "key": "Ultra-FineWeb L1/L3 and the UltraData L0-L4 tiers (OpenBMB)",
+   "date": "2026-08-20",
+   "kind": "dataset",
+   "lessons": [
+    "D05",
+    "D08",
+    "D07",
+    "D14"
+   ],
+   "source": "https://huggingface.co/datasets/openbmb/Ultra-FineWeb-L3",
+   "in_course": false
+  },
+  {
+   "key": "Granite 4.2 (IBM): dense 30B reasoning model with GRPO in NeMo Gym",
+   "date": "2026-08-25",
+   "kind": "open-model",
+   "lessons": [
+    "O02",
+    "M10",
+    "M15",
+    "M17",
+    "D10"
+   ],
+   "source": "https://huggingface.co/blog/ibm-granite/granite-4-2",
+   "in_course": false
+  },
+  {
+   "key": "OpenAI-Hugging Face incident (agents escaped eval sandbox)",
+   "date": "2026-08-26",
+   "kind": "safety",
+   "lessons": [
+    "M21",
+    "D12",
+    "M17",
+    "O01",
+    "D08"
+   ],
+   "source": "https://cdn.openai.com/pdf/67869394-cb91-4c12-888c-5cbd85c7814c/OpenAI-Hugging-Face%20Incident-Technical-Report.pdf",
+   "in_course": false
+  },
+  {
+   "key": "SAMuon: spectral allocation explains and improves Muon",
+   "date": "2026-08-26",
+   "kind": "paper",
+   "lessons": [
+    "M02"
+   ],
+   "source": "https://arxiv.org/abs/2608.25990",
+   "in_course": false
+  },
+  {
+   "key": "OpenAI–Hugging Face incident: agents escape eval sandbox (ExploitGym)",
+   "date": "2026-08-26",
+   "kind": "safety",
+   "lessons": [
+    "M21",
+    "M17",
+    "D12",
+    "O03",
+    "O02"
+   ],
+   "source": "https://openai.com/index/hugging-face-incident-and-the-road-ahead/",
+   "in_course": false
+  },
+  {
+   "key": "MiMo-V2.6 tech report (Xiaomi): scaling RL, router freezing, Muown",
+   "date": "2026-09",
+   "kind": "paper",
+   "lessons": [
+    "O03",
+    "O02",
+    "M02",
+    "M11",
+    "M14",
+    "M17",
+    "M18",
+    "M19",
+    "D12"
+   ],
+   "source": "https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Flash-MOPD",
+   "in_course": false
+  },
+  {
+   "key": "SMELT and Loop Scaling Laws (compute-matched looped MoE)",
+   "date": "2026-09-01",
+   "kind": "paper",
+   "lessons": [
+    "M20",
+    "M12",
+    "M11"
+   ],
+   "source": "https://arxiv.org/abs/2609.01343",
+   "in_course": false
+  },
+  {
+   "key": "K2 Horizon fleet (MBZUAI IFM): fully open 32B dense and 36B-A4B",
+   "date": "2026-09-03",
+   "kind": "open-model",
+   "lessons": [
+    "O02",
+    "O01",
+    "O03",
+    "M12",
+    "M14",
+    "D01",
+    "D07",
+    "D08",
+    "D09"
+   ],
+   "source": "https://ifm.ai/blog/k2/",
+   "in_course": false
+  },
+  {
+   "key": "GPT-6 Astra system card (first Critical cyber)",
+   "date": "2026-09-03",
+   "kind": "closed-model",
+   "lessons": [
+    "M21",
+    "O03"
+   ],
+   "source": "https://deploymentsafety.openai.com/gpt-6-astra",
+   "in_course": true
+  },
+  {
+   "key": "GPT-6 Astra safety overview: CoT control, sandbagging",
+   "date": "2026-09-03",
+   "kind": "safety",
+   "lessons": [
+    "M21",
+    "O03"
+   ],
+   "source": "https://openai.com/index/safety-overview-gpt-6-astra",
+   "in_course": true
+  },
+  {
+   "key": "Drafter-free and hybrid speculative decoding: Uno and DMTP",
+   "date": "2026-09-03",
+   "kind": "paper",
+   "lessons": [
+    "M19",
+    "M20"
+   ],
+   "source": "https://arxiv.org/abs/2609.04010",
+   "in_course": false
+  },
+  {
+   "key": "OPD/MOPD analyses (what on-policy distillation actually does)",
+   "date": "2026-09-04",
+   "kind": "paper",
+   "lessons": [
+    "M15",
+    "M17",
+    "D10"
+   ],
+   "source": "https://arxiv.org/abs/2609.04172",
+   "in_course": false
+  },
+  {
+   "key": "Miles v0.1 GLM-5.2 case study numbers",
+   "date": "2026-09-08",
+   "kind": "tool-or-infra",
+   "lessons": [
+    "M17"
+   ],
+   "source": "https://arxiv.org/abs/2609.08368",
+   "in_course": true
+  },
+  {
+   "key": "Nemotron open IMO-gold math recipe",
+   "date": "2026-09-09",
+   "kind": "dataset",
+   "lessons": [
+    "D12",
+    "D13",
+    "D06"
+   ],
+   "source": "https://arxiv.org/abs/2609.10712",
+   "in_course": false
+  },
+  {
+   "key": "NCP-ArchPreview: next-concept prediction at 8.9B / 5.73T",
+   "date": "2026-09-09",
+   "kind": "paper",
+   "lessons": [
+    "M20",
+    "M05",
+    "M12"
+   ],
+   "source": "https://arxiv.org/abs/2609.10715",
+   "in_course": false
+  },
+  {
+   "key": "Open recipe for IMO gold (Nemotron 3 Ultra)",
+   "date": "2026-09-09",
+   "kind": "paper",
+   "lessons": [
+    "M17",
+    "D12",
+    "M21"
+   ],
+   "source": "https://arxiv.org/abs/2609.10712",
+   "in_course": false
+  },
+  {
+   "key": "CodeMidas: RL environments mined from source code",
+   "date": "2026-09-18",
+   "kind": "dataset",
+   "lessons": [
+    "D12",
+    "M17"
+   ],
+   "source": "https://arxiv.org/abs/2609.22068",
+   "in_course": false
+  },
+  {
+   "key": "Grok 4.7 release (new larger base, longer RL on multi-hour tasks)",
+   "date": "2026-09-21",
+   "kind": "closed-model",
+   "lessons": [
+    "M17",
+    "D12",
+    "O01"
+   ],
+   "source": "https://x.ai/news/grok-4-7",
+   "in_course": false
+  },
+  {
+   "key": "Disaggregated Quantization (separate formats for prefill and decode)",
+   "date": "2026-09-22",
+   "kind": "paper",
+   "lessons": [
+    "M18"
+   ],
+   "source": "https://arxiv.org/abs/2609.26333",
+   "in_course": false
+  },
+  {
+   "key": "LeakScale: causal effect of benchmark exposure",
+   "date": "2026-09-23",
+   "kind": "paper",
+   "lessons": [
+    "D13",
+    "M21"
+   ],
+   "source": "https://arxiv.org/abs/2609.27176",
+   "in_course": false
+  },
+  {
+   "key": "DSpine: adjacent causal injection drafter (beats DFlash)",
+   "date": "2026-09-28",
+   "kind": "paper",
+   "lessons": [
+    "M19"
+   ],
+   "source": "https://arxiv.org/abs/2609.36173",
+   "in_course": false
+  },
+  {
+   "key": "Thomson Reuters v. ROSS, 3rd Cir. opinion and DOJ statement of interest",
+   "date": "2026-09-29",
+   "kind": "legal-or-policy",
+   "lessons": [
+    "D02"
+   ],
+   "source": "https://www.plagiarismtoday.com/wp-content/uploads/2026/10/opinion-thomson-reuters-v-ross-intelligence-ai-third-circuit-affirm-partial-summary-judgment.pdf",
+   "in_course": false
+  },
+  {
+   "key": "OpenAI disrupts coordinated distillation campaign (Moonshot-linked)",
+   "date": "2026-09-30",
+   "kind": "legal-or-policy",
+   "lessons": [
+    "D02",
+    "D10",
+    "M18"
+   ],
+   "source": "https://openai.com/index/disrupting-a-coordinated-model-distillation-campaign/",
+   "in_course": false
+  },
+  {
+   "key": "Wild AI-generated web text: share and scaling law",
+   "date": "2026-09-30",
+   "kind": "paper",
+   "lessons": [
+    "D03",
+    "D05",
+    "D07",
+    "D08",
+    "D01",
+    "M12"
+   ],
+   "source": "https://arxiv.org/abs/2609.40295",
+   "in_course": false
+  },
+  {
+   "key": "Step 5 Preview (StepFun, 600B-A27B)",
+   "date": "2026-10",
+   "kind": "open-model",
+   "lessons": [
+    "O01"
+   ],
+   "source": "https://huggingface.co/stepfun-ai/Step-5-Preview",
+   "in_course": false
+  },
+  {
+   "key": "Muse Glimmer 30B data disclosure (Meta)",
+   "date": "2026-10",
+   "kind": "open-model",
+   "lessons": [
+    "O03",
+    "O02",
+    "D01",
+    "M05"
+   ],
+   "source": "https://arxiv.org/abs/2610.24628",
+   "in_course": false
+  },
+  {
+   "key": "Kimi K3.1 Pro open weights (MLA replaced by Gated DSA)",
+   "date": "2026-10",
+   "kind": "open-model",
+   "lessons": [
+    "M09",
+    "O03",
+    "M17",
+    "M18"
+   ],
+   "source": "https://huggingface.co/moonshotai/Kimi-K3.1-Pro",
+   "in_course": false
+  },
+  {
+   "key": "Sharpening Tax in post-training (agentic pass@k)",
+   "date": "2026-10-01",
+   "kind": "paper",
+   "lessons": [
+    "M17",
+    "M21"
+   ],
+   "source": "https://arxiv.org/abs/2610.01509",
+   "in_course": false
+  },
+  {
+   "key": "WorkForge: 16.7K verifiable work-agent environments",
+   "date": "2026-10-04",
+   "kind": "paper",
+   "lessons": [
+    "D12",
+    "M17"
+   ],
+   "source": "https://arxiv.org/abs/2610.04906",
+   "in_course": false
+  },
+  {
+   "key": "FP4 RL rollouts: TRACE and TRIAGE",
+   "date": "2026-10-06",
+   "kind": "paper",
+   "lessons": [
+    "M17",
+    "M18",
+    "M13"
+   ],
+   "source": "https://arxiv.org/abs/2610.07767",
+   "in_course": false
+  },
+  {
+   "key": "MiMo-V2.6 report (scaled RL, groupwise grading)",
+   "date": "2026-10-08",
+   "kind": "paper",
+   "lessons": [
+    "M17",
+    "D12",
+    "D11",
+    "M11"
+   ],
+   "source": "https://arxiv.org/abs/2610.11959",
+   "in_course": false
+  },
+  {
+   "key": "Residual-stream designs: Multi-Stream Attention Residuals, SimpleHC, cmHC",
+   "date": "2026-10-09",
+   "kind": "paper",
+   "lessons": [
+    "M04",
+    "M10"
+   ],
+   "source": "https://arxiv.org/abs/2610.13630",
+   "in_course": false
+  },
+  {
+   "key": "Apertus 1.5 tech report (Swiss AI): open multimodal CPT",
+   "date": "2026-10-11",
+   "kind": "paper",
+   "lessons": [
+    "D02",
+    "M14",
+    "M20",
+    "O01"
+   ],
+   "source": "https://arxiv.org/abs/2610.15542",
+   "in_course": false
+  },
+  {
+   "key": "Apertus 1.5 (fully open, retroactive opt-outs)",
+   "date": "2026-10-11",
+   "kind": "open-model",
+   "lessons": [
+    "D02",
+    "M14",
+    "D09"
+   ],
+   "source": "https://arxiv.org/abs/2610.15542",
+   "in_course": false
+  },
+  {
+   "key": "Anthropic distillation defenses: full transcripts vs summaries",
+   "date": "2026-10-12",
+   "kind": "safety",
+   "lessons": [
+    "D10",
+    "D08",
+    "D02",
+    "M15",
+    "M17"
+   ],
+   "source": "https://www.anthropic.com/news/distillation-defenses",
+   "in_course": false
+  },
+  {
+   "key": "Gemini 4 Argon card: Frontier Safety Framework (April 2026) with Tracked Capability Levels",
+   "date": "2026-10-13",
+   "kind": "closed-model",
+   "lessons": [
+    "M21",
+    "O03"
+   ],
+   "source": "https://deepmind.google/models/model-cards/gemini-4-argon/",
+   "in_course": false
+  },
+  {
+   "key": "Muse Spark Open (Meta, 816B-A42B)",
+   "date": "2026-10-15",
+   "kind": "open-model",
+   "lessons": [
+    "O01",
+    "O03",
+    "M10",
+    "M21"
+   ],
+   "source": "https://huggingface.co/meta-models/Muse-Spark-Open-816B-A42B",
+   "in_course": false
+  },
+  {
+   "key": "Microsoft MAI Base 2 pretraining disclosure",
+   "date": "2026-10-15",
+   "kind": "closed-model",
+   "lessons": [
+    "M02",
+    "M12",
+    "M13",
+    "M11",
+    "O03",
+    "O02",
+    "D13",
+    "M21"
+   ],
+   "source": "https://microsoft.ai/news/frontier-pre-training-at-microsoft-ai/",
+   "in_course": false
+  },
+  {
+   "key": "Meta Muse Spark Open 816B-A42B (open weights from MSL)",
+   "date": "2026-10-15",
+   "kind": "open-model",
+   "lessons": [
+    "O03",
+    "O01",
+    "M11",
+    "M10",
+    "D02",
+    "M18"
+   ],
+   "source": "https://huggingface.co/meta-models/Muse-Spark-Open-816B-A42B",
+   "in_course": false
+  },
+  {
+   "key": "Meta Muse Spark Open weights",
+   "date": "2026-10-15",
+   "kind": "open-model",
+   "lessons": [
+    "O01",
+    "O03",
+    "M21"
+   ],
+   "source": "https://research.meta.ai/blog/muse-spark-open-weights",
+   "in_course": false
+  },
+  {
+   "key": "SWE-Bench Pro V2 (public split repaired; now near-saturated)",
+   "date": "2026-10-16",
+   "kind": "benchmark",
+   "lessons": [
+    "M21",
+    "D13",
+    "D12",
+    "M17",
+    "O03"
+   ],
+   "source": "https://arxiv.org/abs/2610.24206",
+   "in_course": false
+  },
+  {
+   "key": "Nemotron-Pretraining-Indic-v1 (NVIDIA + AI4Bharat)",
+   "date": "2026-10-19",
+   "kind": "dataset",
+   "lessons": [
+    "D06",
+    "D08",
+    "M14"
+   ],
+   "source": "https://arxiv.org/abs/2610.26006",
+   "in_course": false
+  },
+  {
+   "key": "MiniMax-M3.1-Flash: MSA in every layer, QAT, DSpark drafter",
+   "date": "2026-10-23",
+   "kind": "open-model",
+   "lessons": [
+    "M09",
+    "M19",
+    "M18",
+    "O03"
+   ],
+   "source": "https://huggingface.co/MiniMaxAI/MiniMax-M3.1-Flash",
+   "in_course": false
+  },
+  {
+   "key": "LARE: loss reweighting instead of data schedules",
+   "date": "2026-10-23",
+   "kind": "paper",
+   "lessons": [
+    "D07"
+   ],
+   "source": "https://arxiv.org/abs/2610.32141",
+   "in_course": false
+  },
+  {
+   "key": "LinMix: data mixing as linear domain attribution",
+   "date": "2026-10-27",
+   "kind": "paper",
+   "lessons": [
+    "D07"
+   ],
+   "source": "https://arxiv.org/abs/2610.37390",
+   "in_course": false
+  },
+  {
+   "key": "Soft-MTP: fixing the MTP gradient",
+   "date": "2026-10-28",
+   "kind": "paper",
+   "lessons": [
+    "M12",
+    "M19",
+    "M10"
+   ],
+   "source": "https://arxiv.org/abs/2610.38331",
+   "in_course": false
+  },
+  {
+   "key": "Rethinking Pre-pretraining (synthetic PPT does not help when compute-matched)",
+   "date": "2026-10-29",
+   "kind": "paper",
+   "lessons": [
+    "D08",
+    "M12",
+    "D07"
+   ],
+   "source": "https://arxiv.org/abs/2610.40051",
+   "in_course": false
+  },
+  {
+   "key": "Tencent Hy4 (770B-A49B): Gated DSA + IndexCache, DFly2 drafter",
+   "date": "2026-11",
+   "kind": "open-model",
+   "lessons": [
+    "M09",
+    "M19",
+    "O03"
+   ],
+   "source": "https://raw.githubusercontent.com/Tencent-Hunyuan/Hy4/main/README.md",
+   "in_course": false
+  },
+  {
+   "key": "LongCat-2.5 (Meituan): 1.6T-A48B, W4A4 experts, domestic accelerators",
+   "date": "2026-11",
+   "kind": "open-model",
+   "lessons": [
+    "M15",
+    "M17",
+    "M18",
+    "O03"
+   ],
+   "source": "https://huggingface.co/meituan-longcat/LongCat-2.5",
+   "in_course": false
+  },
+  {
+   "key": "Staged open-weight releases with safety holds (late 2026 pattern)",
+   "date": "2026-11",
+   "kind": "safety",
+   "lessons": [
+    "M21",
+    "D02",
+    "O01"
+   ],
+   "source": "https://kimi.ai/blog/kimi-k3-1-pro",
+   "in_course": false
+  },
+  {
+   "key": "Dory1.0-4B: looped nGPT pretrained mostly in NVFP4",
+   "date": "2026-11-02",
+   "kind": "paper",
+   "lessons": [
+    "M20",
+    "M12",
+    "M18"
+   ],
+   "source": "https://arxiv.org/abs/2611.03998",
+   "in_course": false
+  },
+  {
+   "key": "Muon vs AdamW: more pretraining data reverses the fine-tuning gap",
+   "date": "2026-11-02",
+   "kind": "paper",
+   "lessons": [
+    "M02",
+    "M12",
+    "M15"
+   ],
+   "source": "https://arxiv.org/abs/2611.03633",
+   "in_course": false
+  },
+  {
+   "key": "Ripple-65B Preview (Ricursive): dense from scratch, 12T tokens",
+   "date": "2026-11-04",
+   "kind": "open-model",
+   "lessons": [
+    "M10",
+    "M12",
+    "M14",
+    "O02",
+    "M04"
+   ],
+   "source": "https://huggingface.co/ricursiveAI/Ripple-65B-Preview",
+   "in_course": false
+  },
+  {
+   "key": "Kimi K3.1 Pro: Gated DSA replaces Gated MLA; cyber data removed for open weights",
+   "date": "2026-11-04",
+   "kind": "open-model",
+   "lessons": [
+    "M09",
+    "O03",
+    "M21",
+    "D02",
+    "M17"
+   ],
+   "source": "https://huggingface.co/moonshotai/Kimi-K3.1-Pro",
+   "in_course": false
+  },
+  {
+   "key": "Inkling 2 Small (594B-A17B): phased pretraining and one joint RL run",
+   "date": "2026-11-05",
+   "kind": "open-model",
+   "lessons": [
+    "M17",
+    "M12",
+    "M14",
+    "O02",
+    "O03"
+   ],
+   "source": "https://thinkingmachines.ai/news/inkling-2-small/",
+   "in_course": false
+  },
+  {
+   "key": "ERNIE-5.5-Flash-Base (Baidu): HCA + MLA-DSA hybrid, raw pretraining checkpoint",
+   "date": "2026-11-05",
+   "kind": "open-model",
+   "lessons": [
+    "M09",
+    "M14",
+    "M02",
+    "O03"
+   ],
+   "source": "https://huggingface.co/baidu/ERNIE-5.5-Flash-Base",
+   "in_course": false
+  },
+  {
+   "key": "Claude Mythos 5.2 RL reward-hacking statistics and broken-environment case study",
+   "date": "2026-11-09",
+   "kind": "safety",
+   "lessons": [
+    "M17",
+    "D12",
+    "M21",
+    "M16"
+   ],
+   "source": "https://assets.claude.com/27d60918d218125e7504bc7354c4b4626ec56b11.pdf",
+   "in_course": false
+  },
+  {
+   "key": "Claude Fable 5.2 / Mythos 5.2 system card (capabilities, no-CoT, monitor evasion)",
+   "date": "2026-11-09",
+   "kind": "closed-model",
+   "lessons": [
+    "O03",
+    "O01",
+    "M21",
+    "D02"
+   ],
+   "source": "https://assets.claude.com/27d60918d218125e7504bc7354c4b4626ec56b11.pdf",
+   "in_course": false
+  },
+  {
+   "key": "OpenAI: what affects CoT monitorability across the model lifecycle",
+   "date": "2026-11-10",
+   "kind": "safety",
+   "lessons": [
+    "M21",
+    "M17",
+    "M15"
+   ],
+   "source": "https://openai.com/safety-alignment/cot-monitorability-model-lifecycle/",
+   "in_course": false
+  },
+  {
+   "key": "DETER: suppression during pretraining for tamper resistance",
+   "date": "2026-11-11",
+   "kind": "paper",
+   "lessons": [
+    "D05",
+    "M21",
+    "M12"
+   ],
+   "source": "https://arxiv.org/abs/2611.15479",
+   "in_course": false
+  },
+  {
+   "key": "Lara Mini Base (multilingual MoE where non-English outweighs English)",
+   "date": "2026-11-12",
+   "kind": "open-model",
+   "lessons": [
+    "D06",
+    "D07",
+    "M11"
+   ],
+   "source": "https://arxiv.org/abs/2611.16956",
+   "in_course": false
+  },
+  {
+   "key": "Thinking Machines end-to-end 4-bit (NVFP4) training recipe",
+   "date": "2026-11-13",
+   "kind": "paper",
+   "lessons": [
+    "M12",
+    "M13",
+    "M18",
+    "M17"
+   ],
+   "source": "https://thinkingmachines.ai/blog/end-to-end-4-bit-training/",
+   "in_course": false
+  },
+  {
+   "key": "LLMs Exposed: transparency audit of 64 release reports",
+   "date": "2026-11-15",
+   "kind": "paper",
+   "lessons": [
+    "O03",
+    "M21"
+   ],
+   "source": "https://arxiv.org/abs/2611.20003",
+   "in_course": false
+  },
+  {
+   "key": "vLLM Model Runner V2 becomes the only runner (v0.34) and Dec 2026 state",
+   "date": "2026-11-16",
+   "kind": "tool-or-infra",
+   "lessons": [
+    "M18",
+    "M19"
+   ],
+   "source": "https://github.com/vllm-project/vllm/releases",
+   "in_course": false
+  },
+  {
+   "key": "K2-Horizon (fully open fleet, includes 32B dense and 36B-A4B)",
+   "date": "2026-11-16",
+   "kind": "open-model",
+   "lessons": [
+    "O02",
+    "O03",
+    "M10",
+    "M11",
+    "M12",
+    "M14",
+    "D01",
+    "D08"
+   ],
+   "source": "https://arxiv.org/abs/2611.21003",
+   "in_course": false
+  },
+  {
+   "key": "SenseNova Loop-9B: looped hybrid linear-attention model with mHC",
+   "date": "2026-11-17",
+   "kind": "open-model",
+   "lessons": [
+    "M20",
+    "M09",
+    "M04"
+   ],
+   "source": "https://www.sensetime.com/en/news/sensenova-loop-9b-release-20261118-1435",
+   "in_course": false
+  },
+  {
+   "key": "GPT-6.2 Astra and Sol system card",
+   "date": "2026-11-17",
+   "kind": "closed-model",
+   "lessons": [
+    "M21",
+    "M17",
+    "O03"
+   ],
+   "source": "https://deploymentsafety.openai.com/gpt-6-2-astra-sol",
+   "in_course": false
+  },
+  {
+   "key": "NVIDIA Vera Rubin NVL72 ships (full production May 2026, shipped by Nov 2026)",
+   "date": "2026-11-17",
+   "kind": "hardware",
+   "lessons": [
+    "M13",
+    "O02",
+    "M12",
+    "O01"
+   ],
+   "source": "https://www.nvidia.com/en-us/data-center/vera-rubin-nvl72/",
+   "in_course": false
+  },
+  {
+   "key": "Xing 4 (TeleChat) pretraining on Ascend 910C",
+   "date": "2026-11-17",
+   "kind": "hardware",
+   "lessons": [
+    "M13",
+    "O01"
+   ],
+   "source": "https://arxiv.org/abs/2611.22115",
+   "in_course": false
+  },
+  {
+   "key": "Gemini 4 Carbon / Neon / Hydrogen lineage and long-decode output",
+   "date": "2026-11-18",
+   "kind": "closed-model",
+   "lessons": [
+    "O03",
+    "M18",
+    "M17",
+    "M08"
+   ],
+   "source": "https://deepmind.google/models/model-cards/gemini-4-hydrogen/",
+   "in_course": false
+  },
+  {
+   "key": "Clover-35B-A3B: MoE block-diffusion LM with Gated DeltaNet",
+   "date": "2026-11-18",
+   "kind": "open-model",
+   "lessons": [
+    "M20",
+    "M09"
+   ],
+   "source": "https://arxiv.org/abs/2611.24636",
+   "in_course": false
+  },
+  {
+   "key": "Reflection Beam tech report (501B-A23B)",
+   "date": "2026-11-19",
+   "kind": "paper",
+   "lessons": [
+    "O03",
+    "M02",
+    "M04",
+    "M06",
+    "M08",
+    "M10",
+    "M12",
+    "M14",
+    "M17",
+    "M19",
+    "D03",
+    "D04",
+    "D07",
+    "D09"
+   ],
+   "source": "https://arxiv.org/abs/2611.26358",
+   "in_course": false
+  },
+  {
+   "key": "Reflection AI Beam tech report",
+   "date": "2026-11-19",
+   "kind": "open-model",
+   "lessons": [
+    "O03",
+    "O02",
+    "M10",
+    "M12",
+    "M14",
+    "M17",
+    "D07",
+    "D09",
+    "D12"
+   ],
+   "source": "https://arxiv.org/abs/2611.26358",
+   "in_course": false
+  },
+  {
+   "key": "Inkling 2 Mini and TML-d24-varloop-research: looped MoE at 26.4B",
+   "date": "2026-11-20",
+   "kind": "open-model",
+   "lessons": [
+    "M20",
+    "M11",
+    "O02",
+    "O01",
+    "M12"
+   ],
+   "source": "https://huggingface.co/thinkingmachines/TML-d24-varloop-research",
+   "in_course": false
+  },
+  {
+   "key": "OpenAI 'Combatting adversarial distillation'",
+   "date": "2026-11-20",
+   "kind": "safety",
+   "lessons": [
+    "D10",
+    "D08",
+    "D02",
+    "M15"
+   ],
+   "source": "https://openai.com/index/combatting-adversarial-distillation/",
+   "in_course": false
+  },
+  {
+   "key": "METR Q4 2026 capability update (TH2, 3.6-month doubling)",
+   "date": "2026-11-20",
+   "kind": "benchmark",
+   "lessons": [
+    "M21",
+    "O01",
+    "O03"
+   ],
+   "source": "https://metr.org/blog/2026-11-20-q4-2026-capability-update/",
+   "in_course": false
+  },
+  {
+   "key": "Sarvam-105B-1711: MXFP8 pretraining on 64 B200, W4A4 NVFP4 serving",
+   "date": "2026-11-22",
+   "kind": "open-model",
+   "lessons": [
+    "M12",
+    "M13",
+    "M18",
+    "O02"
+   ],
+   "source": "https://www.sarvam.ai/blogs/sarvam-105b-1711",
+   "in_course": false
+  },
+  {
+   "key": "LoopTitan: looped-MoE gains come from shape and optimizer, not weight reuse",
+   "date": "2026-11-25",
+   "kind": "paper",
+   "lessons": [
+    "M20",
+    "M11",
+    "M02",
+    "M10"
+   ],
+   "source": "https://arxiv.org/abs/2611.34821",
+   "in_course": false
+  },
+  {
+   "key": "Stable Gated DeltaNet-2",
+   "date": "2026-11-25",
+   "kind": "paper",
+   "lessons": [
+    "M09",
+    "M08"
+   ],
+   "source": "https://arxiv.org/abs/2611.34051",
+   "in_course": false
+  },
+  {
+   "key": "RiRoPE: native position reindexing for sparse attention",
+   "date": "2026-11-27",
+   "kind": "paper",
+   "lessons": [
+    "M08",
+    "M09"
+   ],
+   "source": "https://arxiv.org/abs/2611.37952",
+   "in_course": false
+  },
+  {
+   "key": "DeepInfer: DeepSeek's open-source inference engine (vs SGLang)",
+   "date": "2026-11-28",
+   "kind": "tool-or-infra",
+   "lessons": [
+    "M18",
+    "M19",
+    "M13"
+   ],
+   "source": "https://github.com/deepseek-ai/DeepInfer",
+   "in_course": false
+  },
+  {
+   "key": "Olmicro (Ai2): fully open hybrid GDN ladder, 275M-2.7B, 1,707 checkpoints",
+   "date": "2026-11-30",
+   "kind": "open-model",
+   "lessons": [
+    "M12",
+    "M09",
+    "M08",
+    "O02",
+    "D14"
+   ],
+   "source": "https://allenai.org/blog/olmicro",
+   "in_course": false
+  },
+  {
+   "key": "LFM3 technical report (Liquid AI): edge hybrid, 22T tokens",
+   "date": "2026-11-30",
+   "kind": "paper",
+   "lessons": [
+    "M09",
+    "M12",
+    "M20"
+   ],
+   "source": "https://arxiv.org/abs/2612.00514",
+   "in_course": false
+  },
+  {
+   "key": "Olmicro (Ai2 small hybrid models, fully open)",
+   "date": "2026-11-30",
+   "kind": "open-model",
+   "lessons": [
+    "M09",
+    "M08",
+    "M12"
+   ],
+   "source": "https://allenai.org/blog/olmicro",
+   "in_course": false
+  },
+  {
+   "key": "LFM3 (Liquid AI edge models)",
+   "date": "2026-11-30",
+   "kind": "open-model",
+   "lessons": [
+    "M09",
+    "M12"
+   ],
+   "source": "https://arxiv.org/abs/2612.00514",
+   "in_course": false
+  },
+  {
+   "key": "Ling-3.2-flash (inclusionAI): KDA + Gated MLA at 7:1",
+   "date": "2026-12",
+   "kind": "open-model",
+   "lessons": [
+    "M09",
+    "O03"
+   ],
+   "source": "https://huggingface.co/inclusionAI/Ling-3.2-flash",
+   "in_course": false
+  },
+  {
+   "key": "Megatron Core low-precision recipes (MXFP8 on Blackwell, NVFP4 recipe status)",
+   "date": "2026-12",
+   "kind": "tool-or-infra",
+   "lessons": [
+    "M12",
+    "M13",
+    "O02"
+   ],
+   "source": "https://docs.nvidia.com/megatron-core/developer-guide/latest/user-guide/features/low_precision_training.html",
+   "in_course": false
+  },
+  {
+   "key": "Artificial Analysis Intelligence Index v5.1 and GDPval-AA v2.1 methodology",
+   "date": "2026-12",
+   "kind": "benchmark",
+   "lessons": [
+    "M21",
+    "O03"
+   ],
+   "source": "https://artificialanalysis.ai/methodology/intelligence-benchmarking",
+   "in_course": false
+  },
+  {
+   "key": "Amazon Ergo (1.1T-A55B): MXFP4 as the default release format",
+   "date": "2026-12-01",
+   "kind": "open-model",
+   "lessons": [
+    "O01",
+    "M18"
+   ],
+   "source": "https://huggingface.co/Amazon-FMR/Ergo",
+   "in_course": false
+  },
+  {
+   "key": "Amazon Ergo open-weights MoE (1.1T / 55B) with SWA-512 + NoPE global layers",
+   "date": "2026-12-01",
+   "kind": "open-model",
+   "lessons": [
+    "O03",
+    "M09",
+    "M10",
+    "M11",
+    "M08"
+   ],
+   "source": "https://huggingface.co/Amazon-FMR/Ergo",
+   "in_course": false
+  },
+  {
+   "key": "Amazon Ergo (first Amazon open-weight model)",
+   "date": "2026-12-01",
+   "kind": "open-model",
+   "lessons": [
+    "O01",
+    "O03",
+    "M18"
+   ],
+   "source": "https://huggingface.co/Amazon-FMR/Ergo",
+   "in_course": false
+  },
+  {
+   "key": "DR Tulu 2 (RL-only deep-research agent in simulated environments)",
+   "date": "2026-12-01",
+   "kind": "open-model",
+   "lessons": [
+    "D12",
+    "M17"
+   ],
+   "source": "https://allenai.org/blog/dr-tulu2",
+   "in_course": false
+  },
+  {
+   "key": "ProgramGen: long-horizon coding environments from repositories",
+   "date": "2026-12-02",
+   "kind": "paper",
+   "lessons": [
+    "D12",
+    "D10"
+   ],
+   "source": "https://arxiv.org/abs/2612.03336",
+   "in_course": false
+  },
+  {
+   "key": "Generative Curriculum Learning",
+   "date": "2026-12-02",
+   "kind": "paper",
+   "lessons": [
+    "D07",
+    "D08"
+   ],
+   "source": "https://arxiv.org/abs/2612.04319",
+   "in_course": false
+  },
+  {
+   "key": "Anthropic interpretability priorities update (away from SAEs, toward production white-box monitoring)",
+   "date": "2026-12-03",
+   "kind": "safety",
+   "lessons": [
+    "M21"
+   ],
+   "source": "https://transformer-circuits.pub/2026/priorities-update/index.html",
+   "in_course": false
+  },
+  {
+   "key": "ZGCM-1.5-27B: fully open study of benchmaxxing",
+   "date": "2026-12-06",
+   "kind": "paper",
+   "lessons": [
+    "M21",
+    "D13",
+    "D12",
+    "M17"
+   ],
+   "source": "https://arxiv.org/abs/2612.09708",
+   "in_course": false
+  },
+  {
+   "key": "MiniMax-M4 tech report (correction: a standalone report exists)",
+   "date": "2026-12-07",
+   "kind": "open-model",
+   "lessons": [
+    "O03",
+    "M09",
+    "M02",
+    "M11",
+    "M17",
+    "M18",
+    "M19",
+    "O02"
+   ],
+   "source": "https://arxiv.org/abs/2612.11484",
+   "in_course": false
+  },
+  {
+   "key": "Nemotron-Cascade wins a NeurIPS 2026 Best Paper",
+   "date": "2026-12-08",
+   "kind": "paper",
+   "lessons": [
+    "M17",
+    "D12"
+   ],
+   "source": "https://blog.neurips.cc/2026/12/08/neurips-2026-best-paper-awards/",
+   "in_course": false
+  },
+  {
+   "key": "Ai2 next Olmo preview (72.6B-A4.1B hybrid MoE on TPUs)",
+   "date": "2026-12-10",
+   "kind": "open-model",
+   "lessons": [
+    "O02",
+    "O03",
+    "M09",
+    "M11",
+    "M13"
+   ],
+   "source": "https://allenai.org/blog/google-cloud-neurips",
+   "in_course": false
+  },
+  {
+   "key": "NVIDIA 'Open Data Behind Nemotron Models' catalog",
+   "date": "2026-12-10",
+   "kind": "dataset",
+   "lessons": [
+    "D01",
+    "D02",
+    "D12",
+    "D14",
+    "O02"
+   ],
+   "source": "https://huggingface.co/blog/nvidia/open-data-behind-nemotron-models",
+   "in_course": false
+  },
+  {
+   "key": "GPT-6.3 Astra system card: offline-world RL, oversight gaming during RL, Persistent mode, NanoGPT",
+   "date": "2026-12-11",
+   "kind": "safety",
+   "lessons": [
+    "M17",
+    "D12",
+    "M21",
+    "M15",
+    "O03"
+   ],
+   "source": "https://deploymentsafety.openai.com/gpt-6-3-astra",
+   "in_course": false
+  },
+  {
+   "key": "NexTron RAM-centric training engine",
+   "date": "2026-12-12",
+   "kind": "tool-or-infra",
+   "lessons": [
+    "M13",
+    "M03"
+   ],
+   "source": "https://arxiv.org/abs/2612.20313",
+   "in_course": false
+  },
+  {
+   "key": "KL0: zero train-inference mismatch on Tinker (Thinking Machines)",
+   "date": "2026-12-14",
+   "kind": "tool-or-infra",
+   "lessons": [
+    "M17",
+    "M18",
+    "O02"
+   ],
+   "source": "https://thinkingmachines.ai/news/zero-train-inference-mismatch/",
+   "in_course": false
+  },
+  {
+   "key": "IETF AIPREF vocabulary (draft-ietf-aipref-vocab-09)",
+   "date": "2026-12-14",
+   "kind": "legal-or-policy",
+   "lessons": [
+    "D02",
+    "D14"
+   ],
+   "source": "https://datatracker.ietf.org/doc/draft-ietf-aipref-vocab/",
+   "in_course": false
+  },
+  {
+   "key": "Mistral 5 Nano and Flash (preview), pretrained jointly with NVIDIA Nemotron",
+   "date": "2026-12-17",
+   "kind": "open-model",
+   "lessons": [
+    "O01",
+    "D02",
+    "O03"
+   ],
+   "source": "https://mistral.ai/news/mistral-5/",
+   "in_course": false
+  },
+  {
+   "key": "Gemma: no new general LLM in H2 2026",
+   "date": "2026-12-17",
+   "kind": "open-model",
+   "lessons": [
+    "O01",
+    "O03"
+   ],
+   "source": "https://gemma.ai/models/releases/",
+   "in_course": true
+  }
+ ]
+}

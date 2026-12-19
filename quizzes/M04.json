@@ -88,27 +88,27 @@
     {
       "id": "M04-q04",
       "type": "numeric",
-      "difficulty": 2,
-      "prompt": "Qwen3-32B has $d = 5120$, $L = 64$ layers and a SwiGLU MLP with intermediate size $f = 25{,}600$, no biases. How many parameters (in billions) are in all MLP blocks together?",
-      "answer": 25.17,
+      "difficulty": 1,
+      "prompt": "Amazon's Ergo (December 2026) has model width $d = 8{,}192$ and routed experts of intermediate width $f = 4{,}096$. Each expert is a non-gated squared-ReLU MLP, $\\mathrm{ReLU}(x W_\\text{up})^2\\, W_\\text{down}$, with no biases. How many parameters (in millions) does one routed expert have?",
+      "answer": 67.11,
       "tolerance": 0.02,
-      "unit": "billion parameters",
+      "unit": "million parameters",
       "common_errors": [
         {
-          "value": 16.78,
-          "why": "You counted two matrices per MLP. SwiGLU has three: gate, up and down, each d × f."
+          "value": 100.66,
+          "why": "You counted three matrices, as in a SwiGLU expert. A non-gated squared-ReLU MLP has no gate projection: only up ($d \\times f$) and down ($f \\times d$)."
         },
         {
-          "value": 0.3932,
-          "why": "That is one layer. Multiply by all 64 layers."
+          "value": 33.55,
+          "why": "That is one matrix. The expert has two: up and down."
         },
         {
-          "value": 50.33,
-          "why": "You multiplied by 2, perhaps confusing FLOPs per token (2 per parameter) with parameters."
+          "value": 134.22,
+          "why": "You multiplied by 2 again, perhaps mixing up forward FLOPs per token (2 per parameter) with parameters."
         }
       ],
-      "explanation": "$3 \\times 5120 \\times 25600 = 393.2$M per layer; $\\times 64 = 25.17$B. That is about 77% of the model's 32.8B parameters; attention is about 6.0B and the untied embedding plus head about 1.56B.",
-      "ref": "Worked example: where Qwen3-32B's parameters live"
+      "explanation": "Up is $8192 \\times 4096$ and down is $4096 \\times 8192$, so $2 \\times 8192 \\times 4096 = 67{,}108{,}864 \\approx 67.1$M. A SwiGLU expert of the same width would have $3df \\approx 100.7$M, 50% more. The squared ReLU still grows like $z^2$ for large inputs, as the gated product does, and gives an exact 0 for every negative input.",
+      "ref": "ReLU"
     },
     {
       "id": "M04-q05",
@@ -167,7 +167,7 @@
           "why": "The constraint does not shrink the residual state. With $n = 4$ the residual activations are 4× larger, which is why mHC recomputes them in backward and still reports about 6.7% extra training time."
         }
       ],
-      "explanation": "With a plain residual the skip path is $I$ at every layer. Widening the stream replaces $I$ by learned mixing matrices, and an unconstrained product of $L$ of them can grow or shrink exponentially, like the Jacobian products in M03; Hyper-Connections were unstable at scale for this reason. Doubly stochastic matrices are closed under multiplication, have spectral norm 1 and preserve the average over streams. mHC projects onto this set with 20 Sinkhorn-Knopp iterations (exponentiate, then alternately normalize rows and columns).",
+      "explanation": "With a plain residual the skip path is $I$ at every layer. Widening the stream replaces $I$ by learned mixing matrices, and an unconstrained product of $L$ of them can grow or shrink exponentially, like the Jacobian products in M03; Hyper-Connections were unstable at scale for this reason. Doubly stochastic matrices are closed under multiplication, have spectral norm 1 and preserve the average over streams. mHC projects onto this set with 20 Sinkhorn-Knopp iterations (exponentiate, then alternately normalize rows and columns). Constraining the matrix is not the only fix: Qwen's Gated Residual and SimpleHC (2026) set the mixing to the identity and keep only learned read and write gates, which removes the product problem entirely and matches mHC; SimpleHC does so at 2.4% extra training time against about 7% for mHC.",
       "ref": "Beyond x + F(x): widened residual streams (2025-2026)"
     },
     {
@@ -422,38 +422,38 @@
       "id": "M04-q16",
       "type": "mcq",
       "difficulty": 3,
-      "prompt": "How are GELU and SiLU related?",
+      "prompt": "Beam (Reflection, 2026) uses a depth-scaled residual: after $n$ sub-layers the stream is $x_n = \\frac{1}{\\sqrt n}\\sum_{t=1}^{n} h_t$ instead of the plain sum $\\sum_t h_t$. Every sub-block reads the stream through an RMSNorm, and so does the output head. What does this rescaling change?",
       "options": [
         {
-          "text": "Both have the form $z \\cdot g(z)$ with a smooth S-shaped $g$; $z\\,\\sigma(1.702 z)$ is a close approximation of GELU, so they differ mainly in how sharp the bend is.",
+          "text": "It keeps the stored stream from growing with depth, which helps numerics; every normalized read, and so the network's function, stays the same.",
           "correct": true,
-          "why": "Correct. GELU uses $g = \\Phi$ (the normal CDF), SiLU uses $g = \\sigma$. The max difference between GELU and $z\\sigma(1.702z)$ is about 0.02. gpt-oss's reference code uses $z\\,\\sigma(1.702z)$ as its gate activation."
+          "why": "Correct. RMSNorm(c·x) = RMSNorm(x) for any c > 0 (up to ε). The depth-scaled stream is the plain stream times $1/\\sqrt n$, so every normalized read is identical; only the magnitude stored in the stream changes (e.g. RMS 1 instead of about $\\sqrt{104} \\approx 10$ after 104 independent unit writes)."
         },
         {
-          "text": "GELU is monotonic and SiLU is not.",
+          "text": "It fixes pre-norm dilution: late layers' writes now count for more than early layers' writes.",
           "correct": false,
-          "why": "Both are non-monotonic: GELU dips to about −0.17 near z ≈ −0.75, SiLU to about −0.28 near z ≈ −1.28."
+          "why": "This confuses a global rescale with re-weighting. Every term in the sum is multiplied by the same $1/\\sqrt n$, so each write keeps exactly the same share of the stream as before. Changing the shares needs learned weights, as in AttnRes or Gated Residual."
         },
         {
-          "text": "SiLU is a gated linear unit and GELU is not.",
+          "text": "It removes the need for the final norm before the output head, because the stream is already at unit size.",
           "correct": false,
-          "why": "Both are plain elementwise activations. A GLU is a whole MLP structure (two projections and a product); SiLU and GELU can each serve as the gate function in one (SwiGLU, GeGLU)."
+          "why": "The rescale only makes the stream's size about 1 if writes are independent and of unit size; real writes are correlated and of varying size. The head still needs a normalized input, and Beam still reads through RMSNorm."
         },
         {
-          "text": "GELU has a zero gradient for all negative inputs, like ReLU.",
+          "text": "It makes the residual path's gradient vanish with depth, because each step multiplies the old stream by $\\sqrt{(n-1)/n} < 1$.",
           "correct": false,
-          "why": "GELU's gradient is nonzero for negative inputs near zero; that smoothness is why units rarely die, unlike ReLU."
+          "why": "The product of the factors $\\sqrt{(n-1)/n}$ from step $m$ to step $n$ is only $\\sqrt{m/n}$, a mild polynomial factor, not exponential decay. And because the next read is scale-invariant, the overall scale has no effect on the function or on the gradient direction a sub-layer sees through the norm."
         }
       ],
-      "explanation": "ReLU, GELU and SiLU form a family: GELU and SiLU are smooth ReLUs. In practice the choice of gated structure (SwiGLU vs GeGLU) matters less than using a gated MLP at all.",
-      "ref": "SiLU / Swish"
+      "explanation": "The recurrent form is $x_n = \\sqrt{(n-1)/n}\\,x_{n-1} + h_n/\\sqrt n$, which equals $\\frac{1}{\\sqrt n}\\sum_t h_t$. Since every read of the stream goes through a scale-invariant RMSNorm, this is a drop-in change that keeps the stored numbers in range (Beam also keeps the stream in fp32). It does not change how much each write contributes relative to the others, so it is a numerics fix, not a fix for pre-norm dilution.",
+      "ref": "The residual stream view"
     },
     {
       "id": "M04-q17",
       "type": "free",
       "difficulty": 3,
       "prompt": "You are designing the building blocks of a 32B dense decoder (d = 5120, 64 layers, vocabulary about 150k). Choose and justify: (a) MLP type and intermediate width, (b) normalization type and placement, (c) tied or untied embeddings, (d) dropout. Use at least two numbers to support your choices.",
-      "reference_answer": "(a) SwiGLU MLP without biases, as in Llama 3, Qwen3, DeepSeek-V3 and OLMo 2. Parameter-matched width would be 8/3 × 5120 ≈ 13,653, but recent 32B models go wider (Qwen3-32B: 25,600 = 5d; OLMo 2 32B: 27,648 = 5.4d), because extra MLP width is a cheap place to put parameters. At f = 25,600 the MLPs hold 3 × 5120 × 25,600 × 64 ≈ 25.2B parameters, about 77% of the model. (b) RMSNorm, computed in fp32: same quality as LayerNorm, one reduction instead of two, no bias. Pre-norm placement with a final norm before the head, because it keeps the residual path clean and trains without long warmup; optionally add QK-norm or output-side norms (OLMo 2 reordered norm, Gemma 3 pre+post) for stability, validated in small runs. (c) Untied: the table is 150k × 5120 ≈ 0.77B parameters, only about 2.4% of the model, so tying saves little, and a separate head lets input and output roles use different geometry; Qwen3-32B, Llama 3.1 70B, OLMo 2 32B all untie. Exclude embeddings from weight decay. (d) Dropout 0: single-epoch pretraining on 10T+ tokens does not overfit; dropout costs loss per FLOP, mask memory and RNG complexity under recomputation. (2026 option: widened residuals such as mHC or Qwen's Gated Residual and gated attention are the frontier upgrades; adopt them only after they beat this baseline in small runs.)",
+      "reference_answer": "(a) SwiGLU MLP without biases, as in Llama 3, Qwen3, DeepSeek-V3 and OLMo 2. Parameter-matched width would be 8/3 × 5120 ≈ 13,653, but recent 32B models go wider (Qwen3-32B: 25,600 = 5d; OLMo 2 32B: 27,648 = 5.4d), because extra MLP width is a cheap place to put parameters. At f = 25,600 the MLPs hold 3 × 5120 × 25,600 × 64 ≈ 25.2B parameters, about 77% of the model. (b) RMSNorm, computed in fp32: same quality as LayerNorm, one reduction instead of two, no bias. Pre-norm placement with a final norm before the head, because it keeps the residual path clean and trains without long warmup; optionally add QK-norm or output-side norms (OLMo 2 reordered norm, Gemma 3 pre+post) for stability, validated in small runs. (c) Untied: the table is 150k × 5120 ≈ 0.77B parameters, only about 2.4% of the model, so tying saves little, and a separate head lets input and output roles use different geometry; Qwen3-32B, Llama 3.1 70B, OLMo 2 32B all untie. Exclude embeddings from weight decay. (d) Dropout 0: single-epoch pretraining on 10T+ tokens does not overfit; dropout costs loss per FLOP, mask memory and RNG complexity under recomputation. (2026 option: widened or learned residuals and gated attention are the frontier upgrades. Reported gains are about 0.02 loss in 25-30B MoE ablations or 1.3-1.6x compute in scaling-law runs, for a few percent of extra training time; the cheapest form is learned gates with no stream mixing (Gated Residual, SimpleHC at about 2.4%). Adopt one only after it beats this baseline in small runs.)",
       "rubric": [
         "Chooses a gated MLP (SwiGLU or GeGLU) with no biases and gives a width with a justification (8/3·d parameter match and/or wider ratios of real 32B models)",
         "Chooses RMSNorm with pre-norm placement and a final norm, with at least one correct reason (cost, comparable quality, stable gradients)",

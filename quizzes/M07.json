@@ -250,28 +250,33 @@
     },
     {
       "id": "M07-q10",
-      "type": "numeric",
+      "type": "mcq",
       "difficulty": 2,
-      "ref": "Worked example: training budget for a 32B model",
-      "prompt": "Using $C \\approx 6ND$, how many training FLOPs does a Chinchilla-optimal run of a 32B-parameter model need (20 tokens per parameter)?",
-      "answer": 1.2288e+23,
-      "tolerance": 0.03,
-      "unit": "FLOPs",
-      "common_errors": [
+      "ref": "A 2026 twist: causal encoder-decoders",
+      "prompt": "DeepSeek-V4.1-Flash (2026) splits its 40 causal layers into a 20-layer **causal encoder** and a 20-layer **decoder**. In the decoder layers, the global keys and values are projected from the encoder's last hidden state, not from each layer's own input. Why does this roughly halve the prefill compute while leaving the cost per generated token unchanged?",
+      "options": [
         {
-          "value": 4.096e+22,
-          "why": "You used $2ND$, the forward pass only. Training adds a backward pass of about $4N$ per token."
+          "text": "The encoder is bidirectional, so it reads the whole prompt in one parallel step instead of one token at a time.",
+          "correct": false,
+          "why": "Prefill of any causal Transformer already processes all prompt tokens in parallel, so parallelism is not the saving. And the CED encoder is causal, not bidirectional; that is why the model stays a left-to-right generator."
         },
         {
-          "value": 8.192e+22,
-          "why": "You used $4N$ per token. The backward pass alone is $4N$ (input gradients + weight gradients); add the $2N$ forward for $6N$."
+          "text": "Prompt tokens go only to the encoder and generated tokens only to the decoder, as in the 2017 encoder-decoder.",
+          "correct": false,
+          "why": "This mistakes a split by depth for a split by input versus output. Every token, prompt or generated, enters the encoder layers first; a generated token runs all 40 layers, which is why decode activates 16B parameters and prefill 8B."
         },
         {
-          "value": 1.6384e+23,
-          "why": "You used $8N$, which is what the hardware does with full activation recomputation. Compute budgets and MFU are quoted with $6N$."
+          "text": "Decoder global KV comes only from the encoder output, so prompt tokens run 20 layers; each new token runs all 40.",
+          "correct": true,
+          "why": "Correct. What later tokens need from the prompt is its KV. In the decoder half the global KV is a projection of $H_{L/2}$, so the decoder's hidden states are computed only for the last sliding window of prompt tokens (to rebuild local KV), not for the whole prompt. DeepSeek reports 8B active parameters per token in prefill and 16B in decode."
+        },
+        {
+          "text": "The decoder layers have no MLP sub-layer, so each decoder layer costs about half as much as an encoder layer in every phase.",
+          "correct": false,
+          "why": "The saving does not come from slimmer layers. It comes from skipping the top half of the stack for prompt tokens. If decoder layers were cheaper, decode would also be cheaper, but decode activates twice the parameters of prefill."
         }
       ],
-      "explanation": "$D = 20 \\times 32\\text{B} = 640\\text{B}$ tokens. $C = 6 \\cdot 32 \\times 10^9 \\cdot 640 \\times 10^9 = 1.23 \\times 10^{23}$ FLOPs. For scale, Qwen3-32B's ~36T tokens are about 56x more."
+      "explanation": "In a standard decoder-only model, layer $\\ell$'s KV for a prompt token comes from that token's hidden state at layer $\\ell$, so prefill must run every layer over the prompt. In a causal encoder-decoder (after YOCO, 2024), the decoder layers' global KV is projected from the encoder output $H_{L/2}$. Prefill therefore stops halfway up the stack, and only the last window of prompt tokens is replayed through the decoder to rebuild its local (sliding-window) KV. Generation still runs every layer, so for FLOP accounting a generated token costs $2N$ forward and a prompt token about $2 \\cdot N/2$. The split is by depth, and every layer is causal, so the model keeps the decoder-only advantages."
     },
     {
       "id": "M07-q11",
@@ -366,31 +371,31 @@
       "id": "M07-q14",
       "type": "mcq",
       "difficulty": 1,
-      "ref": "Weight tying and the output head",
-      "prompt": "Which statement about weight tying is correct?",
+      "ref": "Worked example: what does \"32B\" count?",
+      "prompt": "K2-Horizon-32B (2026) has $L = 64$, $d = 5120$, vocabulary $V = 250{,}624$ and **untied** embeddings. Its 64 blocks hold 32.21B parameters. Hugging Face reads 34.78B parameters from the checkpoint. What explains the 2.57B gap?",
       "options": [
         {
-          "text": "Every frontier LLM ties its embeddings, because tying always improves quality at any model scale.",
+          "text": "The checkpoint also stores a multi-token prediction (MTP) module that the name leaves out.",
           "correct": false,
-          "why": "Many large models untie them. At 30B+ the saved $Vd$ parameters are about 2-3% of the model and labs prefer the extra flexibility of a separate head."
+          "why": "Some models do this (DeepSeek-V3 lists 14B of MTP weights apart from its 671B), but this config has no MTP module. The gap is exactly $2Vd$."
         },
         {
-          "text": "One matrix serves as both input embedding and LM head; small models often tie, Qwen3-32B does not.",
+          "text": "The input embedding and the separate LM head, each $250{,}624 \\times 5120$.",
           "correct": true,
-          "why": "Correct. Tying saves $Vd$ parameters, which matters at small scale and is a small fraction at 30B+."
+          "why": "Correct. Untied means two $V \\times d$ tables: $2 \\times 250{,}624 \\times 5120 = 2.57$B. The name matches the non-embedding count."
         },
         {
-          "text": "It ties $W_Q$ and $W_K$ in every head so that attention scores become symmetric between tokens.",
+          "text": "The checkpoint also saves the AdamW moment estimates that training needs for each weight.",
           "correct": false,
-          "why": "No mainstream LLM does that; queries and keys need different projections so attention can be asymmetric (token A attending to B does not imply B to A)."
+          "why": "A released checkpoint holds weights only. Adam's two moments would add about 2 x 34.8B values, not 2.57B."
         },
         {
-          "text": "It ties the weights of all $L$ blocks together, so the model is one block reused $L$ times in sequence.",
+          "text": "The RMSNorm weights of all 64 blocks plus the final norm before the head.",
           "correct": false,
-          "why": "That is layer sharing (as in ALBERT or Universal Transformers), a different idea. Tying refers to the embedding and the output head."
+          "why": "Norm weights are $O(d)$ per block: about $2 \\times 5120 \\times 64 = 0.66$M in total, thousands of times too small."
         }
       ],
-      "explanation": "Weight tying sets $W_U = E$. For Qwen3-32B the untied embeddings are $2 \\times 151936 \\times 5120 = 1.56$B parameters, about 5% of the total; for a 0.6B model, the same vocabulary would be a much larger share, so tying pays off there."
+      "explanation": "Count from the config: blocks $64 \\times 503.3$M $= 32.21$B, plus input embedding and untied LM head $2 \\times 250{,}624 \\times 5120 = 2.57$B, plus the final norm, gives 34,779,304,960, which is the checkpoint count exactly. Weight tying ($W_U = E$) would have saved one table (1.28B). Model names use different conventions (Qwen3-32B is named by its 32.8B total), so check which count a name uses before you compare models or compute $6N$."
     },
     {
       "id": "M07-q15",

@@ -180,9 +180,14 @@
      "text": "Scoring only on items released after the model's training cutoff (time split)",
      "correct": true,
      "why": "Yes. Items that did not exist at training time cannot have leaked in any form, so a drop from pre- to post-cutoff items reveals contamination."
+    },
+    {
+     "text": "Auditing the model's generated solutions against the reference solutions for recall (for example, an LLM auditor that scores each coding patch against the gold patch)",
+     "correct": true,
+     "why": "Yes. It checks the model's outputs, not the training data, so it catches memorized reference solutions whatever form the leak took. Anthropic used this on SWE-bench despite corpus-level decontamination."
     }
    ],
-   "explanation": "String methods (n-grams, canaries) see only verbatim copies. Semantic matching (embedding + LLM) finds paraphrases in the data; fresh replicas and time splits measure their effect on the model without needing the data."
+   "explanation": "String methods (n-grams, canaries) see only verbatim copies. Semantic matching (embedding + LLM) finds paraphrases in the data; fresh replicas, time splits and output memorization audits measure their effect on the model without needing the data."
   },
   {
    "id": "D13-q07",
@@ -371,31 +376,31 @@
    "id": "D13-q14",
    "type": "mcq",
    "difficulty": 1,
-   "ref": "Where it enters a 2026 pipeline",
-   "prompt": "You only report scores on a benchmark's **test** split. Why should your decontamination index still include its train and dev splits?",
+   "ref": "Three kinds of contamination",
+   "prompt": "In a late pretraining phase you add new multiple-choice questions, generated from the **train** splits of public science benchmarks to copy their structure, difficulty and answer format. No test item is used, and n-gram decontamination finds no overlap. GPQA rises by about 11 points (as in a 2026 Nemotron ablation). How should you treat this score?",
    "options": [
     {
-     "text": "Train and dev splits leak the format and answer distribution, and items can move between splits across benchmark versions",
+     "text": "As benchmark-format leakage: state that you trained on benchmark-seeded data, and compare the score only with models trained the same way",
      "correct": true,
-     "why": "Right. OLMo 3 also removed all splits of each benchmark (partly because some of its development evals score on train splits), dropping over 60,000 DROP training examples from sources such as Flan."
+     "why": "Right. The model learned the benchmark's format and answer distribution, not only the skill. The gain can be real data value, but the score overstates the skill on the same task in another format, so it must be disclosed and not compared with bases trained without such data."
     },
     {
-     "text": "Because the test split is too small to build an index",
+     "text": "As a clean score, because no test item leaked and the n-gram scan passed",
      "correct": false,
-     "why": "Size is not the problem; even a few hundred items index fine. The reason is leakage of format and of items that change splits."
+     "why": "This treats contamination as 'a test string appears in training'. Format leakage needs no test item: training on a benchmark's train split or templates still inflates its test score relative to models that did not."
     },
     {
-     "text": "Because train splits are always identical to test splits",
+     "text": "As verbatim contamination: remove the data and retrain",
      "correct": false,
-     "why": "They are different items. The concern is format leakage and version drift, not identity."
+     "why": "Verbatim means the test item itself appears word for word, which n-grams would catch. Here only train-split seeds were used; the right response is disclosure and fair comparison, not necessarily removal."
     },
     {
-     "text": "It is not needed; only test items can raise test scores",
+     "text": "As noise: an 11-point jump from one late data change cannot be real",
      "correct": false,
-     "why": "Training on a benchmark's train split is benchmark-format leakage: it teaches the exact format and answer distribution, which inflates the test score compared with models that did not."
+     "why": "Late-training data has a large effect on base-model scores, and benchmark-shaped data in particular. The Nemotron 3 Ultra report measured GPQA 30.8 to 41.9 in a 100B-token ablation. The jump is real; the question is what it measures."
     }
    ],
-   "explanation": "Index every split. If you deliberately train on a train split, say so and do not compare against models that did not."
+   "explanation": "Three kinds of contamination: verbatim, paraphrased and benchmark-format. Seeding synthetic data from a benchmark's train split is format leakage by design. Nemotron 3 Ultra (2026) did it openly and reported the effect. The rule: disclose it, and do not compare that score against models that did not train on such data. Also index every split in your decontamination pass, so that you at least know when such data enters the mix."
   },
   {
    "id": "D13-q15",

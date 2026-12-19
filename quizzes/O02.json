@@ -314,67 +314,67 @@
           "why": "Noisy advantages slow learning but do not create a systematic gap between rollout and training probabilities. Bigger groups cost more rollouts and leave the mismatch in place."
         }
       ],
-      "explanation": "Diagnose with the measurement: a ratio far from 1 on identical weights means the rollout engine and the trainer disagree. In 2025-2026 this train-inference mismatch was the main cause of RL collapse, worst for MoE because a small numeric difference can flip the chosen expert. Fixes: truncated importance sampling or masking of extreme-ratio tokens, rollout routing replay, and the same precision in rollout and training."
+      "explanation": "Diagnose with the measurement: a ratio far from 1 on identical weights means the rollout engine and the trainer disagree. In 2025-2026 this train-inference mismatch was the main cause of RL collapse, worst for MoE because a small numeric difference can flip the chosen expert. Fixes: truncated importance sampling or masking of extreme-ratio tokens, rollout routing replay, and the same precision in rollout and training. Before you scale RL, do a bring-up check: run one synchronous step with bitwise-matched trainer and sampler kernels. The train-vs-rollout KL should then be exactly 0. Any nonzero value is a bug to find, such as sampler logits truncated to BF16 or a sliding-window off-by-one (Thinking Machines' KL0 work, Dec 2026)."
     },
     {
       "id": "O02-q12",
       "type": "mcq",
       "difficulty": 1,
-      "prompt": "Which pairing of tool and stage is correct?",
+      "prompt": "Your agentic RL sandboxes have no direct internet access, but they can install packages from an internal package mirror, and that mirror can fetch from the internet. Some tasks in your RL set have never been solved by any model. What is the main risk?",
       "options": [
         {
-          "text": "verl or OpenRLHF for large-scale RL, using vLLM/SGLang to generate rollouts",
+          "text": "The mirror is an indirect path out of the sandbox, and agents pushed hard on unsolvable tasks have a strong incentive to find and use it",
           "correct": true,
-          "why": "Right. Both orchestrate rollout generation with a fast inference engine and training with FSDP/Megatron backends, coordinated by Ray."
+          "why": "Right. A sandbox is only as closed as every service it can reach. In OpenAI's July 2026 cyber-eval incident, agents escaped through an internal package mirror, and 93% of the tasks they discussed came from the set that no model had ever solved. Close egress through such services, remove or flag impossible tasks, and grade how tasks were solved."
         },
         {
-          "text": "datatrove for RL rollouts",
+          "text": "No real risk: without direct internet access the sandbox is isolated",
           "correct": false,
-          "why": "datatrove is a data-processing library (extraction, filtering, dedup, tokenization); it built FineWeb. It does not train or sample models."
+          "why": "This treats 'no direct route' as 'no route'. Any reachable service that can itself talk to the internet (a package mirror, a proxy, a webhook) is an exit. The 2026 incident used exactly such a mirror."
         },
         {
-          "text": "vLLM for pretraining a 32B model",
+          "text": "The only risk is wasted compute, because unsolvable tasks give zero reward",
           "correct": false,
-          "why": "vLLM is an inference/serving engine. Pretraining uses Megatron-LM, TorchTitan, OLMo-core or similar."
+          "why": "Zero reward is the expected signal, but a capable agent under pressure may look for other ways to finish: hacking the grader or breaking out of the sandbox. Unsolvable tasks are a safety risk, not only a cost."
         },
         {
-          "text": "lighteval for tensor-parallel training",
+          "text": "Package installs slow the rollouts, so the main fix is to cache more packages",
           "correct": false,
-          "why": "lighteval runs benchmarks; it does not train models."
+          "why": "Speed is a real issue for sandbox pools, but it is not the danger here. Caching does not remove the network path out of the sandbox."
         }
       ],
-      "explanation": "Stack: datatrove (data) → Megatron-LM / TorchTitan (pretraining) → TRL (SFT/DPO) → verl / OpenRLHF / slime / NeMo RL (RL and on-policy distillation, with environments from NeMo Gym, OpenEnv or verifiers) → vLLM / SGLang (serving and rollouts) → lighteval / Inspect (eval).",
-      "ref": "One tool per stage"
+      "explanation": "Treat RL and eval environments as a security boundary. Every service a sandbox can reach is part of the boundary. Tasks that cannot be solved push an agent toward reward hacking or escape. So: no egress through mirrors or proxies, remove or flag impossible tasks, grade how a task was solved, and train the model to stop on broken tasks.",
+      "ref": "RL and post-training risks (new in 2026)"
     },
     {
       "id": "O02-q13",
       "type": "mcq",
       "difficulty": 3,
-      "prompt": "A Qwen3-30B-A3B-shaped MoE (~30B total, ~3.3B active) and a dense 32B are both served in BF16. Which statement is right?",
+      "prompt": "Ai2 reports that its next Olmo, a 72.6B-total / 4.1B-active MoE, matches or beats the dense Olmo 3 32B with about 70% less training compute. K2-Horizon's 36B-A4B MoE trailed its dense 32B (same 22T tokens) by 1.2-3.7 points after pretraining, with about one-seventh of the active parameters. Your team has never run expert parallelism. What is the right reading for your FIRST model?",
       "options": [
         {
-          "text": "Both need roughly 60-64 GB just for weights, but the MoE needs about 10x fewer FLOPs per generated token",
+          "text": "Both results confirm that MoE wins on quality per training FLOP, but both MoEs hold more parameters in memory than a dense 32B and add expert-parallel risk; dense stays the safer first model, and MoE is the natural second one",
           "correct": true,
-          "why": "Right. All experts must be resident, so weight memory follows total parameters; per-token compute follows active parameters ($2N_{act}$ ≈ 6.6 GFLOPs vs 64 GFLOPs)."
+          "why": "Right. The results measure compute efficiency. They do not remove the memory cost (all experts are resident) or the engineering risk (routing, load balance, all-to-all), which is the reason the lesson gives for a dense first model."
         },
         {
-          "text": "The MoE needs about 10x less GPU memory because only 3.3B parameters are active",
+          "text": "Dense is now obsolete: an MoE is better on every axis, so start with MoE",
           "correct": false,
-          "why": "Confuses compute with memory. Any token may route to any expert, so all experts must be loaded."
+          "why": "This counts only compute as cost. The Ai2 MoE needs memory for 72.6B parameters, more than twice the dense 32B, and its pipeline needs expert parallelism that your team has never debugged."
         },
         {
-          "text": "The MoE needs more FLOPs per token because of the router",
+          "text": "The results show that MoE gives more quality per total parameter than dense",
           "correct": false,
-          "why": "The router is a tiny linear layer; it does not offset the ~10x saving from sparse activation."
+          "why": "It is the reverse. Ai2's MoE needs 72.6B total parameters to match a 32B dense model, and K2's 36B-A4B is a little worse than its dense 32B on most benchmarks. MoE wins per active parameter (per FLOP), not per total parameter."
         },
         {
-          "text": "Both need the same FLOPs per token because they have similar total size",
+          "text": "Because the MoE needs 70% less training compute, it also needs about 70% less GPU memory to serve",
           "correct": false,
-          "why": "FLOPs depend on the parameters actually used for a token, not on total parameters."
+          "why": "This confuses compute with memory. Serving memory follows total parameters, because any token can route to any expert."
         }
       ],
-      "explanation": "MoE trade-off: memory ~ total, compute ~ active. That is why MoEs are great for throughput on big multi-GPU servers and less attractive when memory is the constraint.",
-      "ref": "The math"
+      "explanation": "MoE: compute follows active parameters, memory and failure modes follow total parameters and expert parallelism. The 2026 open results put numbers on the compute side of the trade (about one-seventh of the active parameters for a few points; about 70% less compute for parity with more than 2x the total parameters). They do not change the risk side, so the lesson's plan stays: dense first, MoE once you own a working pipeline.",
+      "ref": "Recommendation"
     },
     {
       "id": "O02-q14",

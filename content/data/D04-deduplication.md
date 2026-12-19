@@ -8,7 +8,7 @@
 - You can implement exact dedup with hashes and Bloom filters, and size them: collision probability, bits per item, memory for $10^{12}$ items.
 - You can derive the MinHash estimator of Jaccard similarity and the LSH banding probability $1-(1-s^r)^b$, and choose $b$ and $r$ for a target threshold.
 - You can explain substring dedup with suffix arrays (Lee et al., 2022), its cost, and what it removes.
-- You can explain semantic dedup with embeddings (SemDeDup) and when it helps.
+- You can explain semantic dedup with embeddings (SemDeDup), when it helps, and why semantic duplicates cost large models more than small ones.
 - You can explain FineWeb's global-vs-per-dump finding, reconcile it with DeepSeek's and OLMo 3's choices, and plan dedup for a 15-20T token corpus.
 
 ## Watch first
@@ -28,7 +28,7 @@ Measured effects:
 
 - **Lee et al. (2022)** found that over 1% of tokens emitted unprompted by a 1.5B model trained on C4 were part of a memorized training sequence. Training on deduplicated data reduced the rate of emitting memorized text by about 10×.
 - **Kandpal et al. (2022)**: a sequence present 10 times in the training data is on average generated about 1,000× more often than a sequence present once. The relation is superlinear.
-- **Carlini et al. (2022)** found memorization grows log-linearly with model size, with the number of times an example is duplicated, and with the length of the prompt used to extract it.
+- **[Carlini et al. (2022)](https://arxiv.org/abs/2202.07646)** found memorization grows log-linearly with model size, with the number of times an example is duplicated, and with the length of the prompt used to extract it.
 
 So duplicates are the main driver of verbatim regurgitation, including of personal data and copyrighted text that appears in many copies. Larger models memorize more, so this matters more at 32B than at 1B.
 
@@ -232,7 +232,9 @@ Lee et al. chose $L = 50$ BPE tokens. Construction uses SA-IS, a linear-time alg
 - C4 (350 GB): under 12 hours wall-clock (about 1,000 CPU-hours) to build; under an hour to dedup once built.
 - The suffix array for 350 GB of C4 is 1.5 TB, more than 4× the text, because each position needs a multi-byte pointer.
 
-The dataset itself must fit in memory, so trillion-token corpora are processed in shards (Nemotron-CC ran exact-substring dedup over eighths of its snapshots; OLMo 3 used 57 shards). Sharding misses repeats across shards, a known trade-off.
+The dataset itself must fit in memory, so trillion-token corpora are processed in shards (Nemotron-CC ran exact-substring dedup over eighths of its snapshots; OLMo 3 used 57 shards). Sharding misses repeats across shards, a known trade-off, and the result depends on how you cut the shards.
+
+A 2026 alternative separates finding repeats from deciding what to keep. Wang et al. (Aug 2026) split documents at natural boundaries, hash each normalized segment exactly, and count every hash over the whole corpus with a distributed aggregation, so the counts are global and independent of sharding. Only then does a retention rule act: an adaptive copy budget keeps more copies of rare or short repeats and removes more of frequent or long ones, instead of one fixed rule for every repeat (OLMo 3's substring pass, for example, keeps one copy of each repeat, whatever its count or length). On FineWeb-Edu and a web+code corpus it gave the best results among the settings they tested (the abstract reports no scores). It is the line/paragraph-hash family (CCNet, Llama 3) made global and graded, so it matches whole segments only; a repeat that starts mid-sentence still needs a suffix array.
 
 ### What it removes
 
@@ -260,8 +262,11 @@ Why clustering: all-pairs comparison is $O(n^2)$. With $k$ roughly equal cluster
 - D4 (Tirumala et al., 2023) combined SemDeDup with diversification and reported about 20% training-efficiency gains at 6.7B scale and up to 2% better average accuracy over 16 tasks.
 - MiniMax-M1 (Jun 2025) applied semantic dedup to the QA data in its continued pretraining "to maintain its diversity and uniqueness".
 - Llama 3 used semantic dedup in post-training: it clustered SFT dialogs with RoBERTa embeddings, sorted by quality × difficulty, and kept an example only if its cosine similarity to examples already kept was below a threshold.
+- CuraWeb (Meituan, Jun 2026) runs n-gram plus semantic dedup inside a pipeline that optimizes quality, redundancy and diversity together; its 2T-token English corpus beat state-of-the-art baselines by 1.8% on average at 3B scale.
 
-Risks: embedding similarity also merges documents that share a topic but carry different facts (two articles about the same earthquake with different casualty numbers). The threshold must be chosen with ablations, and the method needs an embedding pass over the corpus, which is much more expensive than MinHash. In 2024-2026 pretraining pipelines, semantic dedup is used selectively; MinHash plus exact/substring dedup remains the backbone.
+**Duplication depends on model scale.** Kazdan et al. (Feb 2026, "Scale Dependent Data Duplication") argue that what counts as a duplicate depends on the model. As models get more capable, their gradients on semantically equivalent documents (for example a page and its translation) align, so these act like exact copies; small models' gradients track surface wording instead. Embedding all 192M FineWeb-Edu-Dedup documents with EmbeddingGemma-300m, they found that nearest-neighbour similarity follows a power law at moderate corpus sizes but departs sharply at hundreds of billions of tokens: semantic collisions accelerate. In controlled pretraining, sampling with replacement from a finite pool cost small models little and large models much more. Note the scale: those runs used 34M-344M-parameter models, with exact repeats standing in for semantic ones, and the authors say behaviour may differ for large models. So the size of the effect at 32B is not measured, but the direction is a warning: a corpus that is clean under MinHash can still hold semantic repeats that a 32B model feels more than the 1B proxy you ran ablations on.
+
+Risks: embedding similarity also merges documents that share a topic but carry different facts (two articles about the same earthquake with different casualty numbers). The threshold must be chosen with ablations, and the method needs an embedding pass over the corpus, which is much more expensive than MinHash. MinHash plus exact/substring dedup is still the backbone of every 2026 pipeline in this lesson. But plan a semantic pass for a 30-40B run, measure semantic redundancy at the corpus level, and do not carry repetition tolerances from small proxies to the large model unchecked.
 
 ## Global vs per-dump deduplication
 
@@ -324,7 +329,7 @@ A good order for a 2026 pipeline:
 Tools that run this at trillion-token scale:
 
 - **datatrove** (Hugging Face): FineWeb's MinHash in four stages: signatures, bucketing per band, clustering, filtering.
-- **NeMo Curator** (NVIDIA): GPU-accelerated exact and fuzzy dedup, used for Nemotron-CC's global fuzzy dedup.
+- **NeMo Curator** (NVIDIA): GPU-accelerated exact, fuzzy and semantic dedup, used for Nemotron-CC's global fuzzy dedup. Since v1.2 (May 2026) its text semantic-dedup workflow embeds with EmbeddingGemma-300m served by vLLM by default.
 - **BFF** (Ai2): Bloom-filter paragraph and document dedup, used by Dolma and, in modified form, DCLM.
 - **Duplodocus** (Ai2, 2025): Rust toolkit for distributed exact and MinHash dedup at trillion-token scale, built for OLMo 3.
 - **deduplicate-text-datasets** (Google Research): Lee et al.'s suffix-array ExactSubstr code, also used by Nemotron-CC.
@@ -345,7 +350,7 @@ These are the main-text figures; the paper's appendix gives slightly different o
 
 Two lessons from the arithmetic. First, the removal rates multiply, they do not add: $0.33 \times 0.77 = 0.254$, so 25% of documents survive (38.7B × 0.254 ≈ 9.8B), not $1 - 0.67 - 0.23 = 10\%$. Second, the cheap exact pass does most of the work, so the costly MinHash shuffle runs on a third of the data. The result was 8.14T tokens of unique web text, of which the final 5.93T-token pretraining mix used 4.51T after quality selection and upsampling.
 
-The number to plan with is **unique tokens after fuzzy dedup**, not raw crawl tokens. That is the size that limits how many epochs you will need (D07), and it is how labs now report corpus growth (GLM-5: "a 28% increase in fuzzily deduplicated unique tokens" of code).
+The number to plan with is **unique tokens after fuzzy dedup**, not raw crawl tokens. That is the size that limits how many epochs you will need (D07), and it is how labs now report corpus growth (GLM-5: "a 28% increase in fuzzily deduplicated unique tokens" of code). Reflection's Beam report (Nov 2026) gives both sides for a 23.8T-token run: 13.73T unique tokens, 1.73 epochs on average. Recount after every pipeline change: The Stack v3.1 changelog (2026) removed exact-duplicate files that a partitioning bug had let through, which cut the train set from 4.9T to 3.6T tokens. The buggy count was 36% too high.
 
 ## How frontier labs do it
 
@@ -353,12 +358,15 @@ The number to plan with is **unique tokens after fuzzy dedup**, not raw crawl to
 - **FineWeb2 (2025).** Same MinHash settings, but global per language, with cluster sizes saved for rehydration; dedup run before filtering so filter ablations are not confounded.
 - **DCLM (2024).** BFF paragraph + document dedup for DCLM-baseline; MinHash with 1,395 permutations (93 bands × 15) for ablations; both within 0.2 CORE points at 7B-2x.
 - **Llama 3 (2024).** URL dedup keeping the most recent version, global MinHash document dedup, and line-level dedup (lines appearing more than 6 times per 30M-document bucket); per-language document and line dedup for multilingual data; semantic dedup for SFT data.
-- **DeepSeek LLM (2024).** Dedup across 91 Common Crawl dumps, removing 89.8% of documents vs 22.2% for one dump. DeepSeek-V3 (2024) says only that its data pipeline was refined to minimize redundancy while keeping corpus diversity, with no numbers. The [Qwen3](https://arxiv.org/abs/2505.09388) (May 2025) and [DeepSeek-V4](https://arxiv.org/abs/2606.19348) (Apr 2026) reports give no dedup method or numbers either; for a recipe you can copy, use OLMo 3 and FineWeb2.
+- **[DeepSeek LLM](https://arxiv.org/abs/2401.02954) (2024).** Dedup across 91 Common Crawl dumps, removing 89.8% of documents vs 22.2% for one dump. DeepSeek-V3 (2024) says only that its data pipeline was refined to minimize redundancy while keeping corpus diversity, with no numbers. The [Qwen3](https://arxiv.org/abs/2505.09388) (May 2025) and [DeepSeek-V4](https://arxiv.org/abs/2606.19348) (Apr 2026) reports give no dedup method or numbers either; for a recipe you can copy, use OLMo 3 and FineWeb2.
 - **Nemotron-CC (2024).** Global fuzzy dedup with NeMo Curator plus exact substring dedup over eighths of snapshots; 6.3T tokens total (4.4T globally deduplicated real tokens plus 1.9T synthetic).
-- **Dolma (2024).** URL dedup (53.2% of documents), exact document dedup (14.9% of the rest), exact paragraph dedup (18.7% of paragraphs), all with a Bloom filter.
+- **[Dolma](https://arxiv.org/abs/2402.00159) (2024).** URL dedup (53.2% of documents), exact document dedup (14.9% of the rest), exact paragraph dedup (18.7% of paragraphs), all with a Bloom filter.
 - **OLMo 3 (2025).** Exact global dedup (38.7B → 12.8B documents), MinHash in 32 shards (5-grams of p50k tokens, 26 bands × 11 rows, targeting Jaccard 0.80) with pairwise Jaccard checks inside clusters, keeping the most recent document (→ 9.8B), then fuzzy suffix-array substring dedup of spans ≥ 500 bytes in 57 shards (14% of bytes, → 9.7B documents, 36.5T bytes). Repetition is reintroduced only for high-quality data.
 - **[FinePDFs](https://huggingface.co/datasets/HuggingFaceFW/finepdfs) (Hugging Face, 2025).** Exact dedup first, then MinHash across all 105 snapshots, per language, as in FineWeb2, but with more hash functions because PDF documents are longer. For English, a spam classifier runs before MinHash, because SEO keyword pages could otherwise join clusters with valid documents.
 - **[GLM-5](https://arxiv.org/abs/2602.15763) (Feb 2026).** Reports its code corpus growth as "a 28% increase in fuzzily deduplicated unique tokens". Unique tokens after fuzzy dedup, not raw tokens, is the size measure to report and to plan with.
+- **[The Stack v3](https://huggingface.co/datasets/HuggingFaceCode/stack-v3-train) (Hugging Face, 2026; dataset created Jul 2026).** A fresh GitHub crawl (cutoff Aug 2025), the successor to The Stack v2. Near-dedup: MinHash with 256 permutations on 5-grams (5-token minimum), LSH, candidate pairs with estimated Jaccard ≥ 0.7, connected components, then a Jaccard check that removes false positives. Unlike v2, it runs across all languages at once. One file per cluster is kept, chosen by stars, then forks, then permissive license, then earliest repository creation: a quality rank, not a random pick. Train subset: about 3.6T tokens in 713 languages, after the v3.1 fix of the exact-duplicate leak described above.
+- **[Beam](https://arxiv.org/abs/2611.26358) (Reflection, Nov 2026).** Exact dedup with an MD5 hash of parsed text took 245B raw HTML pages to 97B documents (60% removed). Each domain partition was then fuzzy-deduplicated against itself: a MinHash/LSH prefilter proposes pairs, a normalized token-level edit distance confirms them, and the lower-ranked document (by source priority and quality) is removed. The final mix trained 23.8T tokens on 13.73T unique tokens (1.73 epochs on average).
+- **[CuraWeb](https://arxiv.org/abs/2607.22662) (Meituan, Jun 2026).** Treats redundancy as one of three objectives with quality and diversity: n-gram plus semantic dedup, then a multi-objective sampler. Its argument: single-classifier filters such as FineWeb-Edu and DCLM narrow diversity, so dedup and filtering should be tuned together (D05).
 
 ## Common mistakes and misconceptions
 
@@ -368,7 +376,7 @@ The number to plan with is **unique tokens after fuzzy dedup**, not raw crawl to
 - "MinHash computes Jaccard" → MinHash estimates it with standard deviation $\sqrt{J(1-J)/k}$, and LSH then finds candidates probabilistically. Pairs above the threshold are missed with probability $(1-s^r)^b$; check the S-curve, not just the threshold.
 - "Swapping b and r doesn't matter" → $(b, r) = (20, 5)$ has threshold 0.55; $(5, 20)$ has 0.92. Papers use different letters for bands and rows; read the formula.
 - "64-bit or even 32-bit hashes are fine for exact dedup" → At $10^{10}$ documents, 32-bit hashes give about $10^{10}$ false collisions; 64-bit gives about 3. Use 64 bits at least, 128 to be safe.
-- "Semantic dedup is a stronger MinHash, use it everywhere" → It also merges different documents on the same topic, and it needs an embedding pass over the corpus. Use it selectively with ablations.
+- "Semantic dedup is a stronger MinHash, use it everywhere" → It also merges different documents on the same topic, and it needs an embedding pass over the corpus. Use it selectively with ablations, but do not ignore semantic repeats either: evidence so far (Kazdan et al., 2026, models up to 344M) says they hurt larger models more than the small proxies you ablate on.
 - "Dedup also takes care of benchmark contamination" → Train-train dedup does not remove benchmark text that appears once. Run explicit decontamination against your eval sets (D13).
 
 ## Lab
@@ -389,12 +397,12 @@ Stretch: plot the S-curves for (14, 8), (20, 5) and (93, 15), and measure how ma
 - [FineWeb2 (Penedo et al., 2025)](https://arxiv.org/abs/2506.20920) — global per-language dedup and rehydration by cluster size.
 - [Olmo 3 (Ai2, 2025)](https://arxiv.org/abs/2512.13961) — Section 3.4.1: exact, fuzzy and substring dedup at 38.7B documents, and quality-based upsampling.
 - [DCLM (Li et al., 2024)](https://arxiv.org/abs/2406.11794) — Appendix on BFF vs MinHash vs suffix arrays, Bloom filter sizing.
-- [DeepSeek LLM (2024)](https://arxiv.org/abs/2401.02954) — the cross-dump dedup table.
-- [Dolma (Soldaini et al., 2024)](https://arxiv.org/abs/2402.00159) — URL, document and paragraph dedup with Bloom filters, and their removal rates.
 - [Deduplicating Training Data Mitigates Privacy Risks in Language Models (Kandpal et al., 2022)](https://arxiv.org/abs/2202.06539) — how duplication count drives regeneration of training sequences.
-- [Quantifying Memorization Across Neural Language Models (Carlini et al., 2022)](https://arxiv.org/abs/2202.07646) — log-linear memorization in model size, duplicates and context.
 - [Scaling Laws and Interpretability of Learning from Repeated Data (Hernandez et al., 2022)](https://arxiv.org/abs/2205.10487) — why skewed repetition hurts much more than its share of tokens.
 - [SemDeDup (Abbas et al., 2023)](https://arxiv.org/abs/2303.09540) — semantic dedup with embeddings and k-means.
+- [Scale Dependent Data Duplication (Kazdan et al., 2026)](https://arxiv.org/abs/2603.06603) — why semantic duplicates act like exact copies for large models, and why small-model repetition tolerances do not transfer.
+- [Scalable Frequency- and Length-Aware Subdocument Deduplication (Wang et al., 2026)](https://arxiv.org/abs/2608.03089) — global segment counts with an adaptive copy budget instead of per-shard suffix arrays.
+- [The Stack v3 dataset card (Hugging Face, 2026)](https://huggingface.co/datasets/HuggingFaceCode/stack-v3-train) — a complete, current code dedup recipe, including the v3.1 duplicate-leak fix.
 - [Mining of Massive Datasets, Chapter 3](http://www.mmds.org/) — the textbook treatment of shingling, MinHash and LSH banding.
 
 ## Key terms

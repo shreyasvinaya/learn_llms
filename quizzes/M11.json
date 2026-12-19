@@ -58,28 +58,33 @@
     },
     {
       "id": "M11-q03",
-      "type": "numeric",
+      "type": "mcq",
       "difficulty": 2,
-      "prompt": "In a DeepSeek-V3 MoE layer, $d = 7168$, each expert is a SwiGLU MLP with hidden width $d_e = 2048$, and every token uses 8 routed experts plus 1 shared expert of the same size. How many expert parameters does one token use in one MoE layer? Give the answer in millions of parameters.",
-      "answer": 396.36,
-      "tolerance": 0.02,
-      "unit": "million parameters",
-      "common_errors": [
+      "prompt": "You start RL on a pretrained MoE with all weights trainable. Within 20 steps, one layer's expert-load coefficient of variation rises from 0.8 to 2.0 and about a fifth of the experts receive almost no tokens. Resetting only the router to its pre-RL weights restores balance, and benchmark scores stay the same. What does this tell you, and what is the cheap fix?",
+      "options": [
         {
-          "value": 352.32,
-          "why": "You counted only the 8 routed experts. The shared expert is always active, so the token uses $8 + 1 = 9$ experts."
+          "text": "The cause is router drift, not damaged experts; freeze the router during RL",
+          "correct": true,
+          "why": "Right. If restoring only the router fixes the load while quality is unchanged, the experts were fine and the router's updates caused the collapse. MiMo-V2.6 froze the router in RL and kept the load CV near 0.7 and cold experts near 1%."
         },
         {
-          "value": 264.24,
-          "why": "You used 2 matrices per expert ($2 d d_e$), as for a plain ReLU/GELU MLP. SwiGLU has three: gate, up and down, so an expert has $3 d d_e$ parameters."
+          "text": "The cold experts have degraded; re-initialize them and continue training",
+          "correct": false,
+          "why": "The reset test rules this out: only the router was restored and balance came back with the same benchmark scores. The misconception is to blame the experts whenever load collapses."
         },
         {
-          "value": 44.04,
-          "why": "That is one expert ($3 \\times 7168 \\times 2048$). Multiply by the 9 experts the token uses."
+          "text": "The auxiliary balance loss is too weak; raise its coefficient tenfold for RL",
+          "correct": false,
+          "why": "A strong balance loss fights the training objective (see the auxiliary-loss section), and it treats the symptom. The cause is that the router keeps moving; freezing it removes the cause at no cost to quality."
+        },
+        {
+          "text": "The capacity factor is too low; raise it so that overloaded experts stop dropping tokens",
+          "correct": false,
+          "why": "Capacity sets how many tokens an expert may accept; it does not change where the router sends them. A larger buffer would hide drops but leave the drift and the cold experts in place."
         }
       ],
-      "explanation": "One expert: $3 \\times 7168 \\times 2048 = 44.04$M. Per token per MoE layer: $9 \\times 44.04 = 396.4$M. Across 58 MoE layers that is about 23B of DeepSeek-V3's 37B active parameters; attention (MLA), the 3 dense layers and embeddings make up the rest.",
-      "ref": "Worked example: Mixtral 8x7B and Qwen3-30B-A3B"
+      "explanation": "MiMo-V2.6's RL ablation (Sep 2026): with a trainable router the load CV went from 0.78 to 2.0, peak load from 6x to 16x the mean and cold experts (below 0.1x the mean load) from 0.5% to 22% in 20 steps; with a frozen router they stayed near 0.7, 5.5x and 1% while benchmarks still improved. Resetting the router at step 20 restored balance, which isolates the router as the cause. So freeze the router (and keep experts trainable) during RL.",
+      "ref": "Expert health and router drift: 2026 failure reports"
     },
     {
       "id": "M11-q04",
@@ -199,30 +204,30 @@
       "id": "M11-q08",
       "type": "mcq",
       "difficulty": 2,
-      "prompt": "In auxiliary-loss-free balancing (DeepSeek-V3), each expert has a bias $b_i$. Which statement is correct?",
+      "prompt": "You add zero-computation experts (they return their input unchanged) to an MoE layer: 512 FFN experts plus 256 zero experts, with top-12 chosen from all 768. You want tokens to use 10 real FFN experts on average, and you reuse the auxiliary-loss-free bias controller. Which setup does what you want, as in LongCat-Flash?",
       "options": [
         {
-          "text": "$b_i$ is a learned parameter updated by the optimizer together with the router weights",
+          "text": "Update all 768 biases toward an equal share of $1/768$ of the assignments, exactly as in a normal MoE",
           "correct": false,
-          "why": "The bias gets no gradient. It is changed by a fixed rule from load counts after each step. Putting it in the optimizer would turn it into a different (gradient-driven) method."
+          "why": "Uniform load over all 768 slots pins real-expert use at $12 \\times 512/768 = 8$ per token. The ratio of expert counts, not your target of 10, would then set compute. LongCat-Flash leaves zero experts out of the bias updates."
         },
         {
-          "text": "$b_i$ is added to the scores only to choose the top-k experts; the gate values still use the raw scores, and $b_i$ moves by $\\pm u$ depending on whether the expert was over- or under-loaded",
+          "text": "Update the biases of the FFN experts only, steering each toward a share of $(10/12) \\cdot (1/512)$ of the assignments, and leave the zero experts out of the updates",
           "correct": true,
-          "why": "Right. Selection uses $s_i + b_i$, gates use $s_i$, and $b_i \\leftarrow b_i + u\\,\\mathrm{sign}(\\bar c - c_i)$. Balance is achieved without adding any term to the loss."
+          "why": "Right. The target share $(K_e/k)(1/N)$ makes the FFN experts take 10 of every 12 slots on average and spreads them evenly, so the zero experts get the rest. Selection still uses $s_i + b_i$ and the gates still use $s_i$."
         },
         {
-          "text": "$b_i$ is added to the gate values, so overloaded experts contribute less to the output",
+          "text": "Also add each zero expert's bias to its gate value, so the controller can scale down the identity path when it is overused",
           "correct": false,
-          "why": "Adding the bias to the gates would change the function each expert computes and distort training. The method's point is that the bias affects only which experts are chosen."
+          "why": "The bias only changes which experts are selected; it never touches the gates. A bias in the gates changes what the layer computes, which is the distortion the bias method exists to avoid."
         },
         {
-          "text": "$b_i$ increases for overloaded experts so they can process tokens faster",
+          "text": "No controller is needed: charge every token the FLOPs of 12 real experts in the compute budget and let the router choose zero experts freely",
           "correct": false,
-          "why": "The sign is backwards. Overloaded experts get a lower bias so fewer marginal tokens choose them; underloaded experts get a higher bias."
+          "why": "With no control, the router can drift to many or few zero experts, so average compute is unknown, and 12 real experts overstates it. LongCat-Flash needed a PID-controlled bias to hold the average."
         }
       ],
-      "explanation": "The bias is a feedback controller on selection only. DeepSeek-V3 used $u = 0.001$ for the first 14.3T tokens and 0 for the last 500B, plus a tiny sequence-wise balance loss ($\\alpha = 10^{-4}$) to prevent extreme imbalance within one sequence. Because there is no strong auxiliary loss, the LM objective is not fought by a balancing gradient.",
+      "explanation": "Zero-computation experts make active parameters a per-token variable: LongCat-Flash (512 FFN + 256 zero experts, $k = 12$) activates 18.6B-31.3B per token, 27B on average. To hold the average, only the FFN experts get bias updates, toward the share $(K_e/k)(1/N)$ set by the expected number $K_e < k$ of real experts; a PID controller held the layer average within 1% after about 20B tokens. Selection uses score plus bias, gates use the raw score, as in DeepSeek-V3. For training FLOPs, use the average active count in $6 N_{\\text{active}} D$.",
       "ref": "Auxiliary-loss-free balancing with a routing bias"
     },
     {
@@ -389,31 +394,31 @@
       "id": "M11-q15",
       "type": "mcq",
       "difficulty": 1,
-      "prompt": "You want to serve gpt-oss-120b (about 117B total, 5.1B active). How much weight memory do you need compared with a 5.1B dense model in the same number format?",
+      "prompt": "During MoE pretraining your dashboard shows every expert receiving about the same number of tokens in every layer. Can you conclude that all experts are healthy?",
       "options": [
         {
-          "text": "About the same, because only 5.1B parameters are active per token",
+          "text": "Yes, because routing collapse is the only way experts fail",
           "correct": false,
-          "why": "Active parameters set compute per token, not storage. Different tokens pick different experts, so all experts must be in memory. This confuses compute with capacity."
+          "why": "Routing collapse is one failure, not the only one. Step 3.5 Flash found expert-side failures that token counts did not show. The misconception is that token counts measure expert health."
         },
         {
-          "text": "About 23 times more, because all 117B parameters must be stored even though each token uses 5.1B",
+          "text": "No. Experts can fail while dispatch looks stable: some go dead and one or two can blow up; also watch per-expert activation norms, such as the max-to-median ratio in each layer",
           "correct": true,
-          "why": "Right. $117/5.1 \\approx 23$. gpt-oss fits one 80 GB GPU only because its expert weights (over 90% of parameters) are stored in MXFP4, about 4.25 bits per parameter."
+          "why": "Right. StepFun saw dead experts (near-zero activations) \"even when router dispatch remains stable\", and in the deepest layers the activation norms of one or two experts grew fast while the loss looked normal. The max-to-median ratio of per-expert activation norms caught the blow-up, and activation clipping inside the experts stopped it."
         },
         {
-          "text": "About 2 times more, for the router and shared expert",
+          "text": "No, because equal token counts mean the balance loss is too strong and experts cannot specialize",
           "correct": false,
-          "why": "The router is tiny and gpt-oss has no shared expert. The big cost is the 128 experts per layer, all of which are stored."
+          "why": "Even load at the global batch level is the goal and does not stop specialization; only balancing every small micro-batch suppresses it. This answer confuses where balance is measured with whether experts are healthy."
         },
         {
-          "text": "Less, because the experts can be loaded from disk on demand at no cost",
+          "text": "Yes, as long as the router z-loss is also small",
           "correct": false,
-          "why": "Paging experts from disk or CPU is possible but very slow at real batch sizes, because almost all experts are touched every step. It is not free."
+          "why": "The z-loss tracks router logit size, which is also a router-side signal. An expert's internal activations can blow up while both counts and router logits look normal."
         }
       ],
-      "explanation": "MoE trades memory for compute: memory follows total parameters, FLOPs follow active parameters. That is why MoE weights are often quantized more aggressively (gpt-oss MXFP4, DeepSeek-V4 FP4 experts) than attention weights.",
-      "ref": "Memory vs compute"
+      "explanation": "Token counts and router statistics show where tokens go, not what the experts do with them. Step 3.5 Flash (Feb 2026) saw experts go dead under stable dispatch (a falling min-to-median norm ratio warns early) and a few deep-layer experts whose activation norms blew up while the loss looked normal; weight clipping only delayed the blow-up, and activation clipping inside the experts stopped it. Log per-expert activation norms, not only per-expert counts.",
+      "ref": "Expert health and router drift: 2026 failure reports"
     },
     {
       "id": "M11-q16",
@@ -436,13 +441,14 @@
       "type": "free",
       "difficulty": 3,
       "prompt": "You have a fixed budget of about $3 \\times 10^{24}$ training FLOPs, a 6-person team new to large-scale training, about 15T tokens of good data, and you must serve the model to enterprise users on single 8×H100 nodes. Choose between a dense ~32B and an MoE such as 30B-A3B (or another MoE shape), and justify the choice with numbers on compute, data, memory, serving and engineering risk.",
-      "reference_answer": "A dense 32B on 15T tokens costs about $6 \\times 32.8\\text{B} \\times 15\\text{T} \\approx 3 \\times 10^{24}$ FLOPs, which exactly uses the budget and the data. A 30B-A3B MoE on the same 15T tokens needs only about $3 \\times 10^{23}$ FLOPs, ten times less, but to spend the full budget it would need about 150T tokens, which we do not have; repeating 15T tokens 10 times hurts. The MoE's quality at equal total size is lower: Qwen reports MoE bases match dense bases with about 5x the activated parameters, so 30B-A3B is roughly a 15B-dense-class model. To use the compute with our data, an MoE would need roughly 30B active, i.e. a 200-300B total model, whose weights (400-600 GB in BF16) and expert parallelism would strain single-node serving and our team. Memory: dense 32B is about 65 GB in BF16 and serves easily on an 8×H100 node with tensor parallelism and plenty of KV cache space; the 30B-A3B would also fit and decode faster at small batch (about 6.7 GB vs 65 GB of weights read per token) but needs very large batches or wide EP to be efficient at throughput. Engineering: MoE adds routers, balancing, all-to-all, grouped GEMMs and more instability, which is a real risk for a first run. Recommendation: dense 32B for the main run, with a small MoE as a learning project. If the budget or team were much larger, a ~30B-active MoE with 200B+ total would be the better compute-quality trade.",
+      "reference_answer": "A dense 32B on 15T tokens costs about $6 \\times 32.8\\text{B} \\times 15\\text{T} \\approx 3 \\times 10^{24}$ FLOPs, which exactly uses the budget and the data. A 30B-A3B MoE on the same 15T tokens needs only about $3 \\times 10^{23}$ FLOPs, ten times less, but to spend the full budget it would need about 150T tokens, which we do not have; repeating 15T tokens 10 times hurts. The MoE's quality at equal total size is lower: Qwen reports MoE bases match dense bases with about 5x the activated parameters, so 30B-A3B is roughly a 15B-dense-class model. To use the compute with our data, an MoE would need roughly 30B active, i.e. a 200-300B total model, whose weights (400-600 GB in BF16) and expert parallelism would strain single-node serving and our team. Memory: dense 32B is about 65 GB in BF16 and serves easily on an 8×H100 node with tensor parallelism and plenty of KV cache space; the 30B-A3B would also fit and decode faster at small batch (about 6.7 GB vs 65 GB of weights read per token) but needs very large batches or wide EP to be efficient at throughput. Engineering: MoE adds routers, balancing, all-to-all, grouped GEMMs and more instability, which is a real risk for a first run. Late-2026 evidence narrows the quality gap: K2-Horizon's 36B-A4B MoE (which also changes its attention) trailed a dense 32B trained on the same 22T tokens by only 1.2-3.7 points on four base benchmarks mid-pretraining, and Ai2's next Olmo (72.6B-A4.1B) is reported on par with Olmo 3 32B at about 70% less compute. That makes MoE the stronger choice for a team that can already run expert parallelism; for a new 6-person team the engineering risk still decides. Recommendation: dense 32B for the main run, with a small MoE as a learning project. If the budget or team were much larger, a ~30B-active MoE with 200B+ total would be the better compute-quality trade.",
       "rubric": [
         "Computes or estimates training FLOPs for both options using active parameters (about 3e24 for dense 32B on 15T vs about 3e23 for 3B active)",
         "Notices that spending the full budget on a 3B-active MoE would need roughly 10x more tokens than available, or that a compute-matched MoE would be much larger in total size",
         "Compares quality at equal total parameters using the reported ~5x active-parameter equivalence or similar reasoning",
         "Addresses serving: weight memory follows total parameters, decode bandwidth follows active parameters, and MoE throughput needs large batches or EP",
-        "Weighs engineering risk (routing, balancing, all-to-all, instability) for a new team and makes a clear, justified recommendation"
+        "Weighs engineering risk (routing, balancing, all-to-all, instability) for a new team and makes a clear, justified recommendation",
+        "Weighs the evidence that small-active MoEs can nearly match a dense 32B on the same data against the team's ability to run expert parallelism"
       ],
       "explanation": "A good answer separates what is fixed (compute, data, serving memory, team) and shows that at this budget and data size the dense 32B uses everything well, while a compute-matched MoE would be a much larger, harder model.",
       "ref": "How to decide for your 30-40B model"

@@ -147,31 +147,31 @@
    "id": "M17-q06",
    "type": "mcq",
    "difficulty": 2,
-   "ref": "DAPO: four fixes for long CoT",
-   "prompt": "DAPO uses an asymmetric clip range, $\\epsilon_{\\text{low}} = 0.2$ and $\\epsilon_{\\text{high}} = 0.28$. What problem does raising only the upper bound address?",
+   "ref": "Long horizons, context and credit assignment",
+   "prompt": "You run agentic RL on terminal tasks. Trajectories range from 5K to 200K tokens, rollouts are fully asynchronous, and the agent compacts its context several times per task, so one task becomes a variable number of segments. Why did GLM-5.2's pipeline (SAO and CompactionRL, July 2026) move from GRPO groups to one rollout per prompt plus a learned value model (critic)?",
    "options": [
     {
-     "text": "Low-probability tokens with positive advantage can only grow by a factor $1+\\epsilon$ per batch; a higher bound lets rare useful tokens grow faster, which slows entropy collapse.",
+     "text": "A group must wait for its slowest whole trajectory, which at these lengths adds latency and, under async rollout, lets trajectories span several policy versions; a critic gives a baseline from one rollout, and GAE spreads credit over segments.",
      "correct": true,
-     "why": "Correct. A token at probability 0.01 can only reach 0.012 with $\\epsilon=0.2$. Raising $\\epsilon_{\\text{high}}$ gives exploration tokens more room while keeping the lower bound tight."
+     "why": "Correct. The group baseline needs $G$ full trajectories of the same prompt. With long, uneven, multi-segment agent trajectories that is slow and stale, so a learned value model becomes the cheaper baseline again."
     },
     {
-     "text": "It lets the policy push wrong answers down faster.",
+     "text": "A value model makes the rollout engine and the trainer agree on token probabilities, so off-policy correction is no longer needed.",
      "correct": false,
-     "why": "Pushing wrong tokens down is governed by the lower bound ($A<0$, $\\rho < 1-\\epsilon$). DAPO keeps $\\epsilon_{\\text{low}} = 0.2$ precisely to avoid collapsing token probabilities to zero."
+     "why": "A value model estimates expected reward; it does not make the rollout engine and trainer compute the same token probabilities. SAO still uses strict two-sided token-level clipping, and MoE runs still need routing replay or a frozen router."
     },
     {
-     "text": "It removes the need for a reference model, replacing the KL penalty.",
+     "text": "Group baselines are biased estimates of the prompt's value, while a learned critic gives an unbiased baseline for every token.",
      "correct": false,
-     "why": "Clipping limits movement relative to $\\pi_{\\text{old}}$ (the sampling policy), not $\\pi_{\\text{ref}}$. DAPO drops the KL for a separate reason: long CoT needs to move far from the initial model."
+     "why": "It is the other way round in theory: a leave-one-out group mean (RLOO) is an exactly unbiased baseline, and any baseline independent of the sample adds no bias. A learned critic can be wrong. The reason for the switch is cost and fit to long trajectories, not bias."
     },
     {
-     "text": "It compensates for the length bias of per-sequence averaging.",
+     "text": "GRPO cannot use an outcome reward that arrives only at the end of a long multi-turn trajectory, so a critic is required.",
      "correct": false,
-     "why": "That is the job of DAPO's token-level loss (fix 3), not Clip-Higher."
+     "why": "GRPO was designed for exactly that: one scalar reward per completion, shared by all its tokens. The problem is the cost of sampling many whole long trajectories per prompt, not the reward timing."
     }
    ],
-   "explanation": "With symmetric clipping, the upper bound caps how much a token's probability can rise per sample batch, and the cap bites hardest on low-probability tokens, which are exactly the exploratory ones. Their gradients are zeroed once clipped, the policy grows confident fast and entropy collapses. Clip-Higher ($\\epsilon_{\\text{high}} = 0.28$) relaxes that cap only in the up direction. CISPO goes further by keeping the gradient of clipped tokens."
+   "explanation": "GRPO estimates the baseline $V(q)$ by sampling $G$ completions of the same prompt. For math with 8K-token answers that is affordable. For agents, each sample can be 100K+ tokens plus long sandbox time; a group waits for its slowest member; under async rollout one trajectory can span several policy versions; and compaction splits one trajectory into several segments that each need credit. A learned critic gives a baseline from one rollout, and GAE (generalized advantage estimation) assigns credit across segments. SAO (one rollout per prompt plus a value model) and CompactionRL (PPO with cross-segment GAE) are both used for GLM-5.2. In 2026, group baseline vs critic is a choice by workload, not a settled question."
   },
   {
    "id": "M17-q07",
@@ -396,7 +396,7 @@
      "why": "A lower learning rate may delay the collapse but leaves the cause: tokens whose sampling probability differs strongly from the trainer's still get extreme, biased updates. The diagnostic here points at the rollout/trainer gap."
     }
    ],
-   "explanation": "Even with identical weights, the rollout engine and trainer differ (kernels, BF16 rounding, sampling masks), and in MoE a tiny logit difference can flip the top-$k$ experts, changing a token's probability a lot. The loss then treats samples as coming from a policy that did not generate them, and a few extreme tokens dominate the gradient. Fixes: routing replay (keep routing / R3), keep the sampling mask, match precision (FP32 LM head, FP16, or one shared low-precision scheme as in Kimi K3), then correct the rest with TIS, IcePop-style token masking or V3.2's off-policy sequence masking. Log the train-vs-rollout KL every step."
+   "explanation": "Even with identical weights, the rollout engine and trainer differ (kernels, BF16 rounding, sampling masks), and in MoE a tiny logit difference can flip the top-$k$ experts, changing a token's probability a lot. The loss then treats samples as coming from a policy that did not generate them, and a few extreme tokens dominate the gradient. Fixes: routing replay (keep routing / R3) or a router frozen during RL (MiMo-V2.6), keep the sampling mask, match precision (FP32 LM head, FP16, or one shared low-precision scheme as in Kimi K3), then correct the rest with TIS, IcePop-style token masking or V3.2's off-policy sequence masking. Log the train-vs-rollout KL every step. If your stack can match trainer and sampler numerics bitwise (Thinking Machines' KL0), check before a long run that one synchronous step gives a train-vs-rollout KL of exactly 0: any other value is a bug."
   },
   {
    "id": "M17-q15",
@@ -421,6 +421,11 @@
      "why": "Correct. GRPO/RLOO-style baselines work at trajectory level for agents too."
     },
     {
+     "text": "Before RL, check every task: the tests must fail when the agent makes no edits and pass with the reference (gold) patch.",
+     "correct": true,
+     "why": "Correct. Broken tasks have no honest path to reward, so they breed hacking: in the Claude Mythos 5.2 system card, tasks missing a needed file had a hack-attempt rate of 6.0% vs 1.0% on intact tasks. No-op and gold-patch validation removes them before you spend RL compute."
+    },
+    {
      "text": "Use a synchronous batch so every step waits for the slowest trajectory, because async RL cannot handle multi-turn data.",
      "correct": false,
      "why": "Async RL is the standard answer to long-tailed agent trajectories (partial rollouts, PipelineRL, slime, prime-rl). Waiting for the slowest trajectory wastes GPUs."
@@ -431,7 +436,7 @@
      "why": "This invites a classic hack: many useless calls. Reward the outcome; at most penalize malformed calls."
     }
    ],
-   "explanation": "Agentic RL keeps the RLVR idea (outcome reward from a checker) but the trajectory interleaves model tokens and environment tokens. Mask environment tokens, sandbox the environment and protect the checker, compare whole trajectories within a group, and use asynchronous rollout to absorb very uneven trajectory lengths."
+   "explanation": "Agentic RL keeps the RLVR idea (outcome reward from a checker) but the trajectory interleaves model tokens and environment tokens. Mask environment tokens, sandbox the environment and protect the checker, validate each task (fails with no edits, passes with the gold patch) so the model is never rewarded only by hacking, compare whole trajectories within a group, and use asynchronous rollout to absorb very uneven trajectory lengths."
   },
   {
    "id": "M17-q16",

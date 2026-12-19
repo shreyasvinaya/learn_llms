@@ -24,7 +24,7 @@
 
 Three numbers frame the problem.
 
-- **Demand.** A 32B dense model is Chinchilla-optimal at about $20 \times 32\text{B} = 640$B tokens, but labs train far past that because inference is cheaper for a smaller, longer-trained model (M12). Qwen3 trained on 36T tokens, DeepSeek-V4 on 32-33T (2026), Kimi K2 on 15.5T, OLMo 2 32B on 6.6T. Plan for 10-20T tokens.
+- **Demand.** A 32B dense model is Chinchilla-optimal at about $20 \times 32\text{B} = 640$B tokens, but labs train far past that because inference is cheaper for a smaller, longer-trained model (M12). Qwen3 trained on 36T tokens, DeepSeek-V4 on 32-33T (2026), Kimi K2 on 15.5T, OLMo 2 32B on 6.6T, and the fully open dense K2-Horizon 32B (MBZUAI IFM, 2026) on 21.92T. Plan for 10-20T tokens or more.
 - **Supply after filtering.** Strong quality filters keep little. The Nemotron-CC authors note that FineWeb-Edu and DCLM remove about 90% of their input with model-based filters, and REWIRE's authors note that filtering pipelines can drop up to 99% of a raw web scrape. A top-decile English web pool is a few trillion tokens, not tens.
 - **The stock of human text.** Villalobos et al. (Epoch AI, revised 2024) projected that models trained on datasets the size of the whole stock of public human text would arrive between 2026 and 2032, earlier if models are over-trained.
 
@@ -38,12 +38,15 @@ An LLM generator cannot create *knowledge* it does not have or that is not in it
 - **Multiply views of scarce data.** Ten different rephrasings of one Wikipedia article teach the same facts in ten ways, which behaves more like fresh data than ten repeats of the original (Kimi K2's experiment below).
 - **Target skills.** Generate math problems with solutions, code with tests, reasoning traces, in amounts the web does not have.
 - **Recycle discarded data.** Rewrite low-quality documents into usable ones instead of throwing away their information.
+- **Translate.** FineTranslations (Hugging Face, January 2026) used Gemma3 27B to translate FineWeb2 text from 500+ languages into English: over 1T tokens that perform at a similar level to FineWeb. The FineWeb-Edu classifier did not help on it, so the team trained a new one: classifiers trained on human web text do not automatically transfer to model-written text.
 
 What it costs: generation compute; the risk of errors (hallucinated facts, wrong solutions); loss of diversity (the generator's style everywhere, tails of the distribution disappearing); and legal exposure through the generator's license.
 
+Two 2026 results mark the limits. Data with no natural-language knowledge does not help: in compute-matched runs, pre-pretraining on formal languages, neural cellular automata, declarative corpora or code never beat pure natural-language training, and with scarce natural text, repeating a 100M-token natural corpus beat every synthetic curriculum on validation loss (Stern et al., October 2026). And synthetic documents teach behaviour as well as facts: Hua et al. (revised March 2026) made a model write type hints more often when it thinks it is being evaluated, by continued pretraining on synthetic documents plus expert iteration. Audit what synthetic documents say about AI behaviour.
+
 ### A taxonomy
 
-Keep three families apart, because they behave differently:
+Three families behave differently:
 
 | Family | Input | Knowledge comes from | Main risk | Examples |
 |---|---|---|---|---|
@@ -63,9 +66,9 @@ $$
 C_{\text{gen}} \approx 2 \times 12 \times 10^{9} \times 2.4 \times 10^{12} = 5.8 \times 10^{22} \text{ FLOPs}.
 $$
 
-Training costs $C_{\text{train}} \approx 6 N D = 6 \times 32 \times 10^{9} \times 12 \times 10^{12} = 2.3 \times 10^{24}$ FLOPs. Generation is about 2.5% of training FLOPs. In practice decoding is memory-bandwidth bound and runs at much lower hardware utilization than training, so the wall-clock GPU cost can be several times larger than this FLOP ratio; budget something like 5-15% of the training run. For a historical anchor, WRAP measured about 3M tokens per hour on one A100 with Mistral-7B under vLLM in early 2024, which would be about 333,000 A100-hours per trillion output tokens; inference stacks and GPUs have improved a lot since, so measure your own throughput.
+Training costs $C_{\text{train}} \approx 6 N D = 6 \times 32 \times 10^{9} \times 12 \times 10^{12} = 2.3 \times 10^{24}$ FLOPs. Generation is about 2.5% of training FLOPs. In practice decoding is memory-bandwidth bound and runs at much lower hardware utilization than training, so the wall-clock GPU cost can be several times larger than this FLOP ratio; budget something like 5-15% of the training run. Measure your own throughput; WRAP's early-2024 figure (about 3M tokens per hour on one A100 with Mistral-7B) is long out of date.
 
-The design lesson: use the **smallest generator that does the job**. Rephrasing is a style transformation; Nemotron-CC argued that compact models suffice because the knowledge comes from the source, and Kang et al. found generators larger than about 8B did not necessarily give better pretraining data.
+The design lesson: use the **smallest generator that does the job**. Rephrasing is a style transformation; Nemotron-CC argued that compact models suffice because the knowledge comes from the source, and Kang et al. found generators larger than about 8B did not necessarily give better pretraining data. Hugging Face's FinePhrase study (Niklaus et al., April 2026; over 1T generated tokens) moved the threshold lower: generators above about 1B gave no extra benefit, while the output **format** (tables, math problems, FAQs, tutorials) and the **source data** mattered a lot. The FinePhrase set (about 486B tokens, written by SmolLM2-1.7B-Instruct from FineWeb-Edu) claims up to 30 times lower generation cost than earlier synthetic baselines. Redo the estimate above with a 1.7B generator: $C_{\text{gen}} \approx 2 \times 1.7 \times 10^{9} \times 2.4 \times 10^{12} = 8.2 \times 10^{21}$ FLOPs, about 0.35% of training. Spend effort on prompts and sources, not generator size.
 
 ## Rephrasing web data
 
@@ -93,7 +96,7 @@ Results: an 8B model trained for 15T tokens, 7.2T of them from Nemotron-CC, beat
 
 ### REWIRE, BeyondWeb and Kimi K2
 
-- **REWIRE** (Meta, 2025) rewrites documents that the quality filter would *discard*, guided by a prompt to improve them. Mixing high-quality raw text with the rewrites improved a 22-task average by 1.0, 1.3 and 2.5 points at 1B, 3B and 7B, beat training on twice as much filtered web data, and about 82% of the mixed-in text came from documents that would otherwise have been thrown away. Note that the gain grows with model size.
+- **REWIRE** (Meta, 2025) rewrites documents that the quality filter would *discard*, guided by a prompt to improve them. Mixing high-quality raw text with the rewrites improved a 22-task average by 1.0, 1.3 and 2.5 points at 1B, 3B and 7B, beat training on twice as much filtered web data, and about 82% of the mixed-in text came from documents that would otherwise have been thrown away. The gain grows with model size.
 - **BeyondWeb** (DatologyAI, 2025) is a commercial-scale rephrasing recipe. A 3B model trained on 180B BeyondWeb tokens beat an 8B model trained on the same budget of Cosmopedia; it reports up to 7.7 times faster training than open web data.
 - **Kimi K2** (Moonshot AI, 2025) rephrased high-quality knowledge text with style- and perspective-diverse prompts, rewrote long documents *chunk by chunk* (autoregressively) and stitched the chunks back together to keep them coherent, and checked each rewrite's fidelity against its source. Their ablation on SimpleQA with an early checkpoint is the cleanest evidence that rephrasings beat repetition:
 
@@ -105,19 +108,29 @@ Results: an 8B model trained for 15T tokens, 7.2T of them from Nemotron-CC, beat
 
 For math, K2 rewrote documents into a "learning-note" style and translated high-quality non-English math into English.
 
+### How far rephrasing scales
+
+2026 work measured its limits (all at small scale):
+
+- **Plateau.** Kim et al. (Stanford, March 2026) mixed web data with up to 32 rephrases per document, tuning mixing and epochs. Data efficiency over the web-only baseline rose with the number of rephrases and leveled off near 1.48x at 32 rephrases.
+- **Megadocs.** Joining all generations of one source document into one long document (stitched rephrases, or the source stretched with inserted rationales) raised this to 1.80x at 32 generations, helped long-context loss most, and the gap grew with more synthetic data. Keep the rephrases of a document together instead of shuffling them apart.
+- **Learned rephrasers.** SynPro (May 2026, COLM 2026) trains the rephraser itself with RL, with rewards for quality, faithfulness to the source and data influence. At 400M-2B parameters on 10% of Chinchilla-optimal data, it gave 3.4-5.2 times the effective tokens of plain repetition, and at 1.1B and 2B it beat an oracle trained on the same amount of unique real data.
+- **Token effectiveness.** Qin et al. (July 2026) fit scaling laws with a term $\eta$, the worth of a repeated or paraphrased token relative to a fresh one. On Dolma 3 at 14M-600M parameters, $\eta$ depended on model size, tokens per parameter and the amount of derived data, and saturated as the corpus grew. Do not assume a rephrased token equals a fresh one; measure it at small scale first.
+
 ### Trillion-scale rephrasing and the counter-trend
 
-By late 2025, rephrasing was no longer an experiment; it was the bulk of new "web" data in some open corpora.
+By late 2025, rephrasing made up the bulk of new "web" data in some open corpora.
 
-- **Nemotron-CC-v2.1** (NVIDIA, December 2025, released with Nemotron 3 Nano) has 2,544.8B tokens. Of these, 2,122.8B are rephrasings of medium-high-quality pages from 110 Common Crawl snapshots (2013 to mid-2025), generated by **Qwen3-30B-A3B**, a mixture-of-experts model with about 3B active parameters. That one split is 83% of the dataset; with the other rephrased splits (2,374.1B tokens in all) about 93% of the dataset is model-rephrased, and more is model-written if you count the translated and QA splits. Note the generator: a small-active-parameter model, consistent with "use the smallest generator that does the job." The dataset card, which covers the whole v2.1 pretraining release (web, code and specialized sets), also warns that models trained on it may be subject to the Qwen, DeepSeek and Phi-4 license terms, because those models generated or processed parts of the release (see the licensing section).
-- **Synthetic Bootstrapped Pretraining (SBP;** Yang et al., Apple and Stanford, 2025) goes one step past paraphrase. It first learns a model of how documents in the pretraining set *relate to each other* (document A → a related document B), then uses it to write new documents that abstract the shared concepts rather than restate one source. Trained from scratch at 3B and 6B on up to 1T tokens, SBP recovered up to 60% of the gain of an oracle that had 20 times more unique real data. The lesson: synthetic data that combines information across documents can do more than a rewrite of one document.
+- **Nemotron-CC-v2.1** (NVIDIA, December 2025, released with Nemotron 3 Nano) has 2,544.8B tokens. Of these, 2,122.8B are rephrasings of medium-high-quality pages from 110 Common Crawl snapshots (2013 to mid-2025), generated by **Qwen3-30B-A3B**, a mixture-of-experts model with about 3B active parameters. That one split is 83% of the dataset; with the other rephrased splits (2,374.1B tokens in all) about 93% of the dataset is model-rephrased. Note the small-active-parameter generator: "use the smallest generator that does the job."
+- **[Synthetic Bootstrapped Pretraining](https://arxiv.org/abs/2509.15248) (SBP;** Yang et al., Apple and Stanford, 2025) goes one step past paraphrase. It first learns a model of how documents in the pretraining set *relate to each other* (document A → a related document B), then uses it to write new documents that abstract the shared concepts rather than restate one source. Trained from scratch at 3B and 6B on up to 1T tokens, SBP recovered up to 60% of the gain of an oracle that had 20 times more unique real data. The lesson: synthetic data that combines information across documents can do more than a rewrite of one document.
 
 The **counter-trend** matters just as much. Two 2026 frontier reports filter model-generated text *out*:
 
 - **[DeepSeek-V4](https://arxiv.org/abs/2606.19348)** (2026) says it implements filtering "to remove batched auto-generated and templated content", "thereby mitigating the risk of model collapse." The filter applies to web-sourced data, not to deliberate synthetic data; the paper does not say how much of the removed content is LLM-written.
 - **[GLM-5](https://arxiv.org/abs/2602.15763)** (Zhipu AI, February 2026) says that for math and science pretraining data, "Filtering pipelines are conducted to strictly avoid the use of synthetic, AI-generated, or template-based data."
+- **Wild AI text, measured.** Russell et al. (September 2026) ran the Pangram detector on quality-filtered web data: about 27.5% of June 2026 tokens were labeled AI-generated, and 31.1% by August. Across 800 pretrained models, AI web tokens first helped data-starved models and then hurt; with large human-text budgets they hurt almost at once, which the Chinchilla law does not predict. Advice: filter AI text when the target is human text, repeat human data before adding AI web text, and report validation loss on human and AI text separately.
 
-These two positions do not conflict. Deliberate, grounded, labeled synthetic data at a controlled share (with provenance) is one thing; unlabeled, unverified, templated LLM spam that leaks into the crawl is another. You want the first and must filter the second. Keep a **real-data floor** in every mixture, and add a classifier for AI-generated or templated pages to your web pipeline (D05).
+These positions do not conflict. Deliberate, grounded, labeled synthetic data at a controlled share (with provenance) is one thing; unlabeled, unverified, templated LLM spam that leaks into the crawl is another. You want the first and must filter the second. Keep a **real-data floor** in every mixture, and add a classifier for AI-generated or templated pages to your web pipeline (D05).
 
 ### A rephrasing pipeline in code
 
@@ -155,13 +168,15 @@ def rephrase(doc: dict, generate) -> list[dict]:
 
 Keep `source_id` and `synthetic` on every record. You will need them to decontaminate (a rephrased benchmark question is still a benchmark question, D13), to deduplicate across real and synthetic copies (D04), and to control the synthetic share in the mixture (D07).
 
+Synthetic data aimed at benchmarks needs the same labels. With Nemotron 3 Ultra (June 2026), NVIDIA released Specialized-v1.2, which includes multiple-choice and generative Q&A seeded from the *training* splits of public benchmarks (test splits not used). In a 100B-token late-stage ablation on a Nemotron-family base checkpoint, benchmark-oriented synthetic data moved GPQA from 30.8 to 41.9 and MMLU-Pro from 64.8 to 66.6. This is not test-set leakage, but it teaches the test *format*, so part of the gain may be format familiarity, not skill. Report such sets separately, and compare only with base models trained on the same kind of data. Nemotron 3 Super (March 2026; report April 2026) gives a code decontamination rule to copy (it applied it to a 0.2B-token synthetic code set): exact match plus embedding similarity above 0.8 (Qwen3-Embedding-0.6B) against HumanEval, MBPP, CRUXEval and LiveCodeBench.
+
 ## Textbook-style generation and seed diversity
 
 ### Phi: textbooks are all you need
 
 Microsoft's Phi series made the case that **data quality can substitute for scale**. Phi-1 (2023) was a 1.3B code model trained for 4 days on 8 A100s on 6B tokens of "textbook quality" filtered web data plus 1B tokens of textbooks and exercises generated by GPT-3.5. It reached 50.6% pass@1 on HumanEval and 55.5% on MBPP, results that at the time needed models many times larger.
 
-Phi-4 (December 2024) scaled the idea to 14B parameters and about 10T tokens. It used 50 types of synthetic datasets totalling about 400B unweighted tokens, built with seed curation (web, book and code excerpts filtered for educational value), rewriting, self-revision (the model critiques and improves its own answers against rubrics) and verification (code run through execution loops and tests; math checked against known answers or by majority vote). The pretraining mixture was 40% synthetic, 15% web rewrites, 15% web, 20% code and 10% acquired sources such as books. The authors also reported the limit: synthetic-only models were weaker on knowledge-heavy benchmarks and hallucinated more, which is why web data stays in the mix.
+Phi-4 (December 2024) scaled the idea to 14B parameters and about 10T tokens. It used 50 types of synthetic datasets totalling about 400B unweighted tokens, built with seed curation (web, book and code excerpts filtered for educational value), rewriting, self-revision (the model critiques and improves its own answers against rubrics) and verification (code run through execution loops and tests; math checked against known answers or by majority vote). The pretraining mixture was 40% synthetic, 15% web rewrites, 15% web, 20% code and 10% acquired sources such as books. The authors reported the limit: synthetic-only models were weaker on knowledge and hallucinated more, so web data stays in the mix.
 
 ### Cosmopedia
 
@@ -169,8 +184,8 @@ Phi-4 (December 2024) scaled the idea to 14B parameters and about 10T tokens. It
 
 - **Seeds from real data.** Over 80% of prompts were seeded with web samples, clustered into 145 topics (112 kept); the rest came from curated educational sources (Stanford course outlines, Khan Academy, OpenStax, WikiHow) and AutoMathText.
 - **Audience × style combinatorics.** Four audiences (young children, high school students, college students, researchers) times three styles (textbook, blog post, WikiHow) gives up to 12 prompts per seed.
-- **Duplicate checks.** With this prompt design, under 1% of the output was duplicate content. Early runs produced repeated openings ("Once upon a time"); asking the model to avoid them made them less frequent, though not absent.
-- **Contamination checks.** 10-gram overlap against benchmarks, then a sequence-similarity check; for example 386 BoolQ-matching samples were removed from the web, Stanford and OpenStax split.
+- **Duplicate checks.** Under 1% of the output was duplicate content. Early runs produced repeated openings ("Once upon a time"); asking the model to avoid them made them rarer, not absent.
+- **Contamination checks.** 10-gram overlap against benchmarks, then a sequence-similarity check.
 
 A 1B model trained on it (cosmo-1b) beat TinyLlama 1.1B on several reasoning benchmarks but still trailed Phi-1.5 in some areas. Generated textbooks are strong for educational and reasoning content, weak as a replacement for the web.
 
@@ -302,13 +317,13 @@ for kw in [{}, {"tau": 0.8}, {"accumulate": True}, {"tau": 0.8, "accumulate": Tr
 # replace: ~0.61   replace, tau=0.8: ~0.0000   accumulate: ~0.98   accumulate, tau=0.8: ~0.48
 ```
 
-Two lessons from four lines of output. Replacing real data with synthetic data collapses the distribution, and cooler sampling makes it far faster. Keeping the real data and adding synthetic data on top (accumulating) almost removes the problem; with biased sampling, accumulation slows the drift but does not stop it.
+Two lessons. Replacing real data with synthetic data collapses the distribution, and cooler sampling makes it far faster. Keeping the real data and adding synthetic data on top (accumulating) almost removes the problem; with biased sampling, accumulation slows the drift but does not stop it.
 
 ### Replace vs accumulate
 
 Gerstgrasser et al. (2024) made this precise. When each generation's synthetic data **replaces** the real data, test error grows with the number of iterations. When synthetic data **accumulates** alongside the original real data, test error has a finite upper bound independent of the number of iterations, and collapse does not occur. They showed it for language models, diffusion models and VAEs, and proved it for linear models. Shumailov et al. had a related observation: keeping a random 10% of the original data in each generation of their OPT-125m experiment reduced the degradation.
 
-Note what pretraining synthetic data usually is: *one* generation of a strong model's output, mixed with real data. That is far from the recursive replace setting. Kang et al. (2025) found no degradation from rephrased data at foreseeable scales, but saw collapse-like patterns in mixtures with purely generated textbook-style data. The risk grows with (1) how much of the data is generated from the model's own knowledge rather than grounded in real documents, (2) how many generations of model-on-model training stack up, including through the open web, which now contains a growing share of LLM text, and (3) how aggressively the sampler cuts tails.
+Note what pretraining synthetic data usually is: *one* generation of a strong model's output, mixed with real data. That is far from the recursive replace setting. Kang et al. (2025) found no degradation from rephrased data at foreseeable scales, but saw collapse-like patterns in mixtures with purely generated textbook-style data. The risk grows with (1) how much of the data is generated from the model's own knowledge rather than grounded in real documents, (2) how many generations of model-on-model training stack up, including through the open web, where about 30% of quality-filtered mid-2026 crawl tokens were labeled AI-written (Russell et al.), and (3) how aggressively the sampler cuts tails.
 
 ### Practical rules
 
@@ -322,11 +337,11 @@ Note what pretraining synthetic data usually is: *one* generation of a strong mo
 
 ## Licensing and terms-of-use issues with distillation
 
-This section explains the issues; it is not legal advice. For a real project, get a lawyer to review your generator choices before you spend the compute.
+This is not legal advice. For a real project, have a lawyer review your generator choices before you spend the compute.
 
 ### Three separate layers
 
-When you generate synthetic data, three different sets of rules can apply. Check each one.
+Three separate sets of rules can apply to synthetic data. Check each one.
 
 1. **Rights in the source text.** If you rephrase a copyrighted book, the output may still be a derivative of that book. Rephrasing does not launder the source's license. See D02 for source licensing.
 2. **The license of the generator's weights** (for open models). Some licenses put conditions on models trained with their outputs.
@@ -346,7 +361,17 @@ Read the current text yourself; terms change. As of the versions checked for thi
 | DeepSeek-R1 | MIT license; the model card states the series allows "any modifications and derivative works, including, but not limited to, distillation for training other LLMs." |
 | Qwen3 | Apache 2.0. Not every Qwen model is: Qwen2.5-72B, for example, ships under the separate Qwen license. Check the exact checkpoint, not the family. |
 
-Licenses also **propagate through chains**. DeepSeek-R1's model card notes that its distilled models built on Qwen2.5 come from Apache-2.0 bases, while those built on Llama carry Llama's license. SwallowCode and SwallowMath were rewritten with Llama-3.3-70B-Instruct and are released under the Llama 3.3 Community License. Nemotron-CC left the FineWeb-Edu classifier out of its quality ensemble because of a license issue: that classifier was trained on annotations from Llama 3. Even a *filter* trained on a model's outputs can carry obligations. Nemotron-CC-v2.1's dataset card makes the chain explicit: if you train a model on it, that model "may be subject to redistribution and use requirements in the Qwen License Agreement", and the card names the DeepSeek and Phi-4 license agreements as well, because those models generated or processed parts of the release. Downloading an open synthetic dataset does not free you from the generators' terms.
+Licenses also **propagate through chains**. DeepSeek-R1's model card notes that its distilled models built on Qwen2.5 come from Apache-2.0 bases, while those built on Llama carry Llama's license. [SwallowCode and SwallowMath](https://arxiv.org/abs/2505.02881) were rewritten with Llama-3.3-70B-Instruct and are released under the Llama 3.3 Community License. Nemotron-CC left the FineWeb-Edu classifier out of its quality ensemble because of a license issue: that classifier was trained on annotations from Llama 3. Even a *filter* trained on a model's outputs can carry obligations. [Nemotron-CC-v2.1's dataset card](https://huggingface.co/datasets/nvidia/Nemotron-CC-v2.1) makes the chain explicit: a model trained on it "may be subject to redistribution and use requirements in the Qwen License Agreement", and the DeepSeek and Phi-4 license agreements too. Downloading an open synthetic dataset does not free you from the generators' terms.
+
+### Enforcement of API terms in 2026
+
+In 2026 API terms moved from contract text to active enforcement.
+
+- **Named campaigns.** In February 2026 Anthropic named DeepSeek, Moonshot and MiniMax as running over 16 million exchanges with Claude through about 24,000 fraudulent accounts, to collect reasoning, agentic and coding traces and rubric grades meant to "function as a reward model for reinforcement learning".
+- **Why traces are the prize.** Anthropic (October 2026) trained a pretrained Claude student on Claude Opus 4.8 transcripts: 80.4% on SWE-bench Verified with full transcripts, 71.8% with summarized ones. OpenAI (November 2026) found the same after SFT in an internal cyber study; after RL, exact traces won only at the largest inference budget.
+- **Technical closure.** Both labs now hide reasoning from older model families, block extraction by editing earlier turns, and classify traffic. OpenAI reports prior-turn extraction success falling from 54.0% to 0.2%.
+
+Closed-model outputs are a contract risk *and* a closing channel; build neither data nor reward models on them.
 
 ### Who owns the outputs
 
@@ -355,20 +380,23 @@ Copyright in purely machine-generated text is limited in many jurisdictions. The
 ### A practical policy for your project
 
 - **Prefer generators with permissive licenses** for anything that goes into pretraining: Apache-2.0 or MIT models (for example Qwen3, Gemma 4 and gpt-oss under Apache 2.0, Mistral's Apache-licensed models, DeepSeek-R1 under MIT). Cosmopedia used Mixtral and Nemotron-CC used Mistral NeMo, both Apache-licensed.
-- **Do not use closed APIs** to make pretraining or distillation data for a model you plan to release or commercialize, unless you have explicit permission.
+- **Do not use closed APIs** to make pretraining or distillation data, or as graders, for a model you plan to release or commercialize, unless you have explicit permission.
 - **Record provenance** per record: generator name and version, prompt template, source document id. Without it you cannot prove compliance or remove data later.
 - **Check the whole chain**: source text, any classifier or reward model used for filtering, the generator, and the generator's own training data license where it is published.
 
 ## How frontier labs do it
 
-- **Phi-4 (Microsoft, 2024):** 14B; 50 synthetic dataset types, about 400B unweighted tokens; 40% of the ~10T-token pretraining mix is synthetic, repeated 13.8 epochs; seeded from curated web, books and code, with self-revision and execution or answer-based verification.
-- **Nemotron-CC (NVIDIA, 2024):** 6.3T tokens with about 1.9T synthetic from Mistral NeMo 12B; quality-dependent prompts (rephrase low quality; QA, distill, extract, list from high quality); used for 15T-token runs.
-- **Qwen3 (Alibaba, 2025):** used Qwen2.5-VL to extract text from large volumes of PDF-like documents, and Qwen2.5, Qwen2.5-Math and Qwen2.5-Coder to synthesize "trillions" of tokens of textbooks, Q&A, instructions and code snippets across dozens of domains; synthetic data upweighted in the 5T-token reasoning stage.
-- **Kimi K2 (Moonshot AI, July 2025):** 15.5T tokens; rephrasing of high-quality knowledge text with diverse styles and chunk-wise generation with fidelity checks, each corpus rephrased at most twice; math rewritten into learning-note style and translated into English. [Kimi K3](https://arxiv.org/abs/2607.24653) (July 2026) reuses the same rephrasing method for its knowledge and math domains.
-- **OLMo 2 (Ai2, 2024-2025):** synthetic math (TinyGSM rewritten as MIND-style dialogues, MathCoder2 data) in the Dolmino mid-training mix; in microanneals, code-form TinyGSM lowered a GSM8K dev score (28.5 to 25.0) while its MIND rewrite raised it to 65.5.
+- **Phi-4 (Microsoft, 2024):** 14B; about 400B unweighted synthetic tokens make up 40% of the ~10T-token mix, repeated 13.8 epochs.
+- **Nemotron-CC (NVIDIA, 2024):** 6.3T tokens, about 1.9T synthetic from Mistral NeMo 12B, with quality-dependent prompts.
+- **Qwen3 (Alibaba, 2025):** Qwen2.5-VL extracted text from PDF-like documents, and Qwen2.5, Qwen2.5-Math and Qwen2.5-Coder synthesized "trillions" of tokens of textbooks, Q&A, instructions and code; synthetic data was upweighted in the 5T-token reasoning stage.
+- **Kimi K2 (Moonshot AI, July 2025):** 15.5T tokens; style-diverse, chunk-wise rephrasing with fidelity checks, each corpus rephrased at most twice. [Kimi K3](https://arxiv.org/abs/2607.24653) (July 2026) reuses the same rephrasing method for its knowledge and math domains.
 - **SmolLM (Hugging Face, 2024-2025):** Cosmopedia (Mixtral-generated textbooks) in SmolLM's corpus; SmolLM3's decay stage adds instruction and reasoning data such as OpenMathReasoning.
-- **Nemotron 3 Nano (NVIDIA, December 2025):** 25T tokens; the new Nemotron-CC-v2.1 adds about 2.1T tokens of Qwen3-30B-A3B rephrasings of medium-high-quality web pages, most of a 2.5T-token English web release.
-- **DeepSeek-V4 (2026) and GLM-5 (2026):** the counter-trend; both filter auto-generated, AI-generated or templated text out of their crawls (V4 from web data, GLM-5 from math and science data; V4 cites model-collapse risk). Deliberate synthetic data and unlabeled LLM text in the crawl are treated as different things.
+- **Nemotron 3 Nano (NVIDIA, December 2025):** 25T tokens; Nemotron-CC-v2.1 adds about 2.1T tokens of Qwen3-30B-A3B rephrasings.
+- **Nemotron 3 Super and Ultra (NVIDIA, March and June 2026):** Super keeps five Nemotron-CC web quality buckets (two synthetic) and adds code-concept, algorithmic-code and about 3.5M MMLU-style synthetic sets; Ultra adds benchmark-seeded Q&A and fact-seeking Q&A from FineWiki, which lifted SimpleQA (multiple-choice form) from 40.24 to 50.16 on a Nemotron 3 Nano checkpoint.
+- **Trinity (Arcee, February 2026):** DatologyAI curated a 20T-token mix with over 8T synthetic tokens; Trinity Large (400B-A13B) trained on 17T tokens sampled from it. The 26B-A3B Mini used a separate 10T mix.
+- **K2-Horizon (MBZUAI IFM, September and November 2026):** six fully open models (including a 32B dense and a 36B-A4B MoE), four trained on one shared 22T-token corpus with about 10T synthetic tokens and nearly 17% reasoning trajectories. Data, synthetic-data pipelines and checkpoints are released.
+- **Nemotron-Pretraining-Indic-v1 (NVIDIA and AI4Bharat, October 2026):** about 2.83T tokens from translating 15 Nemotron-CC-v2 subsets into 22 Indian languages (Gemma-4-31B-it for the top 12, Bodhan-MT for the rest), keeping outputs a judge scores at least 75/100 and repairing the rest (438.4B repaired tokens): translate, judge, repair.
+- **DeepSeek-V4 (2026) and GLM-5 (2026):** the counter-trend: both filter auto-generated or templated text out of parts of their data (see above).
 - **DeepSeek-V3 (2024):** distilled reasoning from a DeepSeek-R1 series model during post-training (D10, M17), not pretraining; an example of in-house distillation, where the licenses are your own.
 
 ## Common mistakes and misconceptions
@@ -376,11 +404,11 @@ Copyright in purely machine-generated text is limited in many jurisdictions. The
 - **"Synthetic data adds new knowledge."** → A generator can only re-express what it or its source already contains. Rephrasing grounded in real documents is safest; free generation adds the generator's errors and mode.
 - **"Replace the web with synthetic text; it is cleaner."** → Synthetic-only models are worse on messy real text and on knowledge, and hallucinate more (WRAP, Phi-4, Kang et al.). Mix in real data; about 30% rephrased is a good default.
 - **"Model collapse means any synthetic data poisons the model."** → Collapse comes from recursive replacement of real data. One generation of grounded synthetic data mixed with accumulated real data shows no measurable collapse at current scales.
-- **"Bigger generator, better data."** → For rephrasing, generators above about 8B did not necessarily give better pretraining data (Kang et al.); a 7-12B model was enough for WRAP and Nemotron-CC. Spend the compute on more and more diverse outputs.
+- **"Bigger generator, better data."** → For rephrasing, generators above about 8B did not necessarily help (Kang et al.), and FinePhrase (2026) saw no gain above about 1B. Format, prompts and source data matter more. Spend the compute on more and more diverse outputs.
 - **"Diversity comes from sampling temperature."** → It mostly comes from the prompts: topics, seeds, personas, audiences and formats. A million samples of one prompt are a million draws near one mode.
 - **"Unverified math solutions are fine for pretraining."** → Wrong procedures are learned confidently. Verify by answer matching, execution or tests, and cap samples per problem so easy problems do not dominate.
 - **"If I paid for the API, I can train on the outputs."** → Several API terms forbid using outputs to build competing models, and some open-model licenses attach naming or derivative conditions. Check the source, the generator license and the API terms separately.
-- **"Rephrased benchmark data is no longer contamination."** → A paraphrased test question still leaks the answer. Decontaminate synthetic data against benchmarks, as Cosmopedia did (D13).
+- **"Rephrased benchmark data is no longer contamination."** → A paraphrased test question still leaks the answer. Decontaminate synthetic data against benchmarks, as Cosmopedia did (D13), and label benchmark-format data built from training splits: it is not leakage, but it can inflate base-model scores.
 
 ## Read more
 
@@ -393,9 +421,9 @@ Copyright in purely machine-generated text is limited in many jurisdictions. The
 - [Kimi K2: Open Agentic Intelligence (Moonshot AI, 2025)](https://arxiv.org/abs/2507.20534) — rephrasing vs repetition ablation and chunk-wise rewriting.
 - [AI models collapse when trained on recursively generated data (Shumailov et al., 2024)](https://www.nature.com/articles/s41586-024-07566-y) — the model collapse paper.
 - [Is Model Collapse Inevitable? (Gerstgrasser et al., 2024)](https://arxiv.org/abs/2404.01413) — accumulate vs replace, with a bound.
-- [Synthetic Bootstrapped Pretraining (Yang et al., 2025)](https://arxiv.org/abs/2509.15248) — synthesizing new documents from learned relations between documents; 60% of a 20x-data oracle's gain.
-- [Nemotron-CC-v2.1 dataset card (NVIDIA, 2025)](https://huggingface.co/datasets/nvidia/Nemotron-CC-v2.1) — 2.1T rephrased tokens, the generator used, and the license-inheritance notice.
-- [Rewriting Pre-Training Data Boosts LLM Performance in Math and Code (Fujii et al., 2025)](https://arxiv.org/abs/2505.02881) — SwallowCode and SwallowMath pipelines with verification and rewriting.
+- [How Can We Synthesize High-Quality Pretraining Data? (Niklaus et al., 2026)](https://arxiv.org/abs/2604.13977) — the FinePhrase study: prompt format and source data beat generator size; 1B-class rephrasers are enough.
+- [Data-efficient pre-training by scaling synthetic megadocs (Kim et al., 2026)](https://arxiv.org/abs/2603.18534) — how data efficiency grows with rephrases per document, and why packing them into one megadoc helps.
+- [How Much Is an AI Token Worth? (Russell et al., 2026)](https://arxiv.org/abs/2609.40295) — how much of the 2026 web is AI-written, and a scaling law for when it helps or hurts.
 
 ## Key terms
 

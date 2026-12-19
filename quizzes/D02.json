@@ -92,28 +92,33 @@
     },
     {
       "id": "D02-q04",
-      "type": "numeric",
+      "type": "mcq",
       "difficulty": 1,
-      "prompt": "The February 2025 crawl had 2.6 billion pages and 402 TiB of uncompressed content. What is the average uncompressed size per page, in **KB** (1 KB = 1,000 bytes)?",
-      "answer": 170,
-      "tolerance": 0.02,
-      "unit": "KB",
-      "common_errors": [
+      "prompt": "Your team plans an open-weight 32B release. One engineer wants to (a) collect reasoning traces from a closed frontier model's API as SFT data and (b) use the same API as the grader (reward model) for RL. What should the data policy say?",
+      "options": [
         {
-          "value": 154.6,
-          "why": "You treated 402 TiB as 402 x 10^12 bytes. A TiB is 2^40 bytes."
+          "text": "Neither: both use closed-model outputs, which provider terms forbid for building competing models; in 2026 such campaigns were detected and publicly attributed, and closed APIs now protect their reasoning",
+          "correct": true,
+          "why": "Right. Traces and grades are both model outputs. Anthropic (Feb 2026) named labs that harvested Claude's reasoning and rubric grading 'as a reward model for reinforcement learning', and OpenAI and Anthropic both added technical defenses later in 2026. Use open-weight models whose licences allow it."
         },
         {
-          "value": 166,
-          "why": "You divided by 1,024 (KiB). The question asks for KB with 1 KB = 1,000 bytes."
+          "text": "(a) is risky, but (b) is fine because a grade is a number, not copied text",
+          "correct": false,
+          "why": "The misconception is that only copied text counts. A grade or preference is still an output of the service, used to build your model. Anthropic named reward-model use explicitly in its February 2026 report."
         },
         {
-          "value": 1360,
-          "why": "You multiplied by 8 (bits). The question asks for bytes, in KB."
+          "text": "Both are fine if you use the API's reasoning summaries instead of full traces",
+          "correct": false,
+          "why": "The format does not change the terms: summaries are outputs too. Anthropic also reports (Oct 2026) that summarized reasoning is less useful for distillation than full traces, so you would take the legal risk for less benefit."
+        },
+        {
+          "text": "Both are fine if requests are spread over many accounts so that no single account hits rate limits",
+          "correct": false,
+          "why": "This is the detected pattern, not a safe harbour. Anthropic found about 24,000 fraudulent accounts and proxy networks by volume concentration, repeated prompt structure and synchronized traffic, and named the labs behind them."
         }
       ],
-      "explanation": "$402 \\times 2^{40} = 4.42 \\times 10^{14}$ bytes; divided by $2.6 \\times 10^9$ pages gives about $1.70 \\times 10^5$ bytes $= 170$ KB per page. Most of that is HTML markup, scripts and headers; the visible text is a small fraction, which is why extraction and filtering shrink the data so much.",
-      "ref": "Worked example: sizing one crawl"
+      "explanation": "A source inventory tracks terms of service, not only copyright. Closed-model outputs (text, reasoning traces, grades) are red tier for a model you release: provider terms forbid using them to build competing models, the 2026 distillation reports show that labs enforce this and name offenders, and protected reasoning closes the channel technically. Record open-weight generators and graders with their licences instead.",
+      "ref": "Terms of service"
     },
     {
       "id": "D02-q05",
@@ -197,37 +202,37 @@
           "why": "It was a district-court ruling in one case, and the piracy claims ended in a settlement, which sets no precedent. Other courts (Kadrey, Thomson Reuters v. Ross) reasoned differently on different facts."
         }
       ],
-      "explanation": "Two separate questions: (1) is training on the work fair use, and (2) were the copies lawfully obtained? Shadow libraries fail the second regardless of the first. In your inventory, pirated sources are red tier.",
+      "explanation": "Two separate questions: (1) is training on the work fair use, and (2) were the copies lawfully obtained? Shadow libraries fail the second regardless of the first. In your inventory, pirated sources are red tier. Thomson Reuters v. Ross (3rd Cir., Sep 2026) adds a third point: an appeals court recognized a market for licensing training data, so unlicensed copying of content that is routinely licensed to AI labs is harder to defend.",
       "ref": "United States: fair use"
     },
     {
       "id": "D02-q08",
       "type": "mcq",
       "difficulty": 2,
-      "prompt": "Under Article 4 of the EU DSM Directive, a commercial lab may mine publicly accessible web content for training unless what?",
+      "prompt": "Your 32B model will be placed on the EU market. Its chatbot will also fetch news pages live to ground answers (RAG). Which plan matches EU law as the lesson describes it?",
       "options": [
         {
-          "text": "The rights holder has expressly reserved the right, for online content in a machine-readable way (such as robots.txt or similar protocols)",
+          "text": "Honour Article 4 reservations for training; give the retrieval crawler its own opt-out checks, no paywall bypass, and answers that report facts, not wording",
           "correct": true,
-          "why": "Right. Article 4 is an opt-out regime. The AI Act requires GPAI providers to have a copyright policy that identifies and respects these reservations."
+          "why": "Right. Article 4 lets anyone mine online content unless the rights holder reserved it machine-readably. The Like Company opinion (C-250/25, Nov 2026) puts the live risk in retrieval: unlawful access and recognisable reuse of a press article's form of expression."
         },
         {
-          "text": "The lab has not obtained a license from every author first",
+          "text": "Get a license from every author before training, because the EU requires consent to mine protected works",
           "correct": false,
-          "why": "That would be an opt-in regime. The point of the Article 4 exception is that you do not need individual licenses unless the rights holder has opted out."
+          "why": "That is an opt-in regime. Article 4 is an opt-out regime: you may mine lawfully accessible content unless the rights holder has expressly reserved the right."
         },
         {
-          "text": "The lab is not a research organization",
+          "text": "Rely on the Article 3 exception, which has no opt-out, so robots.txt reservations do not bind the lab",
           "correct": false,
-          "why": "That describes Article 3, the research-only exception without opt-out. Article 4 covers everyone, including commercial developers."
+          "why": "Article 3 covers scientific research by research organizations only. A commercial model provider relies on Article 4, which respects opt-outs."
         },
         {
-          "text": "The model was trained outside the EU",
+          "text": "Honour opt-outs for training only: the Advocate General said training is 'as a rule, freely permitted', so live retrieval of the same pages needs no extra checks",
           "correct": false,
-          "why": "Where you trained does not exempt you: the AI Act's copyright obligations apply to models placed on the EU market wherever they were trained."
+          "why": "The opinion separates the two: training is generally covered by the TDM exception, but a chatbot that fetches and reuses press articles can infringe the publisher's right. It is also not binding on the Court."
         }
       ],
-      "explanation": "EU law: Article 3 (research, no opt-out) and Article 4 (anyone, with machine-readable opt-out). From 2 August 2025 the AI Act requires GPAI providers to respect these opt-outs and publish a training-content summary; the Code of Practice adds robots.txt compliance and exclusion of piracy sites.",
+      "explanation": "EU law: Article 3 (research, no opt-out) and Article 4 (anyone, with machine-readable opt-out). From 2 August 2025 the AI Act requires GPAI providers to respect these opt-outs and publish a training-content summary; the Code of Practice adds no paywall circumvention and robots.txt compliance. Retrieval is a separate risk: in Like Company v. Google (AG opinion, 3 Nov 2026) infringement by a RAG chatbot depends on unlawful access (for example circumventing a paywall) and on whether the answer reuses the article's form of expression so recognisably that the user no longer needs the original. Facts are not protected.",
       "ref": "European Union: TDM exceptions, opt-outs and the AI Act"
     },
     {
@@ -257,12 +262,17 @@
           "why": "Right. It is a separate control token so sites can separate search indexing from AI training."
         },
         {
+          "text": "The IETF AIPREF draft lets a site state a per-use preference such as `train-ai=n, search=y`, but in December 2026 it is still an Internet-Draft, so you also keep honouring `Disallow`",
+          "correct": true,
+          "why": "Right. AIPREF targets robots.txt's coarseness (per crawler, not per use) with `train-ai`, `ai-use` and `search` categories. It is not an RFC yet, so it adds to the existing signals and does not replace them."
+        },
+        {
           "text": "If robots.txt allows crawling, the site's terms of service cannot restrict AI use",
           "correct": false,
           "why": "ToS are separate from robots.txt, and they often disagree: the same audit found 45% of C4 restricted by terms of service. Track both."
         }
       ],
-      "explanation": "robots.txt is voluntary, time-stamped and coarse. Opt-outs grew fast in 2023-2025 (Cloudflare began blocking AI crawlers by default for new customers in July 2025). Apertus applied January 2025 opt-outs retroactively to all old crawl data, the strictest published practice.",
+      "explanation": "robots.txt is voluntary, time-stamped and coarse. Opt-outs grew fast in 2023-2025 (Cloudflare began blocking AI crawlers by default for new customers in July 2025). Newer per-use signals now sit next to it: the IETF AIPREF draft (`train-ai`, `ai-use`, `search`) and RSL licence files. Apertus applied January 2025 opt-outs retroactively to all old crawl data and kept that policy through Apertus 1.5's 70B, 17T-token run.",
       "ref": "robots.txt and AI opt-outs"
     },
     {

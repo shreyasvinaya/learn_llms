@@ -284,31 +284,31 @@
       "id": "D06-q11",
       "type": "mcq",
       "difficulty": 1,
-      "ref": "PDFs and OCR",
-      "prompt": "What failure mode specific to VLM-based OCR did the FinePDFs team have to filter out?",
+      "ref": "The Stack v3 (2026): the new default",
+      "prompt": "Your team switches its code source from The Stack v2 (plus StarCoder2's extra sources) to `stack-v3-train` (about 3.6T tokens). Which statement about the switch is right?",
       "options": [
         {
-          "text": "The VLM refuses to read scientific notation.",
+          "text": "Stack v3 is a complete code mix, so you can drop StarCoder2's issues, PRs and documentation.",
           "correct": false,
-          "why": "VLM OCR tools such as olmOCR are trained to output equations as LaTeX; refusing notation was not the issue."
+          "why": "Bigger is not complete. Stack v3 is source code and Jupyter notebooks only; issues, PRs, Kaggle notebooks and docs are not in it, and PRs and issues are the core 2026 source for agentic coding."
         },
         {
-          "text": "The VLM outputs text in the wrong language.",
+          "text": "Stack v3 keeps only permissively licensed files, so you no longer need an opt-out policy.",
           "correct": false,
-          "why": "Language mix-ups are handled by language ID on the extracted text, as for any source. The VLM-specific failure FinePDFs reported is inventing text on near-empty pages."
+          "why": "Stack v3 keeps the v2 policy: permissive and no-license files are kept, non-permissive files are dropped, and opt-outs are applied. Unlicensed code is still in it."
         },
         {
-          "text": "The VLM is too slow to use at all, so only the text layer was used.",
-          "correct": false,
-          "why": "FinePDFs did use a VLM (RolmOCR) for PDFs that needed OCR, and Docling for the rest."
-        },
-        {
-          "text": "On pages with little or no text, the VLM can hallucinate plausible content, so such pages were detected and discarded.",
+          "text": "You get several times more fresh code (crawl finished August 2025), but you must add issues, PRs and docs yourself and recount unique tokens after each pipeline change, as the v3.1 duplicate-leak fix (4.9T to 3.6T tokens) shows.",
           "correct": true,
-          "why": "Correct. A generative OCR model fills empty input with likely text; you must filter for it."
+          "why": "Correct. Stack v3 is about 4.6x v2's 775.5B-token train set and about two years newer, but it is code and notebooks only, and its own changelog shows how a partitioning bug inflated the count by about 36%."
+        },
+        {
+          "text": "Stack v3 needs no near-dedup on your side because it deduplicates only exact copies, which is all code needs.",
+          "correct": false,
+          "why": "Code needs near-dedup (forks, vendored libraries, copied snippets). Stack v3 runs MinHash near-dedup at Jaccard 0.7 across all languages; its v3.1 fix was for exact duplicates that leaked through a partitioning bug."
         }
       ],
-      "explanation": "VLM OCR produces clean, linearized text with tables and LaTeX, but it is generative and can invent text on blank or image-only pages. Treat OCR output as its own source with dedicated checks (hallucination, repetition, headers and footers)."
+      "explanation": "The Stack v3 (July 2026) is a fresh GitHub crawl with about 3.6T training tokens in 713 languages, cross-language MinHash dedup with Jaccard verification, the same license policy and StarPII redaction as v2. It covers code and notebooks only, so code-adjacent text (issues, PRs, docs) must come from elsewhere. Its v3.1 changelog (4.9T to 3.6T tokens after removing leaked exact duplicates) is a reminder to recount unique tokens after any pipeline change."
     },
     {
       "id": "D06-q12",
@@ -401,10 +401,10 @@
       "difficulty": 3,
       "ref": "Worked example: a 32B model on 15T tokens",
       "prompt": "Propose code and math shares for a general-purpose 32B model trained on 15T tokens, for both the main phase and the final annealing stage. Name the datasets you would draw from, and show with numbers that no source is repeated too often.",
-      "reference_answer": "Main phase (about 13.5T tokens): 15% code and about 6% math. Code: 0.15 x 13.5T = 2.0T tokens from the full filtered Stack v2 training set (775.5B tokens) plus PRs, issues, notebooks and StackOverflow, about 2.6 epochs of the core code. Math: 0.06 x 13.5T = 810B tokens from large web math sets (MegaMath 371.6B, Nemotron-CC-Math-3+ 133B, FineMath-3+ 34B) plus math code and synthetic math, about 2 epochs on average. Annealing (about 1.5T tokens): raise code to 25% (375B) and math to 15% (225B). Code comes mostly from Stack-Edu (125B, about 3 epochs) plus PRs and notebooks; math from FineMath-4+ (9.6B) and Nemotron-CC-Math-4+ (52B) at a few epochs each, topped up with larger sets and synthetic rewrites. Without the larger sets, FineMath-4+ alone would need 225/9.6 = 23 epochs, which is far too many. Justification: published mixes (Llama 3 17% code / 25% math-and-reasoning; SmolLM3 12% to 24% code and 3% to 13% math; SmolLM2 up to 24% code and 14% math) and evidence that code improves reasoning (up to about 8% relative in Cohere's study) and that code-then-math helps math. Checks: every source at or below about 4 epochs, decontamination against HumanEval, MBPP, GSM8K and MATH, and proxy ablations to tune the shares while watching English knowledge benchmarks.",
+      "reference_answer": "Main phase (about 13.5T tokens): 15% code and about 6% math. Code: 0.15 x 13.5T = 2.0T tokens from The Stack v3 training set (about 3.6T tokens, so about 0.56 epochs; or about 2.6 epochs of Stack v2's 775.5B-token train-full) plus PRs, issues, notebooks and StackOverflow, which Stack v3 does not include. Math: 0.06 x 13.5T = 810B tokens from large web math sets (MegaMath 371.6B, Nemotron-CC-Math-3+ 133B, FineMath-3+ 34B) plus math code and synthetic math, about 2 epochs on average. Annealing (about 1.5T tokens): raise code to 25% (375B) and math to 15% (225B). Code comes mostly from Stack-Edu (125B, about 3 epochs) plus PRs and notebooks; math from FineMath-4+ (9.6B) and Nemotron-CC-Math-4+ (52B) at a few epochs each, topped up with larger sets and synthetic rewrites. Without the larger sets, FineMath-4+ alone would need 225/9.6 = 23 epochs, which is far too many. Justification: published mixes (Llama 3 17% code / 25% math-and-reasoning; SmolLM3 12% to 24% code and 3% to 13% math; SmolLM2 up to 24% code and 14% math) and evidence that code improves reasoning (up to about 8% relative in Cohere's study) and that code-then-math helps math. Checks: every source at or below about 4 epochs, decontamination against HumanEval, MBPP, GSM8K and MATH, and proxy ablations to tune the shares while watching English knowledge benchmarks.",
       "rubric": [
         "Gives separate shares for main phase and annealing, with code and math increasing in annealing (roughly 10-20% code and 3-10% math, rising to 20-25% and 10-15%).",
-        "Names concrete datasets for code (e.g. Stack v2, Stack-Edu, PRs/notebooks) and math (e.g. FineMath, MegaMath, Nemotron-CC-Math).",
+        "Names concrete datasets for code (e.g. Stack v3 or v2, Stack-Edu, PRs/notebooks) and math (e.g. FineMath, MegaMath, Nemotron-CC-Math).",
         "Computes epochs for at least one code and one math source and keeps them at or below about 4, recognizing small top-tier sets cannot cover the budget alone.",
         "Justifies the shares with published mixes or with evidence that code and math help reasoning.",
         "Mentions decontamination or proxy ablations as part of the plan."
@@ -461,7 +461,7 @@
       "type": "mcq",
       "difficulty": 2,
       "ref": "Machine-translated pretraining data",
-      "prompt": "Your 32B model must be strong in Finnish and Norwegian, but native high-quality web text in those languages is scarce. MultiSynt/MT (2026) translated 100B high-quality English Nemotron-CC tokens into 36 languages. Which plan best matches its evidence?",
+      "prompt": "Your 32B model must be strong in Finnish and Norwegian, but native high-quality web text in those languages is scarce. You plan to translate high-quality English web text into both languages. Which plan best matches the 2026 evidence (MultiSynt/MT, Nemotron-Pretraining-Indic-v1, FineTranslations)?",
       "options": [
         {
           "text": "Replace native Finnish and Norwegian data with translations, since translated high-quality text is better per token.",
@@ -469,14 +469,14 @@
           "why": "Translation matched a native baseline with fewer tokens, but idiomatic and culturally grounded Norwegian tasks still favored native data. Dropping native text loses exactly that."
         },
         {
-          "text": "Add translated high-quality text to raise the floor, keep native text in the mix, and check culture-specific tasks and translation quality with more than multiple-choice benchmarks.",
+          "text": "Score each translation with an LLM judge, repair low-scoring ones instead of dropping them, train a quality classifier on the translated text, keep native text in the mix, and check culture-specific tasks with more than multiple choice.",
           "correct": true,
-          "why": "Correct. MultiSynt/MT matched the native HPLT 2.0 baseline with about 72% fewer tokens, but culture-specific tasks favored native data, and multiple-choice benchmarks missed translation-quality differences that an LLM judge caught."
+          "why": "Correct. Nemotron's judge-and-repair recovered 438.4B tokens; FineTranslations found an English web classifier did not help on model-generated text; MultiSynt/MT found native data still wins on culture-specific tasks and that multiple-choice benchmarks missed translation-quality differences."
         },
         {
-          "text": "Avoid translations: translated text is always worse than native web text, so it can only hurt.",
+          "text": "Filter the translations with the FineWeb-Edu classifier, because it was trained on English-language quality and the translations came from English.",
           "correct": false,
-          "why": "The evidence says otherwise: at a matched 100B-token budget translated data beat the native baseline by about 15% relative in its tested languages."
+          "why": "A classifier trained on human web text can be out of distribution on model-generated text. FineTranslations found the FineWeb-Edu classifier did not help on its translated text and had to train a new one."
         },
         {
           "text": "Raise these languages' sampling temperature exponent to 1 so they get more tokens without translation.",
@@ -484,7 +484,7 @@
           "why": "$\\alpha = 1$ is proportional sampling, which gives small languages the *least* weight. And no sampling rule creates data that does not exist; it only repeats it."
         }
       ],
-      "explanation": "Translation is a 2026 tool for mid- and low-resource languages: high-quality English content in the target language raises general ability at low token cost. It does not carry local culture and idiom, so keep native text and evaluate on native, culture-specific tasks."
+      "explanation": "Translation is a 2026 tool for mid- and low-resource languages: MultiSynt/MT matched a native baseline with about 72% fewer tokens, and Nemotron-Pretraining-Indic-v1 scaled 22 Indian languages to 2.83T tokens with a judge (keep at 75/100) and repair loop. But translated text is model-generated, so quality classifiers may need retraining on it (FineTranslations), and it does not carry local culture and idiom, so keep native text and evaluate on native, culture-specific tasks."
     }
   ]
 }

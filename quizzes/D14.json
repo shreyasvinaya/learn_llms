@@ -120,31 +120,31 @@
    "id": "D14-q05",
    "type": "mcq",
    "difficulty": 1,
-   "ref": "Token formats: flat arrays and indexes",
-   "prompt": "A teammate stores token ids for a 150K-entry tokenizer as `uint16` to halve storage. What happens?",
+   "ref": "Per-document metadata",
+   "prompt": "A site's robots.txt does not block your crawler, but the site states an IETF AIPREF preference of `train-ai=n`. You crawled it in March. In December a lawyer asks whether that page was opted out of training when you fetched it. What should the pipeline have done so you can answer?",
    "options": [
     {
-     "text": "Ids above 65,535 wrap around silently, so the model trains on wrong tokens without any error",
+     "text": "Stored, per document, the robots.txt rules, the AI-use preference and any RSL licence seen at crawl time, with the snapshot date",
      "correct": true,
-     "why": "Right. NumPy casting to uint16 keeps only the low 16 bits. No exception, just corrupted data."
+     "why": "Right. Signals change over time, so only a per-document record made at fetch time answers what the site said in March, and the same record drives filters and takedowns."
     },
     {
-     "text": "NumPy raises an overflow error, so the bug is caught at once",
+     "text": "Nothing special: fetch the site's robots.txt and preferences again today and check",
      "correct": false,
-     "why": "Casting an int array with `astype(np.uint16)` does not raise; it wraps. That is what makes this bug dangerous."
+     "why": "Today's file says nothing about March. Sites add, change and remove preferences, so a later fetch cannot prove what applied when you crawled."
     },
     {
-     "text": "Nothing: the ids are re-expanded to 32 bits at load time",
+     "text": "Nothing special: robots.txt did not disallow the crawler, so training was allowed",
      "correct": false,
-     "why": "Loading cannot recover the lost high bits. Once written as 16 bits, the information is gone."
+     "why": "`Disallow` names crawlers (user agents), not uses. A site can allow crawling, for example for search, and still refuse training; that is exactly what a per-use `train-ai=n` preference says."
     },
     {
-     "text": "Only the special tokens are affected, which is harmless",
+     "text": "Summarize the opt-outs in the data card when the model is released",
      "correct": false,
-     "why": "Every id above 65,535 is affected; with a 150K vocabulary that is more than half of the vocabulary."
+     "why": "A data card is written from the provenance you kept; it cannot answer a per-page question if the signal was never recorded during the crawl."
     }
    ],
-   "explanation": "`uint16` holds ids up to 65,535 and is only valid for vocabularies of at most 65,536 entries (for example GPT-2's 50,257). Modern 128K-262K vocabularies need `uint32`. Add an assertion `max(ids) < 2**16` if you ever use `uint16`."
+   "explanation": "Carry the crawl-time AI-use signals (robots.txt, AIPREF `train-ai`/`ai-use`/`search`, RSL licence terms) with a snapshot date in each document's metadata from the first stage. AIPREF is still an Internet-Draft, but signals you did not log cannot be recovered later."
   },
   {
    "id": "D14-q06",
@@ -391,7 +391,7 @@
      "why": "Tokenizing 180B tokens is about 50 vCPU-hours. It is one of the cheapest stages."
     }
    ],
-   "explanation": "Process where the data lives: extraction, filtering and dedup in the data's region, then copy only the filtered text or token shards (hundreds of GB, not 100 TB)."
+   "explanation": "Process where the data lives: extraction, filtering and dedup in the data's region, then copy only the filtered text or token shards (hundreds of GB, not 100 TB). Since May 2026 the 2026 Common Crawl crawls are also mirrored in a Hugging Face storage bucket with a CDN pre-warmed in GCP US East, GCP EU West and AWS EU West; if your GPUs sit near one of those, that copy may be the better place to read from, after you check its fees."
   },
   {
    "id": "D14-q15",

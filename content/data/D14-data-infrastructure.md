@@ -64,7 +64,7 @@ Five rules that every working pipeline follows:
 - **dedup** (exact, MinHash in several stages, sentence-level),
 - **stats**, **tokens** (tokenize or count tokens) and **writers** (JSONL, Parquet, HF Hub).
 
-The same pipeline runs on different **executors**: `LocalPipelineExecutor` (one machine), `SlurmPipelineExecutor` (Slurm job arrays, with dependencies between stages) and `RayPipelineExecutor` (a Ray cluster). Each executor runs `tasks` copies of the pipeline, each on its slice of the input files.
+The same pipeline runs on different **executors**: `LocalPipelineExecutor` (one machine), `SlurmPipelineExecutor` (Slurm job arrays, with dependencies between stages), `RayPipelineExecutor` (a Ray cluster) and, since v0.10 (Aug 2026, experimental), `JobsPipelineExecutor` on Hugging Face Jobs, with HF storage buckets usable as input and output folders. Each executor runs `tasks` copies of the pipeline, each on its slice of the input files.
 
 ```python
 from datatrove.executor import LocalPipelineExecutor
@@ -89,7 +89,7 @@ Note the `exclusion_writer`: it keeps removed documents with the filter's name (
 
 ### NeMo Curator
 
-**NeMo Curator** (NVIDIA) is a GPU-first curation library for text, image, video and audio. It was rebuilt in 2025 on a **Ray-based** architecture (earlier versions used Dask), with RAPIDS (cuDF, cuML, cuGraph) for GPU dataframes, clustering and graph connected components. Its text pipeline includes exact, fuzzy (MinHash) and semantic deduplication, quality and domain classifier ensembles, and the Nemotron-CC recipe.
+**NeMo Curator** (NVIDIA) is a GPU-first curation library for text, image, video and audio. It was rebuilt in 2025 on a **Ray-based** architecture (earlier versions used Dask), with RAPIDS (cuDF, cuML, cuGraph) for GPU dataframes, clustering and graph connected components. Its text pipeline includes exact, fuzzy (MinHash) and semantic deduplication, quality and domain classifier ensembles, and the Nemotron-CC recipe. In release 26.04 (May 2026) the Ray Data executor left experimental status and semantic dedup switched its default embedder to EmbeddingGemma-300M served by vLLM.
 
 The case for GPUs is global stages and classifiers. The project's README reports fuzzy dedup on a RedPajama-v2 subset taking 0.65 h on 3 H100 nodes versus 10.7 h for a CPU-based alternative (about 16x faster), at about 40% lower total cost ($190 versus $315). Model-based filters (D05) also run on GPUs anyway, so a GPU cluster that already exists for training can do curation between runs.
 
@@ -97,11 +97,11 @@ The case for GPUs is global stages and classifiers. The project's README reports
 
 **Apache Spark** is the mature general-purpose engine: DataFrames, SQL, joins and shuffles that spill to disk, running on YARN or Kubernetes, and managed by every cloud. GPT-3 computed exact benchmark overlaps with Spark, and Llama 2's contamination analysis ran suffix arrays on PySpark (about seven hours on an estimated 1,500 cores, D13).
 
-Strength: robust global operations (joins, group-bys over billions of rows, exact dedup by hash), and the best fit if your organization already runs a data lake. Weakness: Python UDFs (user-defined functions) pay serialization costs between the JVM and Python, and calling GPU models or heavy Python libraries such as Trafilatura from Spark is awkward. Teams often use Spark for the global stages and something Python-native for the map stages.
+Strength: robust global operations (joins, group-bys over billions of rows, exact dedup by hash), and the best fit if you already run a data lake. Weakness: Python UDFs (user-defined functions) pay JVM-Python serialization costs, and calling GPU models or Trafilatura from Spark is awkward. Teams often use Spark for the global stages and something Python-native for the map stages.
 
 ### Ray and Ray Data
 
-**Ray** is a Python-native distributed runtime: tasks, stateful actors and a shared object store. **Ray Data** builds streaming dataset processing on top: `read_parquet → map_batches → write_parquet`, where each stage can ask for CPUs or GPUs, and blocks stream through the stages without materializing the whole dataset. This fits the modern pipeline, where CPU stages (decompress, extract, filter) feed GPU stages (a quality classifier, an embedding model, a VLM-OCR model) feed CPU stages again. DataComp-LM's reference pipeline ships Ray-based processing scripts, NeMo Curator now runs on Ray, and datatrove has a Ray executor.
+**Ray** is a Python-native distributed runtime: tasks, stateful actors and a shared object store. **Ray Data** builds streaming dataset processing on top: `read_parquet → map_batches → write_parquet`, where each stage can ask for CPUs or GPUs, and blocks stream through the stages without materializing the whole dataset. This fits the modern pipeline, where CPU stages (decompress, extract, filter) feed GPU stages (a classifier, an embedder, a VLM-OCR model, a rephraser) feed CPU stages again. DataComp-LM's reference pipeline ships Ray-based processing scripts, NeMo Curator now runs on Ray, and datatrove has a Ray executor.
 
 ```python
 import ray
@@ -138,7 +138,7 @@ For one person building a 30-40B model: datatrove (or Ray Data) for the map stag
 
 ### Raw input: WARC, WAT, WET
 
-Common Crawl publishes each crawl in three formats. **WARC** holds full HTTP responses (headers plus raw HTML), **WAT** holds metadata and links as JSON, **WET** holds plain text that Common Crawl extracted. Numbers for the December 2025 crawl (CC-MAIN-2025-51): 2.16 billion pages, 364 TiB uncompressed; 100,000 WARC files totalling 79.09 TiB compressed (about 0.8 GiB each), 15.62 TiB of WAT and 6.48 TiB of WET.
+Common Crawl publishes each crawl in three formats. **WARC** holds full HTTP responses (headers plus raw HTML), **WAT** holds metadata and links as JSON, **WET** holds plain text that Common Crawl extracted. Numbers for the December 2025 crawl (CC-MAIN-2025-51), which the cost estimate uses: 2.16 billion pages, 364 TiB uncompressed; 100,000 WARC files totalling 79.09 TiB compressed (about 0.8 GiB each), 15.62 TiB of WAT and 6.48 TiB of WET. A year later the December 2026 crawl (CC-MAIN-2026-51) is 2.36 billion pages and 97.05 TiB of WARC, so per-crawl numbers drift; take them from the crawl you process. Every crawl since 2013 now also has a **Croissant** file (`croissant.json`, MLCommons JSON-LD; noted in the December 2026 announcement) that lists its files with sizes, checksums and license: a ready-made parent manifest.
 
 Most quality pipelines read WARC and run their own extractor (FineWeb found Trafilatura on WARC better than the WET text). That choice multiplies the input by about 12x (79 TiB versus 6.5 TiB) and makes HTML extraction the most expensive stage (see the cost section).
 
@@ -179,7 +179,7 @@ Training data lives in **object storage** (S3, GCS, Azure Blob, R2 or an on-prem
 - **High throughput, high latency.** One request has tens of milliseconds of latency, but many parallel requests give huge aggregate bandwidth. Read large objects with many concurrent range requests.
 - **Per-request prices.** At S3 Standard list prices (us-east-1), a PUT costs $0.005 and a GET $0.0004 per 1,000 requests. Storing 1 billion documents as 1 billion objects costs $5,000 in PUTs to write and $400 in GETs for every full read, plus listing pain. The same data in 10,000 shards of about 100 MB costs a few cents in requests. **Target shards of roughly 100 MB to 1 GB.**
 - **Storage price.** About $0.021-0.023 per GB-month for S3 Standard (cheaper tiers for cold data). 100 TB for a month is about $2,100-2,300.
-- **Egress.** Moving data out of a cloud region to the internet or another cloud costs about $0.05-0.09 per GB at list prices: 100 TB is $5,000-9,000. Common Crawl is hosted in AWS us-east-1; process it in that region and copy only the filtered output. Check current prices before you budget; they change.
+- **Egress.** Moving data out of a cloud region to the internet or another cloud costs about $0.05-0.09 per GB at list prices: 100 TB is $5,000-9,000. Common Crawl is hosted in AWS us-east-1; process it there and copy only the filtered output. Since May 2026 the crawls from April 2026 (CC-MAIN-2026-17) on are also mirrored in a Hugging Face storage bucket (`huggingface.co/buckets/commoncrawl/commoncrawl`, CDN pre-warmed for GCP US East, GCP EU West and AWS EU West); its README lists no older crawls. This gives GPU clusters outside us-east-1 a nearer copy; the announcement does not discuss fees, so check them. Check current prices before you budget; they change.
 - **High-performance file systems.** Large labs put hot training data on parallel file systems close to the GPUs (Lustre, WEKA, VAST, or DeepSeek's open-source 3FS). DeepSeek reports a 240-node 3FS production cluster averaging 0.96 TiB/s of aggregate reads, with peaks of 4.67 TiB/s.
 
 ## Tokenizing at scale and shuffled token shards
@@ -311,6 +311,7 @@ Every document should carry, from the first stage to the token shards (as an id 
 - a stable **document id** (for example a hash of URL plus crawl id, or of the content),
 - the **source**: URL, crawl id, WARC file name and byte offset (so the original response can be re-fetched),
 - **license** or terms where known (D02), and the date fetched,
+- the site's **AI-use signals at crawl time**, with the snapshot date: robots.txt rules, any IETF AIPREF preference (draft vocabulary, revision 09 of Dec 2026: `train-ai`, `ai-use` and `search` set to `y` or `n`, where a `Disallow` names a crawler but `train-ai=n` names a use), and any RSL licence that a robots.txt `License:` line points to (RSL 1.0 terms such as `ai-train` or `ai-input`). AIPREF is still an Internet-Draft and RSL an industry specification, but you cannot recover past signals later,
 - **scores and tags** from every filter and classifier (language and confidence, quality scores, PII flags, toxicity, duplicate-cluster id),
 - the **pipeline version** that produced it.
 
@@ -338,7 +339,7 @@ A **dataset version** is a manifest: the list of files with their checksums (for
 
 A **data card** (or datasheet) documents a dataset for people: motivation, sources and collection dates, processing steps and filter thresholds, composition (tokens per source and language), known biases and gaps, licensing, PII handling, intended and out-of-scope uses, and maintenance. The templates are Gebru et al.'s "Datasheets for Datasets" (2018) and Google's "Data Cards" (Pushkarna et al., 2022). If the manifests carry per-source counts, most of the composition section can be generated.
 
-Regulation now asks for this. Under the EU AI Act, providers of general-purpose AI models must publish a summary of training content using the European Commission's template (published 24 July 2025); the obligation applies from 2 August 2025, and models already on the market have until 2 August 2027. If you may release in the EU, keep provenance good enough to fill that template: sources by type, the main datasets, crawled domains, and how you handled opt-outs.
+Regulation now asks for this. Under the EU AI Act, providers of general-purpose AI models must publish a summary of training content using the European Commission's template (published 24 July 2025); the obligation applies from 2 August 2025, models already on the market have until 2 August 2027, and from 2 August 2026 the AI Office can enforce it (request documentation, require fixes, fine). If you may release in the EU, keep provenance good enough to fill that template: sources by type, the main datasets, crawled domains, and how you handled opt-outs.
 
 ### Takedown requests
 
@@ -346,10 +347,11 @@ You will receive requests to remove data: a website opting out, a copyright clai
 
 ## Infrastructure beyond text pipelines
 
-Two kinds of non-text infrastructure now sit in the data budget of a frontier-class model:
+Three kinds of infrastructure beyond CPU text filtering now sit in the data budget of a frontier-class model:
 
 - **GPU OCR for PDFs** (D03, D06). DeepSeek-OCR reports over 200,000 pages per day on one A100-40G when used to generate training data. At that rate, 100 million PDF pages take $10^8 / 2 \times 10^5 = 500$ A100-days, about 12,000 GPU-hours. FinePDFs routes born-digital PDFs to a CPU extractor (Docling) and only scanned ones to a GPU OCR model, which cuts this cost a lot. OLMo 3 got 805B tokens (13.6% of its mix) from PDFs processed with olmOCR.
-- **Sandboxes for RL environments** (D12, M17). Agentic RL needs thousands of isolated environments that install dependencies and run tests. DeepSeek-V4's DSec platform runs "hundreds of thousands of concurrent sandbox instances" on four substrates (function call, container, microVM, full VM); Kimi K2 reports more than 10,000 concurrent coding sandboxes. Environment images are data too: version them, record their build logs, and keep them out of reach of the eval sets (D13).
+- **Sandboxes for RL environments** (D12, M17). Agentic RL needs thousands of isolated environments that install dependencies and run tests. DeepSeek-V4's DSec platform runs "hundreds of thousands of concurrent sandbox instances" on four substrates (function call, container, microVM, full VM); Kimi K2 reports more than 10,000 concurrent coding sandboxes. Environment images are data too: version them, record their build logs, and keep them out of reach of the eval sets (D13). Validate them like any other data before use. Prime Intellect (Jul 2026), assembling about 365,000 agentic tasks, ran two checks on a SWE dataset before making it a default: a **no-op** run (tests must fail with zero edits) and a **gold-patch** run (tests must pass with the reference fix; failures retried up to 10 times to separate flaky tasks from broken ones). The drops after validation and filtering are large: SWE-rebench-V2 went from 32,079 to 6,275 tasks and Multi-SWE from 4,703 to 2,232. Store the verdict per task in the manifest, like a filter's removals.
+- **LLM rephrasing as a pipeline stage** (D08). Hugging Face's FinePhrase (Apr 2026, COLM 2026) rewrote each of about 339 million FineWeb-Edu documents (its 350B-token sample) four times, as an FAQ, a table, math problems and a tutorial, with SmolLM2-1.7B-Instruct: about 486B generated tokens, and the paper finds no gain from generators above 1B parameters. At about $2N$ FLOPs per token for an $N$-parameter model, the output costs $2 \times 1.7 \times 10^9 \times 4.86 \times 10^{11} \approx 1.7 \times 10^{21}$ FLOPs, and reading the inputs (about $4 \times 350$B tokens, before truncation) adds about $4.8 \times 10^{21}$ more: about 0.2% of the 32B pretraining budget below. The infrastructure is a batch-inference stage (datatrove's vLLM/SGLang inference block, Ray Data or Curator) with the same shards, idempotent tasks and manifests as the rest of the pipeline; record the generator, prompt and source document id for every output.
 
 ## Cost and time for ~100 TB of raw web data
 
@@ -406,17 +408,17 @@ So one pass over 100 TB of WARC costs on the order of **90,000 vCPU-hours and $2
 - **Reruns dominate the real budget.** You will tune filters and rerun stages several times. Keep stage outputs so a change to a late filter does not rerun extraction.
 - **Egress can exceed compute.** Copying the 100 TB raw input out of AWS would cost $5,000-9,000, more than processing it. Process where the data lives, move only the filtered output (about 1% of the input bytes).
 - **Engineering time dominates everything.** Global stages (dedup, shuffle) and debugging of failed tasks take most of the calendar time. Idempotent tasks, completion markers and kept removals (the design rules) are what make the two-day estimate real.
-- **GPU stages are small** at this scale unless you add VLM-OCR for PDFs or LLM-based annotation of every document (D05), which can each cost thousands of GPU-hours.
+- **GPU stages are small** at this scale unless you add VLM-OCR for PDFs, LLM rephrasing, or LLM-based annotation of every document (D05), which can each cost thousands of GPU-hours.
 
 ## How frontier labs do it
 
-- **Hugging Face** built FineWeb (2024), FineWeb2 and FinePDFs (2025) with datatrove, mostly as CPU map stages; FinePDFs adds an XGBoost router that sends born-digital PDFs to CPU Docling and scanned PDFs to GPU OCR.
-- **NVIDIA** built Nemotron-CC with NeMo Curator and rebuilt Curator on Ray with GPU dedup and classifiers (2025); Nemotron 3 is among the most complete open data-plus-recipe releases at 30B-550B scale.
+- **Hugging Face** built FineWeb (2024), FineWeb2 and FinePDFs (2025) with datatrove, mostly as CPU map stages; FinePDFs adds an XGBoost router that sends born-digital PDFs to CPU Docling and scanned PDFs to GPU OCR. In 2026 it generated FinePhrase (486B rephrased tokens) with datatrove's inference block, and datatrove gained an executor for HF Jobs that reads and writes HF storage buckets, the same storage that now mirrors the 2026 Common Crawl crawls.
+- **NVIDIA** built Nemotron-CC with NeMo Curator and rebuilt Curator on Ray with GPU dedup and classifiers (2025). Its Dec 2026 catalog "Open Data Behind Nemotron Models" is a detailed public data inventory for a 2026 model family: 72 Hugging Face datasets behind seven Nemotron 3/3.5 models (3 Nano and Super trained on about 25T tokens, 3 Ultra on about 20T, of which Nemotron-CC is 9.1T). Each dataset card names the models it trained, its creation and license, and the generator model for synthetic chat data; images ship as annotations plus pointers. NVIDIA states the release is "a subset" of the training data, which is the honest way to publish a data card when not everything can be released.
 - **Ai2** processed Dolma 3 for OLMo 3 (Nov-Dec 2025) with open tools: 38.7B to 9.7B documents through exact and MinHash dedup (Duplodocus, Rust) and suffix-array substring dedup (bsade, C++), decontamination with `decon` (Rust), PDFs with olmOCR, and published the training mixes as mix files in OLMo-core (one source label and token-file path per line).
 - **DeepSeek** open-sourced the 3FS parallel file system (2025) that feeds its training and inference, and for V4 (2026) runs the DSec sandbox platform with hundreds of thousands of concurrent sandboxes for agentic RL. V4 trained on 32-33T tokens with a sequence-length schedule from 4K to 1M and sample-level attention masking across packed documents: loader features, not just data.
 - **Meta** used PySpark on about 1,500 cores to run token-level contamination analysis for Llama 2 (2023), the clearest published example of a global stage on Spark.
 - **Mixing at load time from per-source tokenized datasets** is the norm in open stacks: Megatron-LM blended datasets, OLMo-core mixes, MosaicML Streaming streams. Labs report exact token counts per source and stage (for example SmolLM3, OLMo 3), which is only possible with per-source manifests.
-- **Provenance for regulation** became concrete in 2025: the EU's training-data summary template applies to general-purpose model providers from August 2025.
+- **Provenance for regulation and consent** became concrete in 2025-2026: the EU's training-data summary template applies from August 2025 and the AI Office can enforce it from August 2026, while the IETF AIPREF draft and RSL 1.0 give sites machine-readable, per-use preferences and licence terms that crawlers should log per document.
 
 ## Common mistakes and misconceptions
 
@@ -437,11 +439,11 @@ So one pass over 100 TB of WARC costs on the order of **90,000 vCPU-hours and $2
 - [Soldaini et al., 2024, "Dolma: an Open Corpus of Three Trillion Tokens"](https://arxiv.org/abs/2402.00159) — the Dolma toolkit and an open end-to-end pipeline.
 - [Li et al., 2024, "DataComp-LM"](https://arxiv.org/abs/2406.11794) — a reproducible data pipeline benchmark with Ray-based processing code.
 - [MosaicML Streaming documentation](https://docs.mosaicml.com/projects/streaming/en/stable/) — elastic determinism, mid-epoch resumption and stream mixing.
-- [Ray Data documentation](https://docs.ray.io/en/latest/data/data.html) — streaming CPU/GPU pipelines in Python.
-- [Common Crawl: December 2025 crawl archive](https://commoncrawl.org/blog/december-2025-crawl-archive-now-available) — current sizes of WARC, WAT and WET used in the cost estimate.
+- [Common Crawl: December 2025 crawl archive](https://commoncrawl.org/blog/december-2025-crawl-archive-now-available) — the WARC, WAT and WET sizes used in the cost estimate.
+- [Common Crawl: December 2026 crawl archive](https://commoncrawl.org/blog/december-2026-crawl-archive-now-available) — the newest crawl's sizes and the per-crawl Croissant files with checksums and license.
+- [NVIDIA, 2026, "Open Data Behind Nemotron Models"](https://huggingface.co/blog/nvidia/open-data-behind-nemotron-models) — a 2026 model family's public data inventory; a template for your own data card.
+- [IETF AIPREF vocabulary draft](https://datatracker.ietf.org/doc/draft-ietf-aipref-vocab/) — the per-use `train-ai` / `ai-use` / `search` preferences your crawler should record.
 - [deepseek-ai/3FS](https://github.com/deepseek-ai/3FS) — an open parallel file system for training data, with production throughput numbers.
-- [Gebru et al., 2018, "Datasheets for Datasets"](https://arxiv.org/abs/1803.09010) — the questions a data card should answer.
-- [Longpre et al., 2023, "The Data Provenance Initiative"](https://arxiv.org/abs/2310.16787) — an audit of dataset licensing and attribution, and why provenance tracking matters.
 - [European Commission: template for the public summary of training content](https://digital-strategy.ec.europa.eu/en/news/commission-presents-template-general-purpose-ai-model-providers-summarise-data-used-train-their) — what EU-released models must disclose about their data.
 
 ## Key terms

@@ -76,7 +76,7 @@
           "why": "Billions of examples would be trillions of tokens, back at pretraining scale. Nobody can write or verify that many high-quality demonstrations."
         }
       ],
-      "explanation": "Scale per stage: pretraining $10^{13}$ tokens, mid-training $10^{11}$, SFT typically $10^5$-$10^6$ examples ($10^9$-$10^{10}$ tokens; the 2025 high end is Nemotron 3 Nano's 18M samples), preference $10^5$-$10^6$ pairs, RL $10^3$-$10^5$ prompts (plus environments), eval $10^1$-$10^4$ items per benchmark.",
+      "explanation": "Scale per stage: pretraining $10^{13}$ tokens, mid-training $10^{11}$-$10^{12}$, SFT typically $10^5$-$10^6$ examples ($10^9$-$10^{10}$ tokens; the 2025 high end is Nemotron 3 Nano's 18M samples), preference $10^5$-$10^6$ pairs, RL $10^3$-$10^5$ prompts (plus environments), eval $10^1$-$10^4$ items per benchmark.",
       "ref": "Scale at a glance"
     },
     {
@@ -112,25 +112,29 @@
       "id": "D01-q05",
       "type": "numeric",
       "difficulty": 2,
-      "prompt": "You plan to pretrain a 34B dense model on 17T tokens. How many tokens per parameter is that?",
-      "answer": 500,
-      "tolerance": 0.02,
+      "prompt": "K2-Horizon's fully open 32B dense model (2026) was pretrained on about 22T tokens, then saw about 1.9T more tokens in mid-training. How many **pretraining** tokens per parameter is that?",
+      "answer": 687.5,
+      "tolerance": 0.03,
       "unit": "tokens/parameter",
       "common_errors": [
         {
-          "value": 0.002,
-          "why": "You divided parameters by tokens. Tokens per parameter is D / N = 17e12 / 34e9."
+          "value": 0.00145,
+          "why": "You divided parameters by tokens. Tokens per parameter is D / N = 22e12 / 32e9."
         },
         {
-          "value": 5000,
-          "why": "Off by 10x: check the exponents. 17T = 1.7e13 and 34B = 3.4e10, so the ratio is 5e2."
+          "value": 6875,
+          "why": "Off by 10x: check the exponents. 22T = 2.2e13 and 32B = 3.2e10, so the ratio is about 6.9e2."
         },
         {
-          "value": 25,
-          "why": "You divided by 20 (the Chinchilla ratio) somewhere. The question asks for D / N itself; 500 is 25 times Chinchilla-optimal."
+          "value": 747,
+          "why": "You added the 1.9T mid-training tokens. The question asks about the pretraining budget only; mid-training is a separate, smaller stage with a different mix."
+        },
+        {
+          "value": 34.4,
+          "why": "You divided by 20 (the Chinchilla ratio) somewhere. 34x is how far past Chinchilla the run is; the question asks for D / N itself."
         }
       ],
-      "explanation": "$D/N = 17 \\times 10^{12} / 34 \\times 10^{9} = 500$. That is 25x the Chinchilla ratio of 20, between OLMo 3 32B (~170) and Qwen3-32B (~1,100). Over-training trades extra training compute for a smaller, cheaper-to-serve model.",
+      "explanation": "$D/N = 22 \\times 10^{12} / 32 \\times 10^{9} \\approx 690$. That is about 34x the Chinchilla ratio of 20, above OLMo 3 32B (~170) and below Qwen3-32B (~1,100). Over-training trades extra training compute for a smaller, cheaper-to-serve model. (The K2-Horizon report gives 21.92T and the model card 22.9T; both round to about 700 tokens per parameter.)",
       "ref": "Chinchilla-optimal vs over-trained"
     },
     {
@@ -465,37 +469,37 @@
           "why": "On-policy distillation uses a KL loss to the teachers' distributions, not preference pairs. V4 reports few human labels; its general reward model was trained with 'a minimal set of diverse human annotations'."
         }
       ],
-      "explanation": "The 2026 post-training flow is: specialists (SFT then RL per domain), then on-policy distillation into one student (reverse KL to the teachers on the student's own samples). V4 used it to replace V3.2's single mixed-RL stage; Nemotron 3 Ultra uses multi-teacher on-policy distillation too. The data unit becomes 'domain prompt + domain reward' for experts and 'prompt only' for the distillation stage.",
+      "explanation": "The 2026 post-training flow is: specialists (SFT then RL per domain), then on-policy distillation into one student (reverse KL to the teachers on the student's own samples). V4 used it to replace V3.2's single mixed-RL stage; Nemotron 3 Ultra uses multi-teacher on-policy distillation too, and MiniMax-M4 (Dec 2026) merges 28 domain RL experts this way. The data unit becomes 'domain prompt + domain reward' for experts and 'prompt only' for the distillation stage.",
       "ref": "The post-training data flywheel"
     },
     {
       "id": "D01-q18",
       "type": "mcq",
       "difficulty": 2,
-      "prompt": "DeepSeek-V4's data section says it added filters that remove \"batched auto-generated and templated content\" from web data. What is the main reason?",
+      "prompt": "A Sep 2026 study found that about 30% of FineWeb-filtered web tokens in mid-2026 were AI-generated. You plan a 32B model on 15T tokens and your unique human web text is running short. Which plan follows the study's findings?",
       "options": [
         {
-          "text": "The web now contains a lot of machine-generated and templated text, and training on it reduces diversity and risks model collapse",
+          "text": "Run an AI-text detector over the new crawl, drop what it flags, and repeat your human web text a little more before you add AI-written web text",
           "correct": true,
-          "why": "Right. DeepSeek-R1's authors already found many OpenAI-model answers in crawled pages; V4 filters this kind of content explicitly to keep the corpus diverse and human-like."
+          "why": "Right. For models with a large token budget, wild AI text hurt almost at once, and the authors advise filtering it and repeating human text first. Up to about 4 epochs, repetition costs little."
         },
         {
-          "text": "Templated pages are illegal to train on under the EU AI Act",
+          "text": "Keep the AI-written pages: they passed the quality filter, so they are as good as human text",
           "correct": false,
-          "why": "The AI Act does not ban templated or machine-generated text. The concern is data quality and model collapse, not legality."
+          "why": "Passing a quality classifier does not make text human. The AI share was measured after FineWeb filtering, so the filter lets it through. The study found it hurts models with a large human-token budget."
         },
         {
-          "text": "Auto-generated pages are always duplicates, so this is the same as deduplication",
+          "text": "Add as much AI-written web text as you can, because it helped models in the study",
           "correct": false,
-          "why": "Templated pages are often not exact or near duplicates: the template is the same but the filled-in values differ, so MinHash dedup misses many of them. A separate filter is needed."
+          "why": "It helped only data-starved models, and only at first; then the benefit turned into harm. A 15T-token run is a high-budget run, where the harm came almost at once."
         },
         {
-          "text": "It is a way to cut the corpus to Chinchilla-optimal size",
+          "text": "Deduplication already removes AI-written text, since model outputs reuse the same phrasing across many pages, so no extra step is needed",
           "correct": false,
-          "why": "V4 still trained on 32-33T tokens, far past Chinchilla-optimal. The filter targets a kind of low-value text, not total size."
+          "why": "AI-written pages are mostly new text, not copies or near-copies, so MinHash dedup does not catch them. You need a separate detector; DeepSeek-V4 likewise added a separate filter for templated and auto-generated pages."
         }
       ],
-      "explanation": "Two trends meet in 2025-2026: labs add trillions of synthetic tokens on purpose (rephrasing, D08), and uncontrolled model-generated text leaks into the crawl. The answer is to control what is synthetic: filter templated and auto-generated pages from web data, and keep track of the synthetic data you add yourself.",
+      "explanation": "Wild AI text is model-written text already on the web, as opposed to synthetic data you make on purpose and track. Across 800 pretraining runs, it first helped data-starved models and then hurt them, and it hurt high-budget models almost at once. The advice: filter AI text when the target is human text, repeat human text before adding AI web text, and report validation loss on human and AI text separately. A 2026-27 pipeline needs an AI-text classifier step.",
       "ref": "Pretraining data"
     }
   ]

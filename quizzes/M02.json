@@ -343,31 +343,31 @@
       "id": "M02-q13",
       "type": "mcq",
       "difficulty": 2,
-      "prompt": "You switch a tuned AdamW run (LR $3\\times10^{-4}$, weight decay 0.1) to Lion. Which starting change is most sensible?",
+      "prompt": "You must choose between Muon and AdamW for a 32B model trained on 15T tokens (about 470 tokens per parameter), using proxy runs from 150M to 1.2B parameters. Which evaluation plan gives the most trustworthy answer?",
       "options": [
         {
-          "text": "Lower the LR by 3-10× (e.g. $3\\times10^{-5}$ to $10^{-4}$) and raise weight decay by 3-10×",
+          "text": "Transfer LR and weight decay per optimizer with a scaling rule, run proxies at a high tokens-per-parameter ratio, and compare quality after SFT, not only pretraining loss",
           "correct": true,
-          "why": "Correct. Lion's sign update moves every coordinate by $\\pm\\eta$, a larger update norm than Adam's; a smaller LR compensates, and larger $\\lambda$ keeps the effective decay $\\eta\\lambda$ similar."
+          "why": "Correct. Qiu et al. showed the Muon/SOAP gain holds near 1.4× only when hyperparameters are transferred correctly, and Li et al. showed that at high tokens-per-parameter AdamW can win after fine-tuning even when Muon has lower pretraining loss. The plan controls both effects."
         },
         {
-          "text": "Keep the same LR and weight decay; Lion is a drop-in replacement",
+          "text": "Tune both optimizers once at 150M, reuse those LR and weight-decay values at every size, and pick the one with lower pretraining loss at 1.2B",
           "correct": false,
-          "why": "Lion's update norm differs from AdamW's, so the same LR gives much larger steps. Unlike Muon-with-RMS-matching, it does not reuse AdamW's hyperparameters."
+          "why": "Fixed hyperparameters across width are exactly the incorrect scaling under which the matrix-optimizer speedup vanishes with size (Qiu et al.), and pretraining loss alone misses the fine-tuning reversal. This plan can make either optimizer look worse for the wrong reason."
         },
         {
-          "text": "Raise the LR by 3-10×, because sign updates are small",
+          "text": "Skip proxies and assume Moonlight's ~2× compute efficiency carries over, because Muon is now the default in most open frontier models",
           "correct": false,
-          "why": "Reversed. $\\mathrm{sign}(\\cdot)$ has magnitude 1 in every coordinate, typically larger than Adam's $\\hat m/\\sqrt{\\hat v}$, so Lion needs a smaller LR."
+          "why": "Popularity is not a measured gain for your recipe. Against well-tuned AdamW, careful benchmarks find about 1.1-1.4×, and labs such as Mistral and Reflection still pretrained frontier models with AdamW-family optimizers."
         },
         {
-          "text": "Remove weight decay, because Lion has no second moment",
+          "text": "Run all proxies at 20 tokens per parameter (Chinchilla-optimal), since the data ratio does not affect which optimizer is better",
           "correct": false,
-          "why": "Weight decay is separate from the second moment. Lion uses decoupled weight decay like AdamW, at a larger coefficient."
+          "why": "The ratio matters: Li et al. found the Muon-vs-AdamW fine-tuning gap reverses once tokens per parameter are high enough, with the crossover near 320 at 30M and near 10 at 600M. Small proxies at 20 can favour Muon where a 470-ratio run would not."
         }
       ],
-      "explanation": "Lion: $\\theta \\leftarrow \\theta - \\eta(\\mathrm{sign}(\\beta_1 m + (1-\\beta_1)g) + \\lambda\\theta)$. Larger per-coordinate updates mean a smaller $\\eta$; to keep $\\eta\\lambda$ (the decay strength) similar, raise $\\lambda$. It saves one state buffer vs Adam.",
-      "ref": "Lion"
+      "explanation": "Two 2025-2026 results change how optimizers should be compared. (1) Hyperparameter transfer: with muP LR and 1/width weight decay, Muon, SOAP and Shampoo keep a near 1.4× speedup from 190M to 1.4B; with wrong scaling the gain shrinks with size, as in the ~1.1× that 'Fantastic Pretraining Optimizers' saw at 1.2B. (2) Downstream: Muon reaches lower pretraining loss, but after fine-tuning AdamW wins at high tokens-per-parameter, and the crossover falls with model size. So transfer hyperparameters per optimizer, match the target data ratio, and judge after SFT.",
+      "ref": "How much do new optimizers really buy?"
     },
     {
       "id": "M02-q14",
@@ -432,32 +432,32 @@
     {
       "id": "M02-q16",
       "type": "mcq",
-      "difficulty": 2,
-      "prompt": "What does Kimi K2's QK-Clip do when a head's maximum attention logit $S^h_{\\max}$ exceeds $\\tau = 100$?",
+      "difficulty": 3,
+      "prompt": "Two Muon pretraining runs have loss spikes. Run A (MLA attention, no QK-norm): per-head maximum attention logits climb steadily past 1,000 before each spike. Run B (QK-norm on, logits stay small): spikes are rare and unrecoverable, but resuming from a nearby checkpoint on the same data usually avoids them. Which pair of fixes matches the causes?",
       "options": [
         {
-          "text": "After the optimizer step, multiplies that head's query and key projection weights by $\\sqrt{\\tau/S^h_{\\max}}$ each, so its logits shrink by $\\tau/S^h_{\\max}$",
+          "text": "A: QK-Clip, rescaling that head's query and key weights by $\\sqrt{\\tau/S^h_{\\max}}$ each after the optimizer step. B: run the Newton-Schulz iteration in float16 instead of bf16",
           "correct": true,
-          "why": "Correct. It caps the source of the instability (growing $W_q, W_k$) per head, only where needed, without changing the current forward/backward pass."
+          "why": "Correct. A is the Kimi K2 failure: growing $W_q, W_k$ drive logits up, and QK-Clip caps the source per head. B is the Step 3.5 Flash pattern: non-deterministic spikes that vanish on replay point to numerics, and casting only the iteration to float16 stopped them."
         },
         {
-          "text": "Clips the attention logits to 100 inside the softmax during the forward pass",
+          "text": "A: clip the attention logits to 100 inside the softmax during the forward pass. B: lower the peak learning rate",
           "correct": false,
-          "why": "That would change the forward computation and kill gradients for clipped logits. QK-Clip instead rescales weights after the step."
+          "why": "Clipping inside the softmax changes the forward pass and zeroes gradients for clipped logits, while QK-Clip rescales weights after the step. For B, a too-high LR would spike reproducibly on replay; a spike that disappears when you resume points to numerics, not step size."
         },
         {
-          "text": "Clips the global gradient norm to 100",
+          "text": "A: lower the global gradient-norm clip threshold. B: roll back and skip the offending batches",
           "correct": false,
-          "why": "Gradient clipping limits one step's size but does not stop weights from steadily growing logits; QK-Clip targets the weights directly."
+          "why": "Gradient clipping caps one step but does not stop weights from steadily growing the logits. For B, the spike usually does not recur when the same data is replayed, so the batches are not the cause."
         },
         {
-          "text": "Adds a QK-norm layer to that head",
+          "text": "A and B: QK-Clip with a lower threshold $\\tau$",
           "correct": false,
-          "why": "QK-norm is an architectural alternative. Kimi K2 uses MLA, where QK-norm is hard to apply, which is one reason they designed QK-Clip."
+          "why": "QK-Clip fits A, but in B the logits are already small because of QK-norm, so clipping them treats a symptom that is not there. B needs a numerics fix."
         }
       ],
-      "explanation": "With $\\gamma_h = \\min(1, \\tau/S^h_{\\max})$, the query and key weights of head $h$ are scaled by $\\sqrt{\\gamma_h}$ each (for MLA, the shared rotary key is untouched and the head-specific rotary query is scaled by $\\gamma_h$). Kimi K2 trained 15.5T tokens with zero loss spikes this way.",
-      "ref": "Muon at scale: Moonlight and Kimi K2 MuonClip"
+      "explanation": "Read the diagnostics before picking a fix. Steadily rising per-head max logits mean $q$ and $k$ weights are growing: QK-Clip (or QK-norm) addresses that by rescaling $W_q, W_k$ by $\\sqrt{\\gamma_h}$ each, $\\gamma_h = \\tau/S^h_{\\max}$, after the step. Rare, non-deterministic spikes that vanish on replay of the same data point to a numerical pathology. Step 3.5 Flash traced its spikes to rare extreme intermediate outliers in the bf16 Polar Express (Newton-Schulz) iteration and cast only that iteration to float16, after which the spikes did not recur.",
+      "ref": "Muon in production (2026)"
     },
     {
       "id": "M02-q17",

@@ -8,8 +8,8 @@
 - You can explain reverse-mode autodiff as a chain of vector-Jacobian products and say why one backward pass, costing about two forward passes, gives the whole gradient whatever the number of parameters.
 - You can derive the gradients of a linear layer, ReLU and squared error, and check a hand-computed 2-layer MLP gradient against PyTorch.
 - You can explain what PyTorch autograd builds (`grad_fn`, saved tensors, leaf `.grad` accumulation) and use `retain_graph`, `no_grad`, `inference_mode` and `detach` correctly.
-- You can estimate activation memory for a real 32B transformer and say how gradient checkpointing trades compute for memory.
-- You can explain vanishing and exploding gradients, derive Xavier and He initialization, and say why transformers use small init, scaled residual init and residual connections (and why 2026 widened residuals constrain their mixing matrices).
+- You can estimate activation memory for a real 32B transformer and say how gradient checkpointing, offloading and low-precision storage of saved tensors each trade something (compute, bandwidth, exactness) for memory.
+- You can explain vanishing and exploding gradients, derive Xavier and He initialization, and say why transformers use small init, scaled residual init and residual connections (and why 2026 widened residuals must constrain or drop their mixing matrices).
 
 ## Watch first
 
@@ -288,6 +288,42 @@ class Block(torch.nn.Module):
 
 PyTorch asks you to pass `use_reentrant` explicitly and recommends `use_reentrant=False`. For selective recomputation it offers `create_selective_checkpoint_contexts`, which takes a policy saying which ops to save (for example matmuls) and which to recompute. M13 covers how recomputation combines with tensor, sequence and pipeline parallelism.
 
+Recomputed FLOPs keep the GPU busy but do no new work for the model. Reports therefore split utilization. **MFU** (model FLOPs utilization) counts only the FLOPs the model needs (about $6N$ per token). **HFU** (hardware FLOPs utilization) also counts recomputation. The [Mistral Large 4 technical report](https://huggingface.co/mistralai/Mistral-Large-4-1T-A52B) (late 2026) says its 36% MFU excludes recomputation. With full recomputation (4 forward-equivalents instead of 3), MFU is about 3/4 of HFU.
+
+### Beyond recomputation: offload and compress saved tensors
+
+Recomputation answers one question: where does a saved tensor wait until backward needs it? There are other answers, and 2026 training stacks choose per tensor, sometimes combining two (Kimi K3 stores most activations in FP8 *and* offloads them):
+
+| Policy | Where the tensor waits | What it costs | Exact gradient? |
+|---|---|---|---|
+| Save | GPU memory (HBM) | memory | yes |
+| Recompute | nowhere; the segment's forward runs again | FLOPs | yes |
+| Offload | host (CPU) RAM, or another GPU's memory | link bandwidth; the copy must overlap with compute | yes |
+| Quantize | GPU memory, in a smaller format such as FP8 | quantize/dequantize kernels | **no** |
+
+The last column is the one to remember. Recompute and offload return the same bits, so the gradient does not change. If you store $X$ in FP8, the VJP $\bar W = \bar Y^\top X$ uses a rounded copy of $X$, and the gradient itself changes. That is a low-precision approximation that you must validate with loss curves (M12), like any other.
+
+PyTorch gives you the hook for all of this: `torch.autograd.graph.saved_tensors_hooks(pack_hook, unpack_hook)`. Inside the context, every tensor that autograd saves goes through `pack_hook` (called once, at save time), and backward gets it back through `unpack_hook`. `torch.autograd.graph.save_on_cpu(pin_memory=True)` is the built-in offload version. The selective-checkpointing `CheckpointPolicy` enum has `MUST_CPU_OFFLOAD` and `PREFER_CPU_OFFLOAD` next to the save and recompute options. In PyTorch 2.16, `checkpoint` raises an error if selective checkpointing saves a tensor while one of your hooks is active, until you pass `respect_saved_tensors_hooks=True` or `False`.
+
+```python
+import torch
+
+def pack(t: torch.Tensor) -> tuple[torch.device, torch.Tensor]:
+    return t.device, t.to("cpu")          # runs once, when autograd saves t
+
+def unpack(packed: tuple[torch.device, torch.Tensor]) -> torch.Tensor:
+    device, t_cpu = packed
+    return t_cpu.to(device)               # runs when backward needs t
+
+lin = torch.nn.Linear(512, 512)
+x = torch.randn(64, 512, requires_grad=True)
+with torch.autograd.graph.saved_tensors_hooks(pack, unpack):
+    loss = torch.relu(lin(x)).sum()       # saved tensors now wait on the CPU
+loss.backward()                           # same gradients as without hooks
+```
+
+Offload is free only if the copy hides behind compute. A worked check for one Qwen3-32B layer and one 4,096-token sequence, with two *assumed* round numbers: a 50 GB/s host link and 400 TFLOP/s achieved matmul throughput. The layer has about 0.49B parameters, so its forward costs $2 \times 0.49 \times 10^9 \times 4096 \approx 4.0 \times 10^{12}$ FLOPs ≈ 10 ms. Its saved activations are ≈ 0.95 GB (from the count above), which take ≈ 19 ms to copy. The copy is about twice as slow as the compute, so you would offload only some tensors, or use a faster link. This is why labs offload selectively and why fast CPU-GPU links (such as NVLink-C2C on Grace-Blackwell) matter.
+
 ## Vanishing and exploding gradients
 
 ### Products of Jacobians
@@ -345,17 +381,20 @@ $$\frac{\partial h_\ell}{\partial h_{\ell-1}} = I + \frac{\partial F_\ell}{\part
 
 and the gradient to the first layer is $\prod_\ell (I + J_{F_\ell})^\top \bar h_L$. Expand the product: it contains the identity term $\bar h_L$ itself, plus a sum over every subset of blocks. There is always a direct path from the loss to every layer that multiplies by $I$, not by a possibly-small $J$. In graph terms: the add node copies the adjoint unchanged to the skip branch ("add distributes"), so the gradient reaches the bottom of a 64-layer stack at full strength. That is what makes 60-120-layer transformers trainable at all. With a small output-projection init, each $F_\ell$ starts near zero and the whole network starts near the identity map, which is an easy, well-conditioned starting point. M04 develops the "residual stream" view of the same structure.
 
-The identity path is the property to protect when you change the residual. The 2025-2026 widened residuals (M04) keep $n$ parallel streams and mix them with a learned $n \times n$ matrix $H_\ell$ at every sub-block, so the skip path through the network becomes the product $H_L \cdots H_1$ instead of $I$. If the $H_\ell$ are unconstrained, that product can vanish or explode exactly like a product of Jacobians, and the original Hyper-Connections were unstable at scale. DeepSeek's mHC (December 2025, used in DeepSeek-V4) forces each $H_\ell$ to be doubly stochastic (non-negative, rows and columns summing to 1). Any product of such matrices is again doubly stochastic, with largest singular value exactly 1. So the skip path can never amplify the gradient, and it always carries the mean over the streams through unchanged, whatever the depth (the mHC paper calls this "norm preservation" and "compositional closure").
+The identity path is the property to protect when you change the residual. The 2025-2026 widened residuals (M04) keep $n$ parallel streams. Hyper-Connections and mHC mix them with a learned $n \times n$ matrix $H_\ell$ at every sub-block, so the skip path through the network becomes the product $H_L \cdots H_1$ instead of $I$. If the $H_\ell$ are unconstrained, that product can vanish or explode exactly like a product of Jacobians, and the original Hyper-Connections were unstable at scale. DeepSeek's mHC (December 2025, used in DeepSeek-V4) forces each $H_\ell$ to be doubly stochastic (non-negative, rows and columns summing to 1). Any product of such matrices is again doubly stochastic, with largest singular value exactly 1. So the skip path can never amplify the gradient, and it always carries the mean over the streams through unchanged, whatever the depth (the mHC paper calls this "norm preservation" and "compositional closure").
+
+Qwen's **Gated Residual** (GR; Qwen3.8-Flash-Next design report, [arXiv 2608.30320](https://arxiv.org/abs/2608.30320), Aug 2026) takes the other route and drops the mixing matrix. It keeps 4 branches. A block reads them through an elementwise sigmoid gate and adds its output $y$ to each branch with one scalar, $R_i \leftarrow R_i + s_i y$. No matrix ever mixes the branches, so each branch keeps a plain identity skip path, exactly as in an ordinary residual. In the report's ablation, removing the mixing matrix cost nothing. It also removed one read of the whole residual state per block, and GR needed no special initialization. Two ways to protect the identity path, then: constrain the mixing (mHC) or remove it (GR).
 
 Normalization placement matters for the gradient path too. In **post-norm** ($h_\ell = \mathrm{Norm}(h_{\ell-1} + F(h_{\ell-1}))$, the 2017 Transformer) the norm sits on the main path and rescales the gradient at every layer, which needs careful learning-rate warmup. **Pre-norm** ($h_\ell = h_{\ell-1} + F(\mathrm{Norm}(h_{\ell-1}))$) keeps the skip path clean and is the default for LLMs (M07, M10).
 
 ## How frontier labs do it
 
-- **Reverse mode everywhere, with fused custom backward kernels.** All frontier training stacks (Megatron-LM, TorchTitan, DeepSpeed, JAX-based stacks) run reverse-mode autodiff with hand-written backward kernels for attention (FlashAttention 2/3), norms, activation functions and cross-entropy. The kernels save fewer tensors and recompute the cheap ones.
+- **Reverse mode everywhere, with fused custom backward kernels.** All frontier training stacks (Megatron-LM, TorchTitan, DeepSpeed, JAX-based stacks) run reverse-mode autodiff with hand-written backward kernels for attention (FlashAttention 2/3, and [FlashAttention-4](https://arxiv.org/abs/2603.05451) for Blackwell GPUs in March 2026, which cuts shared-memory traffic and atomic adds in the backward pass), norms, activation functions and cross-entropy. The kernels save fewer tensors and recompute the cheap ones.
 - **Activation recomputation is standard.** Megatron-LM provides full and selective recomputation (Korthikanti et al., 2022). DeepSeek-V3 (Dec 2024) recomputes all RMSNorm operations and MLA up-projections during backpropagation so it does not have to store their outputs, and in its MoE layers caches only the inputs of the SwiGLU operator and recomputes its output in the backward pass. PyTorch-native stacks (TorchTitan) expose full and selective policies and pick per-region what to keep.
 - **2026: recomputation at tensor level, and new architectures shaped by activation memory.** DeepSeek-V4 (April 2026, [arXiv 2606.19348](https://arxiv.org/abs/2606.19348)) describes a framework where developers write only the forward pass and mark single tensors for checkpointing. The framework traces the graph with TorchFX, finds the smallest subgraph that recomputes each marked tensor, and inserts it before the matching gradient computation. V4's 4-stream mHC residual (M04) would make residual activations 4× larger, so V4 recomputes most hidden states between layers and all normalized layer inputs. Kimi's Attention Residuals ([arXiv 2603.15031](https://arxiv.org/abs/2603.15031), March 2026) show the same pressure from the other side. Attending over all earlier layer outputs costs no extra memory in plain training, because backward keeps those outputs anyway. Under recomputation and pipeline parallelism, however, they would have to be kept and sent between GPUs, so Kimi groups layers into blocks and keeps only one summary per block.
+- **July-December 2026: every saved tensor gets a storage policy.** Kimi K3 (July 2026, [arXiv 2607.24653](https://arxiv.org/abs/2607.24653)) puts all saved activations behind one "unified activation manager". Recomputation, quantization and offload (to host or to remote memory) are storage policies that it combines per tensor. In K3, most activations are stored in block-wise FP8 and offloaded, and element-wise operators are recomputed. The MoE layers save only the dispatch input and recompute the grouped-GEMM input in backward. With interleaved 1F1B pipelining, early pipeline ranks hold more activations, so K3 moves some of them into other pipeline ranks' memory. Mistral Large 4 (late 2026 report) uses fine-grained recomputation plus activation CPU offload over the NVLink-C2C link to the Grace CPU of its GB200 nodes. NexTron (Physion Labs, Dec 2026, [arXiv 2612.20313](https://arxiv.org/abs/2612.20313)) moves the other memory term instead. It keeps persistent model states in host RAM and only the working set in GPU memory, which the authors say leaves room for larger batches and less recomputation. They report up to 54.9% BF16 MFU and 1.13-6.6× the per-GPU throughput of Megatron Bridge, on 4B to 2.8T models. These are one team's numbers, not yet reproduced by others.
 - **Init.** GPT-2 (2019) introduced $1/\sqrt{N}$ scaling of residual-layer weights; Megatron-LM and nanoGPT use $\sigma/\sqrt{2L}$ for output projections. DeepSeek-V3 reports std 0.006 for all parameters. OLMo 2 (arXiv Jan 2025) uses $\mathcal{N}(0, 0.02^2)$ for every parameter after finding its older depth-scaled init less stable. The Hugging Face configs of Qwen3, Llama 3.1, OLMo 2/3, DeepSeek-V3 and Kimi K2 all list `initializer_range = 0.02`. That field only controls how the library initializes new weights, so do not read it as each lab's exact pretraining init.
-- **Stability tools on top of init.** OLMo 2 pairs its init with reordered norms, QK-norm and no weight decay on embeddings. Qwen3 and Gemma 3 use QK-norm. Kimi K2 uses MuonClip (M02). DeepSeek-V4 (2026) applies RMSNorm to every query head and to the compressed KV entries, so it does not need QK-Clip, and it clamps the SwiGLU branches to remove activation outliers (M04). These are covered in M10 and M12.
+- **Stability tools on top of init.** OLMo 2 pairs its init with reordered norms, QK-norm and no weight decay on embeddings. Qwen3 and Gemma 3 use QK-norm. Kimi K2 uses MuonClip (M02). DeepSeek-V4 (2026) applies RMSNorm to every query head and to the compressed KV entries, so it does not need QK-Clip, and it clamps the SwiGLU branches to remove activation outliers (M04). Qwen3.8-Flash-Next (Aug 2026) reports a full-scale run with no loss spike and no unusual gradient-norm swings, without QK-clip or SwiGLU-clip. In its stress test (a 28-layer MoE held at 4× its optimal learning rate), the older AdamW recipe spiked 183 times per 10k steps, and the Muon + Gated Residual recipe had zero loss spikes. The report names the GR gate as a key reason. These are covered in M10 and M12.
 - **Gradient clipping** at global norm 1.0 is used in most published recipes (DeepSeek-V3 and OLMo 2 both report 1.0) as a guard against the occasional exploding step (M02).
 
 ## Common mistakes and misconceptions
@@ -366,7 +405,7 @@ Normalization placement matters for the gradient path too. In **post-norm** ($h_
 - "`.backward()` overwrites `.grad`" → It accumulates into `.grad`. You must zero gradients between optimizer steps, and you can use this to accumulate micro-batches on purpose.
 - "`model.eval()` turns off gradients" → `eval()` only changes module behavior (dropout, BatchNorm). Use `torch.no_grad()` or `torch.inference_mode()` to stop graph recording.
 - "Training memory is mostly weights and optimizer state" → For long sequences, activations dominate: a single 4k-token sequence through Qwen3-32B saves about 60 GB of activations without recomputation, about the size of the bf16 weights.
-- "Gradient checkpointing is an approximation" → It is exact: it recomputes the same values (same RNG state for dropout), and it only costs extra compute.
+- "Gradient checkpointing is an approximation" → It is exact: it recomputes the same values (same RNG state for dropout), and it only costs extra compute. Offloading is exact too. Storing saved tensors in FP8 (as Kimi K3 does) is the approximation.
 - "Any random init works if you have normalization" → The residual stream still accumulates variance over $2L$ sub-blocks. Init scale, output-projection scaling and norm placement decide whether a deep model trains stably.
 
 ## Lab
@@ -381,7 +420,6 @@ One difference from PyTorch: the lab's `Value.backward` sets every `.grad` in th
 ## Read more
 
 - [Automatic differentiation in machine learning: a survey (Baydin et al., 2015)](https://arxiv.org/abs/1502.05767) — the clearest treatment of forward vs reverse mode, JVPs and VJPs.
-- [Calculus on Computational Graphs: Backpropagation (Olah, 2015)](https://colah.github.io/posts/2015-08-Backprop/) — short visual explanation of why reverse mode wins.
 - [PyTorch: Autograd mechanics](https://docs.pytorch.org/docs/stable/notes/autograd.html) — official notes on saved tensors, `grad_fn`, no-grad and inference modes, in-place ops.
 - [PyTorch: torch.utils.checkpoint](https://docs.pytorch.org/docs/stable/checkpoint.html) — the checkpoint API, `use_reentrant`, and selective activation checkpointing.
 - [Training Deep Nets with Sublinear Memory Cost (Chen et al., 2016)](https://arxiv.org/abs/1604.06174) — gradient checkpointing and the $O(\sqrt{L})$ memory schedule.
@@ -392,6 +430,7 @@ One difference from PyTorch: the lab's `Value.backward` sets every `.grad` in th
 - [2 OLMo 2 Furious (OLMo Team, 2025)](https://arxiv.org/abs/2501.00656) — an open, ablated account of init and stability choices for 7-32B models.
 - [DeepSeek-V3 Technical Report (2024)](https://arxiv.org/abs/2412.19437) — section 3.2.3 on recomputation and memory saving at 671B scale.
 - [mHC: Manifold-Constrained Hyper-Connections (DeepSeek, 2025)](https://arxiv.org/abs/2512.24880) — why an unconstrained widened residual breaks the identity path, the doubly stochastic fix, and recomputation of the wider residual state.
+- [On the Design of Qwen3.8-Next Architecture (Qwen Team, 2026)](https://arxiv.org/abs/2608.30320) — the Gated Residual, which widens the residual without a mixing matrix, and the stress tests that check its stability.
 
 ## Key terms
 
@@ -406,6 +445,8 @@ One difference from PyTorch: the lab's `Value.backward` sets every `.grad` in th
 - **Saved tensors** — forward values kept for use in backward; the source of activation memory.
 - **Gradient accumulation** — summing gradients over several micro-batches before one optimizer step.
 - **Gradient checkpointing (activation recomputation)** — saving only some activations and recomputing the rest during backward.
+- **Activation offloading** — moving saved tensors to host RAM or another device after forward and copying them back for backward; exact, but costs link bandwidth.
+- **MFU / HFU** — model / hardware FLOPs utilization; HFU also counts recomputed FLOPs, MFU does not.
 - **Vanishing / exploding gradients** — gradients shrinking or growing exponentially with depth because of repeated Jacobian products.
 - **Xavier / He initialization** — weight variance $2/(n_\text{in}+n_\text{out})$ or $2/n_\text{in}$, chosen to keep signal variance constant across layers.
 - **Scaled residual init** — smaller init std (for example $\sigma/\sqrt{2L}$) for sub-block output projections so the residual stream does not grow with depth.
